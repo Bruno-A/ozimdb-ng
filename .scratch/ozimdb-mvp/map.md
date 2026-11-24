@@ -19,7 +19,7 @@ A decision-complete architecture and implementation roadmap for a modern embedde
 
 ## Decisions so far
 
-<!-- One line per resolved ticket, with a one-line gist and link to its answer. -->
+- [JDK Crypto Primitives](issues/03-jdk-crypto-primitives.md): stock JDK 17 supports CRC32C, SHA-256, and Ed25519; portable records must persist algorithm IDs and raw values, not provider details.
 
 ## Not yet specified
 
