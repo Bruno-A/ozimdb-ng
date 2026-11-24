@@ -181,21 +181,28 @@ The specification is ready for implementation by milestone. Work must not cross 
 - Use positive 64-bit monotonic OIDs and transaction IDs backed by transactionally persisted high-water marks.
 - Store durable state as an append-only segmented mutation log plus immutable full checkpoints.
 - Keep live objects and indexes memory-resident; treat checkpoints as authoritative durable current state.
-- Retain complete mutation history without destructive compaction.
-- Use versioned, length-prefixed, CRC32C-protected record envelopes.
-- Bind each commit record to the exact ordered mutation sequence it commits.
+- Retain complete mutation history and every published checkpoint generation without destructive compaction.
+- Use a deterministic big-endian version-1 format with fixed magic, packed structures, strict UTF-8, network-order UUIDs, and explicit reserved fields.
+- Use a random 128-bit database UUID across lock metadata, manifests, segment headers, checkpoints, chain genesis, and signed preimages.
+- Use 32-bit framed mutation records with stable type IDs, 64-bit transaction IDs, and CRC32C coverage through the payload.
+- Bind every commit to an ordered mutation count and SHA-256 digest, regardless of integrity mode.
+- Log one net mutation per OID, with deterministic metadata ordering, ascending object OIDs, and the commit last.
+- Reject empty commits; consume aborted transaction IDs while allowing reuse of unexposed aborted OIDs.
+- Represent aborted spanning transactions with a durable `ABORT` record that does not advance the integrity chain.
 - Allow transactions to span segments while keeping individual records within one segment.
 - Force every file containing transaction writes, write and force the commit record last, then publish current state.
-- Make new segment names durable before commits depend on them.
+- Make new segment contents and directory entries durable before commits depend on them.
 - Publish checkpoints with force-file, durable-name, force-manifest, atomic-replace, and directory-sync ordering.
-- Fail closed when atomic replacement, directory synchronization, or another strict durability capability is unsupported.
+- Update the manifest only at creation and checkpoint publication; derive active segment and high-water state by scanning the checkpoint plus mutation log.
+- Fail closed when atomic replacement, directory synchronization, sequence overflow, or another strict durability capability is unsupported or ambiguous.
 - Treat a fully present bad-CRC record as fatal, including at the tail.
-- Treat only incomplete uncommitted trailing records as recoverable crash tails.
-- Durably truncate an aborted active-segment tail before accepting new appends.
-- Define an explicit representation for aborted transactions spanning sealed segments.
+- Treat only a short incomplete uncommitted record at the final active EOF as a recoverable crash tail.
+- Durably truncate a simple aborted tail before new appends and append a forced abort boundary for spanning aborts.
+- Poison writes after ambiguous publication outcomes until read-only reconciliation determines the durable result.
 - Keep platform mechanics behind a narrow durable-storage abstraction with explicit file force, directory sync, atomic move, and lease operations.
 - Use a qualified durability profile rather than optimistic filesystem capability guesses.
-- Reuse the schema-aware binary value codec inside checkpoint-specific envelopes.
+- Reuse the schema-aware binary value codec inside checkpoint-specific envelopes and ordered checkpoint blocks.
+- Reject unknown major formats and unknown core records; permit only explicitly skippable same-major optional records.
 
 ### Object graph and hydration
 

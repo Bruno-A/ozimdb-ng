@@ -22,10 +22,10 @@ A decision-complete architecture and implementation roadmap for a modern embedde
 - [JDK Crypto Primitives](issues/03-jdk-crypto-primitives.md): stock JDK 17 supports CRC32C, SHA-256, and Ed25519; portable records must persist algorithm IDs and raw values, not provider details.
 - [JPMS Reflection Hydration](issues/02-jpms-reflection-hydration.md): use canonical-constructor reflection for records and no-arg construction plus field writes for POJOs, with qualified `opens` delegated through the API module.
 - [Java 17 Durability Semantics](issues/01-java17-durability-semantics.md): durable commits require file forces plus namespace barriers, fail-closed platform capabilities, and explicit policies for Windows, torn tails, and aborted spanning transactions.
+- [Storage Format Contract](issues/04-storage-format-contract.md): version 1 fixes deterministic framing, commit and abort semantics, checkpoint and manifest layouts, strict corruption rules, and controlled additive evolution.
 
 ## Not yet specified
 
-- How version 1 of the binary formats should evolve without invalidating retained history.
 - What public API compatibility guarantees should apply across minor releases.
 
 ## Out of scope

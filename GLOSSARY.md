@@ -4,9 +4,21 @@ OZimDB is an embedded object database that persists Java object graphs inside a 
 
 ## Language
 
+**Abort Record**:
+A durable boundary that marks a transaction abandoned without applying its mutations.
+_Avoid_: Rollback marker, cancelled commit
+
 **Checkpoint**:
 A durable full snapshot of current database state used to accelerate recovery.
 _Avoid_: Backup, savepoint
+
+**Checkpoint Generation**:
+One unique immutable checkpoint in a sequence of published snapshots.
+_Avoid_: Checkpoint version, snapshot number
+
+**Database UUID**:
+The stable random identity of one database directory.
+_Avoid_: Database ID, store UUID
 
 **Commit Record**:
 The durable record that makes all preceding mutation records in one transaction visible as a single committed unit.
@@ -35,6 +47,10 @@ _Avoid_: Security mode, audit level
 **Intermediate Representation**:
 A class-independent typed representation used to migrate persisted values before Java object construction.
 _Avoid_: DTO, raw object
+
+**Manifest**:
+The durable publication record that identifies the authoritative checkpoint for a database.
+_Avoid_: Catalog pointer, current-state header
 
 **Mutation Log**:
 The append-only history of mutation and commit records used for recovery, audit, and time travel.
