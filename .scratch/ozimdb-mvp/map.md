@@ -10,7 +10,7 @@ A decision-complete architecture and implementation roadmap for a modern embedde
 ## Notes
 
 - Domain: embedded, single-JVM object database with SWMR transactions, schema evolution, indexing, durable history, and cryptographic auditability.
-- Validated baseline: [OZimDB MVP specification](spec.md).
+- Implementation specification: [OZimDB MVP specification](spec.md).
 - Vocabulary: [GLOSSARY.md](../../GLOSSARY.md).
 - Architectural decisions: [docs/adr](../../docs/adr).
 - Consult the `grilling`, `domain-modeling`, `research`, `prototype`, and `diagnosing-bugs` skills as the tickets require.
