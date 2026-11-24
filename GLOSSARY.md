@@ -52,6 +52,10 @@ _Avoid_: DTO, raw object
 The durable publication record that identifies the authoritative checkpoint for a database.
 _Avoid_: Catalog pointer, current-state header
 
+**Migration Path**:
+An explicit ordered sequence of Upcasters that transforms a value between two Schema Versions.
+_Avoid_: Converter chain, migration graph
+
 **Mutation Log**:
 The append-only history of mutation and commit records used for recovery, audit, and time travel.
 _Avoid_: WAL, transaction log
@@ -63,6 +67,30 @@ _Avoid_: Primary key, object handle
 **Read Snapshot**:
 A consistent view of committed state pinned for the lifetime of one read transaction.
 _Avoid_: Read view, snapshot isolation unit
+
+**Query**:
+An immutable description of object selection, ordering, and pagination bound to one Read Snapshot.
+_Avoid_: Live cursor, statement
+
+**Query Predicate**:
+A typed condition used to select objects from one Read Snapshot.
+_Avoid_: Stringly typed condition, ad hoc filter
+
+**Materialized Query Result**:
+A fixed list of objects produced by evaluating a Query against one Read Snapshot, unaffected by later commits.
+_Avoid_: Live result set, cursor
+
+**Class ID**:
+The stable engine-assigned identity of a persisted class across renames and Schema Versions.
+_Avoid_: Class name, type ID
+
+**Field ID**:
+The stable engine-assigned identity of a persisted field within a class across renames and Schema Versions.
+_Avoid_: Property ID, column ID
+
+**Field Reference**:
+A typed reference to a persisted field that does not depend on its textual name.
+_Avoid_: Property name, stringly typed field
 
 **Schema Catalog**:
 The retained collection of class identities, field identities, types, and schema versions used to interpret persisted objects.
@@ -79,6 +107,10 @@ _Avoid_: Connection, context
 **Upcaster**:
 An explicit transformation that converts a value from one schema version to another through the intermediate representation.
 _Avoid_: Converter, migration hook
+
+**Upcaster ID**:
+The stable identity of a versioned Upcaster step recorded in a Migration Path.
+_Avoid_: Converter ID, migration hook ID
 
 **Write Overlay**:
 A transaction-private view of staged mutations that is invisible to readers until commit.
