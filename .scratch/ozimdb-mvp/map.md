@@ -26,6 +26,7 @@ A decision-complete architecture and implementation roadmap for a modern embedde
 - [Schema Compatibility Matrix](issues/05-schema-compatibility-matrix.md): explicit stable identities and immutable versions govern a conservative compatibility matrix, with pure Upcasters composed through deterministic Migration Paths and fail-closed lazy hydration.
 - [Hydration Spike](issues/06-hydration-spike.md): POJO-shell-first hydration with identity-map-backed record construction preserves shared references and mixed cycles; API-mediated opens work, while record-only cycles and missing opens fail closed.
 - [Query API Spike](issues/07-query-api-spike.md): use inline typed field references, composable predicates, lexicographic null-aware sorting, pagination, and immutable snapshot-bound queries whose `list()` eagerly materializes results independent of later commits.
+- [Integrity Format and Keys](issues/09-integrity-format-and-keys.md): database-bound SHA-256 chaining, external immutable Ed25519 key identities, signed checkpoint/manifest anchors, and deterministic full-history verification reports.
 
 ## Not yet specified
 

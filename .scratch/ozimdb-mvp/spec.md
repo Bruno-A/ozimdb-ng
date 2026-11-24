@@ -281,6 +281,7 @@ The specification is ready for implementation by milestone. Work must not cross 
 - Include key ID and public-key fingerprint in signed records and resolve them against externally trusted public keys.
 - Support one active signing key and multiple verification keys; defer automatic signing-key rotation.
 - Checksum checkpoint snapshots and manifests and sign published manifests in signed mode.
+- Use the canonical chain, key-identity, signature-placement, and verification-report contract defined by [Integrity Format and Keys](issues/09-integrity-format-and-keys.md).
 - Stop verification at the first invalid committed record and report its exact location without silent repair.
 
 ### Delivery structure
@@ -363,7 +364,6 @@ The specification is ready for implementation by milestone. Work must not cross 
   - Storage Format Contract
   - Schema Compatibility Matrix
   - Query Planner Contract
-  - Integrity Format and Keys
   - Offline History Contract
   - Crash Test Matrix
   - Public API and Modules

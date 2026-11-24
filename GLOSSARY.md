@@ -8,6 +8,10 @@ OZimDB is an embedded object database that persists Java object graphs inside a 
 A durable boundary that marks a transaction abandoned without applying its mutations.
 _Avoid_: Rollback marker, cancelled commit
 
+**Chain Head**:
+The SHA-256 value that commits to an ordered prefix of committed transaction metadata.
+_Avoid_: Hash head, chain digest
+
 **Checkpoint**:
 A durable full snapshot of current database state used to accelerate recovery.
 _Avoid_: Backup, savepoint
@@ -40,6 +44,10 @@ _Avoid_: Database file, store folder
 The committed database state reconstructed as of a selected transaction or time.
 _Avoid_: Past state, old snapshot
 
+**Genesis Hash**:
+The domain-separated SHA-256 value from which a database's hash chain begins.
+_Avoid_: Initial hash, chain root
+
 **Integrity Mode**:
 The configured tamper-evidence policy for history: none, hash-chained, or signed hash-chained.
 _Avoid_: Security mode, audit level
@@ -47,6 +55,10 @@ _Avoid_: Security mode, audit level
 **Intermediate Representation**:
 A class-independent typed representation used to migrate persisted values before Java object construction.
 _Avoid_: DTO, raw object
+
+**Key ID**:
+An opaque externally assigned identifier that selects a trusted cryptographic key.
+_Avoid_: Key name, key alias
 
 **Manifest**:
 The durable publication record that identifies the authoritative checkpoint for a database.
@@ -67,6 +79,10 @@ _Avoid_: Primary key, object handle
 **Read Snapshot**:
 A consistent view of committed state pinned for the lifetime of one read transaction.
 _Avoid_: Read view, snapshot isolation unit
+
+**Public-Key Fingerprint**:
+A domain-separated SHA-256 digest of a raw public key and its algorithm identifier, used to detect key substitution.
+_Avoid_: Key hash, thumbprint
 
 **Query**:
 An immutable description of object selection, ordering, and pagination bound to one Read Snapshot.
@@ -104,6 +120,10 @@ _Avoid_: Class version, revision
 The owner of object attachment and transaction creation for one database user.
 _Avoid_: Connection, context
 
+**Signature Envelope**:
+Versioned metadata and a raw signature that bind a signed artifact to an externally trusted key identity.
+_Avoid_: Signature blob, key envelope
+
 **Upcaster**:
 An explicit transformation that converts a value from one schema version to another through the intermediate representation.
 _Avoid_: Converter, migration hook
@@ -111,6 +131,10 @@ _Avoid_: Converter, migration hook
 **Upcaster ID**:
 The stable identity of a versioned Upcaster step recorded in a Migration Path.
 _Avoid_: Converter ID, migration hook ID
+
+**Verification Report**:
+A deterministic, versioned account of database integrity checks and the first failure encountered, if any.
+_Avoid_: Audit report, verification result
 
 **Write Overlay**:
 A transaction-private view of staged mutations that is invisible to readers until commit.
