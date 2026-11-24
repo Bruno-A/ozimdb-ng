@@ -1,0 +1,43 @@
+# OZimDB MVP Architecture and Delivery Map
+
+Type: wayfinder:map
+Status: open
+
+## Destination
+
+A decision-complete architecture and implementation roadmap for a modern embedded Java 17+ object database, ready for implementation handoff.
+
+## Notes
+
+- Domain: embedded, single-JVM object database with SWMR transactions, schema evolution, indexing, durable history, and cryptographic auditability.
+- Validated baseline: [OZimDB MVP specification](spec.md).
+- Vocabulary: [GLOSSARY.md](../../GLOSSARY.md).
+- Architectural decisions: [docs/adr](../../docs/adr).
+- Consult the `grilling`, `domain-modeling`, `research`, `prototype`, and `diagnosing-bugs` skills as the tickets require.
+- Standing preferences: reliability before optimization; Java 17 and JPMS without unsafe internals; minimal dependencies; work directly on `main` unless a research branch is required.
+- Tracker: local markdown. Refer to tickets by title, not bare number.
+
+## Decisions so far
+
+<!-- One line per resolved ticket, with a one-line gist and link to its answer. -->
+
+## Not yet specified
+
+- How version 1 of the binary formats should evolve without invalidating retained history.
+- What public API compatibility guarantees should apply across minor releases.
+- How multi-version migration authoring should compose when several schema upgrades occur in sequence.
+
+## Out of scope
+
+- Client-server or network access.
+- Concurrent multi-process writers.
+- SQL or text query language.
+- Distributed replication.
+- Encryption at rest.
+- Unique constraints.
+- Datasets larger than JVM heap.
+- Automatic signing-key rotation.
+- Destructive mutation-log compaction.
+- Arbitrary immutable-class construction beyond records and accessible no-arg POJOs.
+- Phrase search, prefix search, stemming, and accent folding.
+- Java native serialization.

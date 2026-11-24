@@ -1,0 +1,69 @@
+# OZimDB
+
+OZimDB is an embedded object database that persists Java object graphs inside a JVM-owned local directory with durable history and snapshot-consistent reads.
+
+## Language
+
+**Checkpoint**:
+A durable full snapshot of current database state used to accelerate recovery.
+_Avoid_: Backup, savepoint
+
+**Commit Record**:
+The durable record that makes all preceding mutation records in one transaction visible as a single committed unit.
+_Avoid_: Commit marker, transaction footer
+
+**Commit Timestamp**:
+The engine-recorded wall-clock time associated with a committed transaction.
+_Avoid_: Event time, write time
+
+**Current State**:
+The latest committed object graph and its derived query structures.
+_Avoid_: Live state, present state
+
+**Database Directory**:
+The local filesystem directory exclusively owned by one running database instance.
+_Avoid_: Database file, store folder
+
+**Historical State**:
+The committed database state reconstructed as of a selected transaction or time.
+_Avoid_: Past state, old snapshot
+
+**Integrity Mode**:
+The configured tamper-evidence policy for history: none, hash-chained, or signed hash-chained.
+_Avoid_: Security mode, audit level
+
+**Intermediate Representation**:
+A class-independent typed representation used to migrate persisted values before Java object construction.
+_Avoid_: DTO, raw object
+
+**Mutation Log**:
+The append-only history of mutation and commit records used for recovery, audit, and time travel.
+_Avoid_: WAL, transaction log
+
+**Object Identifier (OID)**:
+A stable engine-assigned identity for a persisted object, independent of its Java fields or equality methods.
+_Avoid_: Primary key, object handle
+
+**Read Snapshot**:
+A consistent view of committed state pinned for the lifetime of one read transaction.
+_Avoid_: Read view, snapshot isolation unit
+
+**Schema Catalog**:
+The retained collection of class identities, field identities, types, and schema versions used to interpret persisted objects.
+_Avoid_: Metadata registry, class map
+
+**Schema Version**:
+A specific version of a class's persisted structure.
+_Avoid_: Class version, revision
+
+**Session**:
+The owner of object attachment and transaction creation for one database user.
+_Avoid_: Connection, context
+
+**Upcaster**:
+An explicit transformation that converts a value from one schema version to another through the intermediate representation.
+_Avoid_: Converter, migration hook
+
+**Write Overlay**:
+A transaction-private view of staged mutations that is invisible to readers until commit.
+_Avoid_: Dirty set, pending state
