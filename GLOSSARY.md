@@ -67,3 +67,19 @@ _Avoid_: Converter, migration hook
 **Write Overlay**:
 A transaction-private view of staged mutations that is invisible to readers until commit.
 _Avoid_: Dirty set, pending state
+
+**Crash Tail**:
+Incomplete uncommitted records after the last valid committed prefix of the mutation log.
+_Avoid_: Broken tail, partial transaction
+
+**Directory Lease**:
+The exclusive ownership grant held by one live JVM over a database directory.
+_Avoid_: Database lock, ownership token
+
+**Durability Profile**:
+A qualified platform and filesystem configuration under which OZimDB supports its strict durability guarantees.
+_Avoid_: Storage mode, compatibility level
+
+**Unknown Publication Outcome**:
+A state in which a durability operation may have taken effect but the engine cannot determine the result.
+_Avoid_: Uncertain commit, maybe state

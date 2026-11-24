@@ -62,6 +62,8 @@ Produce a decision-complete architecture and implementation roadmap for a modern
 - Checkpoints run on the writer thread, pause only the writer, fsync a temporary snapshot, and publish it atomically through a manifest.
 - Existing readers continue on pinned snapshots during checkpointing.
 - Segment creation, sealing, checkpoint publication, and metadata changes use directory fsync where required.
+- Strict mode uses a qualified storage capability profile and fails closed when directory sync, atomic publication, or another required capability is unsupported or has an unknown outcome.
+- Windows strict-mode support remains open pending **Windows Directory Durability Posture**.
 - Recovery accepts a valid committed prefix and treats only an incomplete uncommitted trailing record as a crash tail; corruption in committed data is fatal.
 - Checkpoints reuse the schema-aware binary value codec inside a checkpoint-specific envelope.
 
@@ -70,6 +72,8 @@ Produce a decision-complete architecture and implementation roadmap for a modern
 - Custom schema-driven binary codec; no Java native serialization.
 - Persisting a root traverses its reachable graph, reuses OIDs for managed objects, allocates OIDs for new objects, and rejects ambiguous cross-session attachment.
 - Records hydrate through canonical constructors; POJOs hydrate through accessible no-arg constructors.
+- Private POJO state requires qualified module-level `opens` to the API module, which delegates access to the hydration module.
+- Direct record-only immutable cycles, final POJO fields, and constructor invariants remain explicit policy tickets before graph/schema implementation.
 - Static fields are always ignored; instance fields are ignored only when transient or annotated with `@Transient`.
 - Every reference identifies its concrete runtime class; inherited fields are included in that class's versioned schema.
 - Built-in adapters cover primitives and wrappers, `String`, enums, `UUID`, `BigDecimal`, `BigInteger`, `Optional`, one-dimensional primitive and object arrays, `List`, `Set`, `Map`, and the agreed `java.time` types.
