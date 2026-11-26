@@ -1,0 +1,15 @@
+# 19: Deterministic sort, pagination, and page-only hydration
+
+**What to build:** Applications can retrieve stable, materialized pages with deterministic null ordering and without constructing off-page objects.
+
+**Blocked by:** 18 — FieldRef binding and snapshot-bound 3VL scan queries.
+
+**Status:** ready-for-agent
+
+**Milestone:** Query/Index
+
+- [ ] Explicit lexicographic sorts use persisted comparators, nulls first ascending/last descending, and implicit `Oid ASC` as the final tie-breaker.
+- [ ] Repeated `where` combines with AND; repeated `orderBy` appends keys; negative offset/limit fail and `limit(0)` returns an empty immutable list.
+- [ ] Exact residual filtering occurs before sorting, offset, and limit; candidate pagination is forbidden.
+- [ ] Only the selected page is hydrated; off-page constructor/cycle/adapter failures do not fail the query.
+- [ ] Hydration failure returns no partial list; successful unmodifiable results remain valid after later commits and transaction close.

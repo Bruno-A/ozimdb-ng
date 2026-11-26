@@ -22,6 +22,6 @@ A durable commit requires more than `FileChannel.force(true)`:
 - Recovery must truncate and force an aborted active-segment tail before new appends. Aborted transactions spanning sealed segments require an explicit abort boundary or a revised rotation/truncation policy.
 - Keep platform mechanics behind a narrow `DurableStorage` abstraction with explicit file force, directory sync, atomic move, and directory lease operations.
 
-Java 17 has no portable Windows directory fsync. Strict Windows durability therefore needs a validated native adapter, an explicitly privileged volume-flush option, or an explicitly reduced support claim; this is now tracked by **Windows Directory Durability Posture**. Full-length torn-record handling and aborted spanning-transaction representation must be settled in **Storage Format Contract** and **Crash Test Matrix**.
+Java 17 has no portable Windows directory fsync. Strict Windows durability therefore needs a validated native adapter, an explicitly privileged volume-flush option, or an explicitly reduced support claim; [Windows Directory Durability Posture](15-windows-directory-durability.md) now excludes strict Windows durable open/export/restore for the MVP while allowing read-only offline audit. Full-length torn-record handling and aborted spanning-transaction representation are settled by **Storage Format Contract** and **Crash Test Matrix**.
 
 Research artifact: `research/java17-durability-semantics.md` at `dac6e9fd97ba1e5a386e72a16ed505bc44b8b693` on `research/java17-durability-semantics`.

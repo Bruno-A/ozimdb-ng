@@ -1,0 +1,15 @@
+# 10: Durable Core deterministic crash matrix and subprocess lease gate
+
+**What to build:** A release maintainer can prove deterministic crash safety and lease correctness across every required transaction, segment, checkpoint, reader, and integrity-mode dimension.
+
+**Blocked by:** 04 — Version-1 WAL transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 06 — Scalar graph tracer: register, persist, get, commit, reopen; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Checkpoint/Manifest publication and signed anchors; 09 — Recovery, crash-tail repair, poison, and close failure semantics.
+
+**Status:** ready-for-agent
+
+**Milestone:** Durable Core
+
+- [ ] Every applicable crash-matrix row executes in all three Integrity Modes with no skipped or sampled required cells.
+- [ ] Each case records durable-operation ordering, visible/durable images, caller outcome, poison state, recovered prefix, high-waters, and artifact inventory.
+- [ ] Simple/spanning tails, partial BEGIN/COMMIT/ABORT, empty reservations, repeated repair crashes, checkpoints, close, and unknown-outcome cases pass.
+- [ ] Subprocess tests cover contention, timeout, interruption, same-JVM overlap, process death, stale `LOCK`, and reacquisition.
+- [ ] Clean acceptance reruns Foundation and Durable Core benchmark Smoke without performance assertions.

@@ -24,7 +24,7 @@ The prototype demonstrated:
 - Shared references resolving to one Java instance within a hydration.
 - Mixed POJO/record cycles and POJO/POJO cycles closing without recursion failures.
 - **Record replacement** interpreted as the same OID materializing a new immutable record instance in a later snapshot, while the earlier snapshot remains unchanged. This does not decide the public update or conflict API.
-- API-mediated module opening: the model opens its package to the API module, which delegates with `Module.addOpens` to the hydration module; the hydration module needs no static read edge to the model.
+- API-mediated module opening: the model opens its package to the API module, which delegates with `Module.addOpens` to the prototype hydration module; production hydration is owned by `ozimdb.internal.schema`, which needs no static read edge to the model.
 - Fail-closed diagnostics for direct record-only cycles and private POJO fields in an exported-but-closed package.
 - Public records hydrating successfully from an exported-but-closed package without deep opening.
 
@@ -32,4 +32,4 @@ Artifact: `prototypes/hydration-spike/` at commit `28f40178fed3c77e4a68efc16da2d
 
 Verified on OpenJDK `17.0.21.1`, compiled with `--release 17`, using named modules and the module path, with no `--add-opens` and no `sun.misc.Unsafe`.
 
-This resolves the prototype question only. It does not resolve **Record-Only Cycle Policy**, **Final POJO Field Policy**, **Constructor Invariant Policy**, or **Public API and Modules**; the fixture deliberately avoids final POJO fields and constructor validation, and its module names remain illustrative.
+This resolves the prototype question only. [Record-Only Cycle Policy](16-record-only-cycle-policy.md), [Final POJO Field Policy](17-final-pojo-field-policy.md), [Constructor Invariant Policy](18-constructor-invariant-policy.md), and [Public API and Modules](12-public-api-and-modules.md) now define the production boundary. The fixture deliberately avoids final POJO fields and constructor validation, and its module names remain illustrative.

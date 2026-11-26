@@ -1,3 +1,3 @@
 # Explicit Graph Mutation and Referential Integrity
 
-Persisting a root traverses its reachable graph, but updates and deletes remain explicit and there is no implicit POJO dirty tracking or cascade deletion. Deleting an object that is still referenced fails unless references are removed in the same transaction, preserving graph integrity with predictable user intent.
+Persisting a root traverses only descriptor-selected fields through registered accessors, but updates and deletes remain explicit and there is no implicit POJO dirty tracking or cascade deletion. Managed identity is OID-based; arrays and containers are structural values without durable alias identity. Reference integrity includes map keys and values as well as direct fields and nested containers. Deleting an object that is still referenced fails unless references are removed in the same transaction, preserving graph integrity with predictable user intent.

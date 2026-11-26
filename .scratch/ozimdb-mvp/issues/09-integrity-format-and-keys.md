@@ -145,7 +145,7 @@ Checkpoint signature preimage:
 || public_key_fingerprint[32]
 ```
 
-The signed checkpoint prefix length is `104 + content_length + 32` bytes in version 1, covering the fixed header through the checkpoint SHA-256. The checkpoint signature authenticates the header, ordered content blocks, their CRCs, and the checkpoint SHA-256.
+The signed checkpoint prefix length is `112 + content_length + 32` bytes in version 1, covering the fixed header through the checkpoint SHA-256. The checkpoint signature authenticates the header, ordered content blocks, their CRCs, and the checkpoint SHA-256.
 
 Manifest signature preimage:
 
@@ -165,17 +165,18 @@ Both signatures are mandatory in signed mode, including for the genesis checkpoi
 
 - Normal database open validates configuration, the authoritative manifest, the referenced checkpoint, and the committed recovery path through the current head. It does not certify older retained history.
 - Explicit `verify` and `restore` validate complete mutation history from genesis. Signed full-history verification requires every historical signing key.
+- BEGIN and ABORT are CRC32C-protected but not individually signed or chain-bound; signed checkpoints anchor allocator high-water at publication. Authenticity of aborted-ID consumption between anchors is outside the MVP integrity claim.
 - Full verification stops at the first failure in this order:
   1. Configuration and crypto availability.
   2. `MANIFEST` structure, CRC, signature, and optional expected Database UUID.
   3. Referenced checkpoint structure, CRCs, SHA-256, signature, counts, high-water marks, and manifest binding.
   4. Mutation segments by ascending sequence and records by byte offset.
-  5. Each transaction's mutation records, followed by commit digest, chain link, and signature.
+  5. Each transaction's `TRANSACTION_BEGIN`, mutation records, and exactly one terminal `COMMIT` or `ABORT`; commit digest, chain link, and signature where applicable.
   6. Reconstructed chain-head comparison with the manifest after reaching the checkpoint transaction.
   7. Remaining committed records through the current head.
 - A short incomplete uncommitted record at the final active EOF is a recoverable crash tail and produces a warning, not a failure.
 - `LOCK` inconsistencies produce warnings because the live OS lease, not lock-file metadata, is authoritative.
-- Unreferenced checkpoint generations are listed as ignored unpublished artifacts and do not affect validity. Temporary files are ignored.
+- Complete valid final checkpoint generations whose names were directory-synced are retained as eligible Offline History candidates and listed even when no longer Manifest-referenced. Temporary files and invalid/ineligible finals are ignored and do not affect normal-open validity.
 - Missing required artifacts are `INVALID`. Environmental read or provider failures are `UNVERIFIABLE`.
 - The first failure stops subsequent verification and counting.
 
@@ -227,8 +228,8 @@ The Java API exposes an immutable report model mirroring the JSON contract. The 
 
 Counts have these meanings:
 
-- `transactions`: fully verified commits, excluding genesis transaction `0`.
-- `mutationRecords`: fully validated mutation records in completed committed or aborted transactions.
+- `transactions`: fully verified commits, excluding genesis transaction `0`; BEGIN and ABORT do not increment it.
+- `mutationRecords`: fully validated mutation records in completed committed or aborted transactions; complete aborted frames retained under [Aborted Transaction ID Durability](21-aborted-transaction-id-durability.md) remain countable.
 - `segments`: fully verified segments, including a segment whose only defect is a recoverable short crash tail.
 - `checkpoints`: `0` or `1` for the authoritative referenced checkpoint artifact.
 - `verifiedThroughTransactionId` advances only after a commit is fully verified. For a referenced checkpoint at transaction `N`, it advances to `N` only after genesis-through-`N` history has been scanned and the reconstructed chain head matches the manifest.

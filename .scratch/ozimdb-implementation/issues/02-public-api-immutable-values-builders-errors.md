@@ -1,0 +1,15 @@
+# 02: Exact public API, immutable values, builders, and errors
+
+**What to build:** A Java 17 consumer can compile against the complete accepted OZimDB API and receive deterministic validation errors before opening a database.
+
+**Blocked by:** 01 — Reproducible Gradle/Java 17/JPMS build skeleton.
+
+**Status:** ready-for-agent
+
+**Milestone:** Foundation
+
+- [ ] Public packages, signatures, sealed hierarchies, records, interfaces, enums, identifiers, exceptions, and error-code sets match the accepted public API contract.
+- [ ] Database, integrity, offline, hydration, restore, schema, index, and module-opening builders are immutable and defensively copy inputs.
+- [ ] Null, negative-duration, blank-ID, malformed decimal, duplicate adapter/tokenizer, and invalid configuration cases produce the specified exceptions and codes.
+- [ ] Every public package has required documentation for scope, compatibility, null policy, threading, lifecycle, and extension rules.
+- [ ] API compatibility and machine-readable API/module manifest tasks establish the Foundation baseline.

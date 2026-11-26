@@ -14,7 +14,7 @@ Build OZimDB as an embedded Java 17+ object database that runs inside the applic
 
 The implementation will use a Gradle multi-module Java 17 codebase with explicit architectural boundaries. Reliability and deterministic recovery take priority over premature optimization. The public API will remain non-intrusive: domain classes will not need base classes, mandatory interfaces, or mandatory annotations.
 
-The specification is ready for implementation by milestone. Work must not cross a milestone gate until the corresponding open Wayfinder decision ticket is resolved.
+The specification is ready for implementation by milestone. All Wayfinder decision tickets are resolved; work must follow the executable gates in [Milestone Acceptance Gates](issues/14-milestone-acceptance-gates.md) and the [implementation handoff](../../docs/delivery/implementation-handoff.md).
 
 ## User Stories
 
@@ -54,7 +54,7 @@ The specification is ready for implementation by milestone. Work must not cross 
 34. As a domain model author, I want OIDs to be stable, immutable, and never recycled, so that references and audit records remain meaningful.
 35. As a domain model author, I want OID allocation to be transactional, so that rolled-back writes do not create visible identity gaps that were exposed to callers.
 36. As a domain model author, I want persisting a root object to traverse its reachable graph, so that I do not have to persist every nested object manually.
-37. As a domain model author, I want shared references to resolve to the same instance within a read transaction, so that graph topology is preserved.
+37. As a domain model author, I want shared managed-object references to resolve to the same instance within a read transaction, so that graph topology is preserved; container aliasing is not part of that guarantee.
 38. As a domain model author, I want supported cyclic graphs to round-trip without infinite recursion, so that bidirectional relationships remain representable.
 39. As a domain model author, I want unsupported cycle shapes to fail explicitly, so that the engine never returns a silently incomplete graph.
 40. As a domain model author, I want inheritance and polymorphic references to preserve concrete runtime types, so that subtype behavior survives persistence.
@@ -155,15 +155,19 @@ The specification is ready for implementation by milestone. Work must not cross 
 - Keep dependencies flowing toward the public API contract.
 - Register adapters, integrity providers, and tokenizers programmatically through explicit registries.
 - Treat the public API module as the stable modular boundary; hydration delegates qualified module openings to internal implementation modules.
+- Use the exact package, module, bootstrap, and compatibility contract in [OZimDB Public API and JPMS Contract](../../docs/api/public-api-contract.md). Named-module callsites using inline accessors must open their package to `ozimdb.api`; applications require only `ozimdb` and never use JVM opening workarounds.
 
 ### Public API and lifecycle
 
+- Use the exact signatures and extension points in [OZimDB Public API and JPMS Contract](../../docs/api/public-api-contract.md).
 - Use `Database`, `Session`, `ReadTransaction`, `WriteTransaction`, `Oid`, and `TransactionId` as core public types.
 - Use explicit transaction objects with try-with-resources.
 - Make `Database` thread-safe and sessions/transactions thread-confined.
 - Refuse database close while transactions are active.
 - Acquire one dedicated directory lease using an in-process fair lock and an OS file lock with a configurable timeout.
 - Treat the live lease, not lock-file existence, as ownership.
+- Create only a missing final database directory under an existing real parent, reject final-path symlinks and unrelated files, and synchronize the parent before genesis publication.
+- Make Database close idempotent and resource-state-based, with active transactions and in-flight checkpoints blocking release, poisoned close performing no durable writes, and `CLOSE_FAILED` for unproven cleanup.
 
 ### Concurrency and transactions
 
@@ -178,7 +182,7 @@ The specification is ready for implementation by milestone. Work must not cross 
 
 ### Storage and durability
 
-- Use positive 64-bit monotonic OIDs and transaction IDs backed by transactionally persisted high-water marks.
+- Use positive 64-bit monotonic OIDs and transaction IDs backed by transactionally persisted high-water marks; durably reserve each transaction ID with a forced `TRANSACTION_BEGIN` before exposing it.
 - Store durable state as an append-only segmented mutation log plus immutable full checkpoints.
 - Keep live objects and indexes memory-resident; treat checkpoints as authoritative durable current state.
 - Retain complete mutation history and every published checkpoint generation without destructive compaction.
@@ -187,38 +191,50 @@ The specification is ready for implementation by milestone. Work must not cross 
 - Use 32-bit framed mutation records with stable type IDs, 64-bit transaction IDs, and CRC32C coverage through the payload.
 - Bind every commit to an ordered mutation count and SHA-256 digest, regardless of integrity mode.
 - Log one net mutation per OID, with deterministic metadata ordering, ascending object OIDs, and the commit last.
-- Reject empty commits; consume aborted transaction IDs while allowing reuse of unexposed aborted OIDs.
-- Represent aborted spanning transactions with a durable `ABORT` record that does not advance the integrity chain.
+- Require exactly one durable terminal `COMMIT` or `ABORT` for every `TRANSACTION_BEGIN`; consume aborted transaction IDs while allowing reuse of unexposed aborted OIDs.
+- Reject empty commits and resolve their existing reservation with a forced explicit `ABORT`; all recovery aborts use durable `ABORT` records that do not advance the integrity chain.
 - Allow transactions to span segments while keeping individual records within one segment.
 - Force every file containing transaction writes, write and force the commit record last, then publish current state.
 - Make new segment contents and directory entries durable before commits depend on them.
 - Publish checkpoints with force-file, durable-name, force-manifest, atomic-replace, and directory-sync ordering.
-- Update the manifest only at creation and checkpoint publication; derive active segment and high-water state by scanning the checkpoint plus mutation log.
+- Capture checkpoints under a brief serialized writer cut, then release the writer during file I/O; use single-flight publication with at most one coalesced follow-up and an internal default cadence of 10,000 committed transactions.
+- Freeze checkpoint bytes, timestamp, generation, high-water marks, and signer identity at capture; allow increasing generation gaps and never reuse a final generation name.
+- Update the manifest only at creation and checkpoint publication; derive active segment and high-water state by scanning the checkpoint plus mutation log, including `TRANSACTION_BEGIN` reservations.
+- Keep checkpoint committed `transaction_id` separate from allocator `transaction_high_water`, which may be greater because of durable aborted reservations.
+- Persist a committed `index_high_water` so dropped IndexIds are never reused; the version-1 checkpoint header is 112 bytes and signed prefix length includes that field.
 - Fail closed when atomic replacement, directory synchronization, sequence overflow, or another strict durability capability is unsupported or ambiguous.
 - Treat a fully present bad-CRC record as fatal, including at the tail.
-- Treat only a short incomplete uncommitted record at the final active EOF as a recoverable crash tail.
-- Durably truncate a simple aborted tail before new appends and append a forced abort boundary for spanning aborts.
-- Poison writes after ambiguous publication outcomes until read-only reconciliation determines the durable result.
+- Treat only a short incomplete uncommitted record at the final active EOF as a recoverable crash tail; retain `TRANSACTION_BEGIN` and complete mutation frames while truncating only partial mutation/COMMIT/ABORT bytes.
+- Append and force one recovery `ABORT` for every unresolved reservation before new appends, including simple and spanning transactions.
+- Poison the current handle after ambiguous durable outcomes; allow existing snapshots/read-only inspection to finish, then require close/reopen validation, eligible repair, and durability confirmation before writes resume.
 - Keep platform mechanics behind a narrow durable-storage abstraction with explicit file force, directory sync, atomic move, and lease operations.
 - Use a qualified durability profile rather than optimistic filesystem capability guesses.
-- Reuse the schema-aware binary value codec inside checkpoint-specific envelopes and ordered checkpoint blocks.
+- Reuse the exact tagged schema/value/index/object codec inside checkpoint-specific envelopes and deterministically chunked ordered checkpoint blocks; enforce PV1, canonical scalar/temporal forms, strict type matching, and bounded all-or-nothing decoding.
 - Reject unknown major formats and unknown core records; permit only explicitly skippable same-major optional records.
 
 ### Object graph and hydration
 
 - Use a custom schema-driven binary codec and reject Java native serialization.
-- Traverse reachable graphs when a root is persisted, reuse managed OIDs, allocate new OIDs, and reject ambiguous cross-session attachment.
-- Guarantee identity within a read transaction through a transaction-scoped identity map.
+- Traverse only descriptor-selected persisted fields through registered POJO getters or record component accessors; reuse managed OIDs, allocate new OIDs, and reject ambiguous cross-session attachment.
+- Require managed-reference fields to resolve to one registered concrete model type; reject interface, wildcard, and polymorphic reference declarations. Persisting an already attached root returns its existing OID without implicitly updating it.
+- Use Java reference identity plus OIDs for managed graph identity, never domain `equals`/`hashCode`; preserve managed identity within a read transaction through a transaction-scoped identity map.
+- Treat arrays, `List`, `Set`, `Map`, and `Optional` as structural values without durable container identity or alias preservation; preserve list/array order and duplicates, canonically order logical sets/maps, and hydrate collections through `ArrayList`, `LinkedHashSet`, and `LinkedHashMap`.
+- Traverse map keys and values equally for references, cycles, and deletion integrity; reject concrete declared collection field types while allowing compatible runtime implementations.
 - Preserve concrete runtime class identity and include inherited fields in versioned schemas.
 - Hydrate records through exact canonical constructors and POJOs through no-arg construction followed by field writes.
 - Require public model types and constructors as the normal contract.
-- Require qualified `opens` for private POJO state, delegated from the API module to the hydration module.
+- Require qualified `opens` for private POJO state, delegated from the API module to `ozimdb.internal.schema`, which owns hydration.
 - Avoid `Unsafe`, `--add-opens`, and implicit service discovery.
-- Ignore static fields always and omit `transient` or `@Transient` instance fields.
+- Ignore static and synthetic fields always; omit Java-`transient`, `org.ozim.db.api.schema.Transient`, and programmatically transient POJO members. Registration is opt-in, POJO getters require explicit exact backing-`Field` bindings, and contradictory omission/persistence declarations fail closed.
 - Support records and POJOs first; defer arbitrary immutable-class construction.
-- Define explicit supported-cycle, final-POJO-field, and constructor-invariant policies before graph/schema implementation.
-- Support explicit persist, update, and delete operations without implicit dirty tracking or cascade deletion.
-- Reject deletion of an object that remains referenced unless references are removed in the same transaction.
+- Guarantee acyclic graphs, shared managed-object references, POJO cycles, and mixed POJO/record cycles only when every actual directed cycle contains a supported POJO shell; reject all-record and container-only cycles atomically at persist/hydration with `UNSUPPORTED_GRAPH_CYCLE`.
+- Validate the final post-migration graph before Java materialization, preallocate all reachable supported POJO shells, then construct records lazily; raw reconstruction and export remain class-independent.
+- Reject persisted final instance fields on ordinary POJOs at registration with `FINAL_POJO_FIELD_UNSUPPORTED`; records remain canonical-constructor-only, and static/transient/synthetic finals remain non-persisted.
+- Always run exact record canonical or POJO no-arg constructors; fail constructor rejection, observable record normalization, and adapter round-trip mismatch after post-Upcaster whole-graph validation, while limiting POJO guarantees to shell-first persisted-field restoration.
+- Require every current record component to be persisted; reject non-selection, `transientField`, or `@Transient` on record components rather than inventing constructor defaults. Added components in later schema versions retain the existing Java-default evolution rule.
+- Support explicit persist, update, and delete operations without implicit dirty tracking or cascade deletion; update preserves the root OID/ClassId and validates the complete replacement graph. Deterministic type, attachment, and referential failures permit repair; accessor, container-value, and cycle failures make the transaction rollback-only.
+- Reject deletion of an object that remains referenced through direct fields, arrays, containers, map keys/values, or present Optional values unless references are removed in the same transaction; allow mutually deleted cycles.
+- Reject record-only and container-only cycles before commit/materialization; represent POJO-broken container cycles through OID back-references and duplicated structural containers without changing the version-1 value grammar.
 
 ### Built-in type adapters
 
@@ -226,18 +242,22 @@ The specification is ready for implementation by milestone. Work must not cross 
 - Cover one-dimensional primitive and object arrays; represent multidimensional arrays through nested object arrays.
 - Cover logical `List`, `Set`, and `Map` contents while preserving list encounter order.
 - Cover `Instant`, `Duration`, `Period`, `LocalDate`, `LocalDateTime`, `LocalTime`, `OffsetDateTime`, `OffsetTime`, `ZonedDateTime`, `ZoneId`, and `ZoneOffset`.
-- Require explicit custom adapters for other JDK or application types.
+- Require explicit custom adapters for other JDK or application types. Adapter identity is `(AdapterId, version)`; adapters statically declare their persisted SchemaType/enum vocabulary, and descriptor/opaque/export metadata retains the exact pair.
+- Treat adapter-tagged opaque bytes as scalar leaves; adapters must not emit OID references or hide managed objects, and every graph edge must use an explicit registered reference field or supported container. Adapter ID/version changes require schema migration; missing executable adapters never blocks raw recovery/export/restore.
 
 ### Schema catalog and evolution
 
 - Require explicit class registration before persistence.
-- Assign stable class and field IDs and retain immutable versioned schema descriptors.
+- Assign stable class and field IDs and retain immutable versioned schema descriptors with recursive `ReferenceType(ClassId)` leaves and registered direct application-superclass identity; `null` means direct `Object` or `java.lang.Record`.
+- Separate Durable Schema Descriptors and Durable Catalog Bindings from Runtime Java Bindings; persist/export only class-independent schema facts and current ClassId/version/informational binary name, never accessor mappings or hydration capability.
 - Persist schema descriptors in checkpoints and schema-change mutation records.
 - Reference the persisted schema version from every object record.
 - Apply lazy read evolution for added fields, removed fields, and safe `int` to `long` widening.
 - Upgrade evolved records to the latest schema on their next write.
 - Fail unsafe or ambiguous changes with migration-required errors.
-- Support ordered class and field rename rules.
+- Support ordered class and field rename rules; pure renames update current binding metadata atomically without new Schema Versions or historical rewrites.
+- Require explicit idempotent re-registration of current Java schema bindings on open; runtime accessor mappings, record/POJO strategy, finality, and constructor capability are reconstructed without persisting method names. Capability-only rebinds do not create Schema Versions, while reference-target or hierarchy changes require migration.
+- Require complete offline `SchemaBindings` with explicit `FieldId`/accessor mappings and the target version visible at the selected Historical State; snapshots pin one runtime binding generation per ClassId.
 - Run explicit migrations through a class-independent typed intermediate representation.
 - Treat enum additions as compatible and enum renames/removals as explicit migrations.
 - Preserve historical schema and raw enum names for export even when classes or constants disappear.
@@ -245,26 +265,35 @@ The specification is ready for implementation by milestone. Work must not cross 
 
 ### Query and indexing
 
-- Use functional field references and composable predicates and sorters.
+- Use functional field references and composable predicates and sorters; direct instance method references bind eagerly to snapshot-pinned ClassId/FieldId metadata, never to textual names.
+- Plan queries deterministically without statistics over exact registered ClassId roots and pinned schema/index/tokenizer catalogs, including staged write-overlay changes.
+- Use SQL three-valued logic for comparisons and `AND`/`OR`/`NOT`; `WHERE` retains only `TRUE`, null comparison operands are rejected, and `isNull`/`isNotNull` are total.
 - Support equality, range, `AND`, `OR`, `NOT`, sorting, and pagination.
 - Materialize snapshot-consistent result lists.
 - Define non-unique single-field, composite, and full-text indexes programmatically.
-- Apply index changes transactionally before commit publication.
-- Rebuild indexes from authoritative current state during recovery.
-- Support comparable scalar and enum keys for equality/range indexes.
-- Support equality on a composite leading prefix followed by at most one range constraint on the next key.
-- Restrict full-text indexes to strings.
+- Apply index changes transactionally before commit publication; derive durable records from the final schema/index overlay in canonical schema→drop→define→object order.
+- Treat IndexId as structural definition identity. Pure renames retain it; valid retypes rebuild fully; structurally invalid indexes are dropped whole automatically and never shrunk or name-rebound.
+- Retain old derived-index generations for pinned snapshots/plans; keep semantically unavailable indexes internally pending/unusable with safe scan fallback without blocking raw recovery.
+- Rebuild indexes from authoritative current state during recovery when executable semantics are available, and retain pending definitions otherwise.
+- Support only the fixed ordered-key SchemaType set and comparators from Index Key Type and Comparator Contract; codec canonical bytes are not query order, no custom comparator SPI exists, and v1 comparator semantics are immutable.
+- Use numeric BigDecimal equality/order, unsigned UUID/byte-array order, UTF-8 string/enum order, total Float/Double order with canonical NaN and distinct signed zero, and the fixed temporal comparators; excluded types remain equality-only.
+- Require 2..32 distinct ordered-eligible FieldIds in declared composite order; use composite indexes only for a contiguous leading equality prefix followed by at most one range constraint on the next key, with all other predicates residual.
+- Restrict full-text indexes to strings; null full-text fields are `UNKNOWN`, invalid/zero-token terms fail query construction, and scan fallback tokenizes non-null strings without requiring an index.
 - Lowercase with `Locale.ROOT` and split on non-letter/non-number Unicode characters.
 - Default multiple full-text terms to AND, support explicit OR, and exclude phrase/prefix search.
-- Use deterministic static planner rules with snapshot-scan fallback.
-- Place nulls first ascending and last descending.
+- Intersect all usable index candidates for `AND`; union `OR` candidates only when every branch is complete, otherwise scan; use safe null-test/double-negation normalization but no general index complements for `NOT`.
+- Use deterministic static planner rules with snapshot-scan fallback; index candidates must be a superset of `TRUE` rows, and exact 3VL residual filtering runs before sorting, offset, and limit.
+- Represent null as a first-class logical index key state without sentinels; full-text indexes match the query tokenizer by `TokenizerId`.
+- Place nulls first ascending and last descending, and append implicit `Oid ASC` as the final sort key for stable pagination.
+- Hydrate only the selected page after filtering, sorting, and pagination; a hydration failure returns no partial list and off-page roots are not constructed.
 
 ### History and offline tooling
 
 - Use engine-assigned wall-clock commit timestamps with transaction ID as tie-breaker.
 - Resolve timestamp targets to the latest commit at or before the target; resolve transaction IDs exactly.
-- Reconstruct offline state read-only from the newest eligible checkpoint plus subsequent committed records.
-- Export deterministic JSON containing format version, schema descriptors, OID-keyed objects, typed values, and transaction metadata.
+- Reconstruct offline state read-only from the newest eligible valid final Checkpoint Generation plus subsequent committed records; valid directory-synced finals remain eligible even when a newer Manifest no longer references them.
+- Export deterministic JSON containing format version, schema descriptors, target-visible index definitions, OID-keyed objects, typed values, and transaction metadata; offline reconstruction/export remains independent of executable index semantics.
+- State Restore preserves target-visible IndexIds and index high-water internally, rebuilds semantically available indexes, and retains custom-tokenizer or migration-dependent definitions as pending rather than substituting semantics.
 - Verify source integrity before restore, require an empty destination, preserve OIDs, and publish only after durable completion.
 - Provide `verify`, `export`, and `restore` CLI commands over the shared Java API.
 
@@ -287,9 +316,10 @@ The specification is ready for implementation by milestone. Work must not cross 
 ### Delivery structure
 
 - Organize implementation into foundation, durable core, graph/schema, query/index, history/audit, and hardening milestones.
-- Require executable acceptance tests at every milestone gate.
-- Establish benchmarks before choosing numerical performance targets.
-- Require the full crash matrix, concurrency suite, schema conformance suite, offline verifier, examples, and benchmarks to pass from a clean build before final completion.
+- Require executable acceptance tests at every milestone gate and rerun all prior gates from a clean build.
+- Run benchmark Smoke from every clean acceptance build; run the Full benchmark bundle explicitly for release/baseline evidence.
+- Establish three credible Full benchmark baseline runs before choosing numerical performance targets; slowness alone is not a gate before thresholds exist.
+- Require the full crash matrix, concurrency suite, schema conformance suite, offline verifier, examples, API compatibility, platform qualification, and benchmark evidence before final completion.
 
 ## Testing Decisions
 
@@ -321,21 +351,31 @@ The specification is ready for implementation by milestone. Work must not cross 
 
 ### Required test classes
 
-- Crash matrix at every write, truncation, file-force, rename, directory-sync, checkpoint, and lock-release boundary.
+- Crash matrix at every write, truncation, file-force, rename, directory-sync, checkpoint, and lock-release boundary, including BEGIN reservation/force/rotation, partial BEGIN/COMMIT/ABORT, empty reserved transactions, crash-after-truncate-before-ABORT, read-only classification, and durability-confirmation barriers.
 - Multi-segment transactions, including aborted transactions spanning sealed segments.
 - Full-length bad-CRC records and incomplete trailing records.
 - Concurrent readers and serialized writers with snapshot assertions.
-- Graph identity, shared references, supported cycles, inheritance, arrays, collections, maps, enums, and temporal values.
+- Graph identity, shared managed-object references, container alias loss, acyclic record DAGs, null-terminated recursive records, POJO self/multi-node cycles, mixed cycles, internal record-only subcycles, container/array/Optional edges, inheritance, deletion integrity, migration-introduced cycles, and all-or-nothing hydration failure.
+- Public `@Transient` targets/retention; opt-in POJO selection; exact backing-Field/accessor binding; static/transient/synthetic exclusions; omission conflicts; inheritance/overrides/bridges; strict record-component persistence; atomic diagnostics; historical raw access; live/offline failure; rebinding; and constructor interaction.
+- Passive, validating, normalizing, and rejecting record/POJO constructors; post-Upcaster whole-graph fidelity; adapter round trips; reference mutation by OID; derived POJO state; no retry; and offline adapter provisioning.
+- FieldAccessor binding for records, POJO getters, inheritance, overrides, generics/bridges, renames, classloaders/module layers, reusable FieldRefs, eager failure, startup re-registration, and named-module callsite opens; safe synthetic/hidden lambda capture; custom-implementation rejection; API raw-token capture; engine-mediated schema normalization; exact registered-class resolution; and capturing-class-independent equality.
+- Durable descriptor/catalog-binding/runtime-binding separation; recursive reference targets; registered superclass chains; exact and capability-only rebinds; snapshot-pinned binding generations; complete offline SchemaBindings; classloader replacement/conflict; and raw-only behavior when Java capability is unavailable.
+- Complete 3VL truth tables; null operand rejection; full-text null/zero-token handling; indexed/residual/scan equivalence; OR/NOT candidate safety; composite nulls; and residual-before-pagination behavior.
+- Deterministic no-statistics plans; exact-ClassId roots; duplicate indexes; contradictory ranges; custom tokenizer matching; OID tie-breaking; page-only hydration; staged catalog capture; and internal plan inspection without constructor execution.
 - Schema addition, removal, rename, widening, unsafe rejection, enum evolution, missing classes, and multi-version migration composition.
+- Golden binary vectors for every SchemaType/IRValue/temporal form; catalog/index/object payloads; deterministic checkpoint chunking; canonical binary versus JSON ordering; adapter ID/version migration; malformed tags/lengths/reserved/trailing data; type/adapter mismatch; overflow/nesting limits; and all-or-nothing decode.
 - Query/index equivalence for every supported predicate, composite prefix, sort direction, null ordering, and full-text combination.
+- Comparator vectors for every eligible/ineligible SchemaType, NaN/signed zero, BigDecimal scale, UUID high bits, byte arrays, Unicode/enum order, temporal offsets, composite arity/duplicates, adapter-declared types, and schema-evolution eligibility transitions.
+- Index evolution across rename/removal/transient/retype/enum/adapter/hierarchy changes; whole-index drops; full null-aware rebuilds; final-overlay net diffs; pending/unusable fallback; old snapshot retention; IndexId non-reuse/high-water; crash recovery; and offline/restore behavior.
 - Offline reconstruction by transaction ID and timestamp, deterministic export, integrity-first restore, and OID preservation.
-- JPMS tests for exported and opened model packages, API-mediated opening, missing-open diagnostics, and absence of unsafe bypasses.
+- JPMS tests for exported and opened model packages, API-mediated opening, correct/missing/wrong-target callsite opens, non-exported open callsites, custom accessor rejection, classloader/module-layer isolation, sole-EngineProvider behavior, security-cause preservation, and absence of unsafe or JVM opening workarounds.
 - Clean-build verification on each qualified runtime and filesystem profile.
+- Creation path classification, parent synchronization, under-lease capability probing, partial-genesis fail-closed behavior, close-time ABORT failure, poisoned checkpoint joining, concurrent/idempotent close, and ambiguous lease/channel cleanup.
 
 ### Prior art
 
 - No implementation or test suite exists yet; this specification establishes the initial conformance and fault-injection prior art.
-- Research branches contain validated Java 17 probes for durability, JPMS hydration, and cryptographic primitives, but those probes are evidence rather than production test code.
+- Research/prototype branches contain validated Java 17 probes for durability, JPMS hydration, cryptographic primitives, query shape, and named-module accessor extraction, but those probes are evidence rather than production test code.
 
 ## Out of Scope
 
@@ -355,24 +395,18 @@ The specification is ready for implementation by milestone. Work must not cross 
 - `sun.misc.Unsafe`, deprecated JVM internals, and `--add-opens` workarounds.
 - Hardware security modules, PKCS#11, FIPS-specific provider qualification, and non-exportable-key guarantees until separately validated.
 - Network, FUSE, tmpfs, removable, and unqualified virtual-storage durability claims.
+- Strict Windows durable open, export, and State Restore until a separate qualified NTFS/native effort meets the re-entry criteria in Windows Directory Durability Posture; read-only offline verification, reconstruction, and materialization remain allowed without durability claims.
+- Record-only object-graph cycles until a future safe explicit construction mechanism is introduced; every guaranteed MVP cycle must contain a supported POJO shell.
+- Reflective reconstruction of persisted final POJO fields until a future JVM/platform contract proves safe pre-publication writes without `Unsafe`, `--add-opens`, constant-folding hazards, or constructor escape.
+- Constructor bypass, alternate-constructor selection, and a general graph-aware object-factory SPI until a future explicit construction contract is introduced.
+- Name-based field inference, global binary-name binding caches, arbitrary accessor lambdas, and automatic rebinding of removed Java symbols.
 
 ## Further Notes
 
 - The authoritative domain vocabulary is in `GLOSSARY.md`; architectural decisions are in the ADR series.
 - Research is complete for JDK crypto primitives, JPMS hydration, and Java 17 durability semantics. The research branches remain local because no Git remote is configured.
-- Implementation must respect the open decision gates below and must not silently choose a policy on the user's behalf:
-  - Storage Format Contract
-  - Schema Compatibility Matrix
-  - Query Planner Contract
-  - Offline History Contract
-  - Crash Test Matrix
-  - Public API and Modules
-  - Benchmark Workloads
-  - Windows Directory Durability Posture
-  - Record-Only Cycle Policy
-  - Final POJO Field Policy
-  - Constructor Invariant Policy
-  - Milestone Acceptance Gates
-- Foundation work may begin immediately. Durable-core work must wait for Storage Format Contract and Windows Directory Durability Posture. Graph/schema work must wait for the schema, hydration, cycle, final-field, and constructor-invariant policies. Later milestones must respect their blocking tickets.
+- All architecture decision gates are resolved. Implementation must follow [Milestone Acceptance Gates](issues/14-milestone-acceptance-gates.md) and must not silently choose policy.
+- Foundation work may begin immediately from the [implementation handoff](../../docs/delivery/implementation-handoff.md); later milestones require prior-gate evidence.
 - Strict durability is a qualified capability claim, not a promise that every Java 17 filesystem or storage device honors power-loss barriers.
-- The final implementation is complete only when every milestone acceptance gate passes from a clean build.
+- Strict Windows durable open, export, and State Restore fail fast with `DURABILITY_UNSUPPORTED` before filesystem side effects; read-only offline verification, reconstruction, and materialization remain available without a durability claim.
+- The final implementation is complete only when every milestone acceptance gate passes, the full evidence bundle is retained, and every claimed strict-local platform is separately qualified.

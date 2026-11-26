@@ -87,19 +87,21 @@ crc32c u32
   - `5 OBJECT_DELETE`
   - `6 ABORT`
   - `7 COMMIT`
-- Every typed payload begins with unsigned payload-major and payload-minor bytes.
-- Storage owns framing, fixed outer metadata, lengths, and checksums. Schema and query contracts own their versioned typed payload bodies.
+  - `8 TRANSACTION_BEGIN`
+- Every typed payload begins with exact PV1: payload-major `1`, payload-minor `0`, and reserved `u16=0`; trailing payload bytes are forbidden.
+- Storage owns framing, fixed outer metadata, lengths, and checksums. Exact schema/value/index-catalog payloads and adapter-version metadata are fixed by [Schema Value Binary Codec and Adapter Metadata](30-schema-value-binary-codec-and-adapter-metadata.md).
 - Unknown core record types are fatal. Unknown records are tolerated only when flag bit 0 is set and the format major version is unchanged.
 
 ### Transaction ordering and identity
 
+- Every transaction begins with exactly one forced `TRANSACTION_BEGIN` reservation before its ID is exposed or any mutation is written.
 - A transaction logs at most one net mutation per OID.
 - Metadata order is `SCHEMA_DEFINE` by class ID and schema version, then `INDEX_DROP` by index ID, then `INDEX_DEFINE` by index ID.
 - Object mutations follow in ascending OID order.
-- `COMMIT` is last.
-- Empty write transactions are rejected.
+- Exactly one terminal `COMMIT` or `ABORT` follows the mutation sequence.
+- Empty write transactions are rejected after BEGIN and resolved with a forced explicit `ABORT`.
 - Transaction IDs are positive 64-bit monotonic values; transaction ID `0` is genesis.
-- An aborted transaction ID is permanently consumed.
+- A durable BEGIN immediately advances allocator transaction high-water without changing Current State; an aborted transaction ID is permanently consumed.
 - OIDs are positive 64-bit monotonic values; OID `0` is invalid.
 - OID high-water marks advance only for committed identities. OIDs allocated only inside an aborted transaction may be reused because they were never exposed as committed object identities.
 
@@ -107,8 +109,20 @@ crc32c u32
 
 After the payload-version prefix:
 
-- `OBJECT_PUT` begins with OID `u64`, class ID `u64`, schema version `u32`, and field count `u32`, followed by schema-codec field data.
+- `OBJECT_PUT` begins with OID `u64`, class ID `u64`, schema version `u32`, and field count `u32`, followed by ascending Field ID/tagged-IRValue pairs that exactly match the retained descriptor.
 - `OBJECT_DELETE` carries OID `u64`, class ID `u64`, and last schema version `u32`.
+
+### Transaction begin record
+
+`TRANSACTION_BEGIN` uses core record type `8`, flags `0`, and this payload:
+
+```text
+payload_major u8 = 1
+payload_minor u8 = 0
+reserved u16 = 0
+```
+
+The existing envelope carries the reserved transaction ID. BEGIN is 24 bytes and carries no timestamp, mutation count, digest, chain head, or signature. It is excluded from mutation digests and integrity-chain preimages. Its segment is forced before `Session.write()` returns the transaction.
 
 ### Commit record
 
@@ -130,7 +144,7 @@ integrity_bytes[integrity_length]
 - The digest is present in every integrity mode.
 - `integrity_length` is zero in `NONE` mode.
 - Hash-chain and signature fields inside the integrity extension are owned by **Integrity Format and Keys**.
-- All mutation records and the commit record carry the same transaction ID.
+- BEGIN, all mutation records, and the commit record carry the same transaction ID; BEGIN is excluded from the mutation digest.
 
 ### Abort record
 
@@ -145,18 +159,19 @@ mutation_digest[32]
 
 - Reason `1` is explicit rollback; reason `2` is recovery.
 - Abort does not apply mutations, does not advance the hash-chain head, and carries no commit timestamp.
-- Recovery appends and forces an `ABORT` record when an aborted transaction spans sealed segments, before later commits are accepted.
+- `mutation_count` and `mutation_digest` cover only complete valid mutation frames after BEGIN, using the COMMIT frame coverage; zero mutations use SHA-256 of empty bytes.
+- Every explicit rollback and every unresolved reservation recovery appends and forces one `ABORT` before later transactions are accepted, whether simple or spanning.
 
 ### Checkpoint format
 
-A checkpoint contains a 104-byte header:
+A checkpoint contains a 112-byte header:
 
 ```text
 magic[8]
 major u8
 minor u8
 flags u16
-header_length u32 = 104
+header_length u32 = 112
 database_uuid[16]
 checkpoint_sequence u64
 transaction_id u64
@@ -168,12 +183,13 @@ schema_count u32
 index_count u32
 object_count u32
 oid_high_water u64
+index_high_water u64
 transaction_high_water u64
 content_length u64
 header_crc32c u32
 ```
 
-The header CRC covers every preceding byte.
+The header CRC covers every preceding byte. `schema_count` is the total retained descriptor count, `index_count` the total current index-definition count, and `object_count` the total live-object count, independent of checkpoint block count.
 
 Checkpoint content uses blocks:
 
@@ -189,8 +205,9 @@ crc32c u32
 - Minimum block length is 12 bytes.
 - CRC covers block type through payload.
 - Block types are `1=schema`, `2=index definition`, and `3=object`.
-- Block payloads use the same subformat-version prefix as typed record payloads.
-- Blocks are ordered as schemas by class ID and schema version, index definitions by index ID, then objects by ascending OID.
+- Block payloads use exact PV1 and the resolved schema/value/index-catalog codec.
+- Schema blocks contain tagged descriptor/binding/migration-path entries ordered by descriptor ClassId/version, binding ClassId, then path ClassId/source/target. Index blocks are ordered by IndexId; object blocks by ascending OID.
+- Blocks are greedily chunked in canonical order while `block_length <= 0xFFFFFFFF`; a single oversized entry fails closed. A type with zero entries emits one empty block. Header counts are total descriptors/definitions/live objects, not block counts.
 
 The checkpoint trailer is:
 
@@ -203,12 +220,15 @@ signature_bytes[signature_length]
 - SHA-256 covers every preceding byte in the checkpoint file.
 - Signature length is zero outside signed mode.
 - Signed-mode signature semantics are owned by **Integrity Format and Keys**.
-- Checkpoint transaction ID must equal its transaction high-water mark.
+- Checkpoint `transaction_id` identifies the latest committed state; `transaction_high_water` may be greater because of durable BEGIN/ABORT reservations and must be at least `transaction_id`.
+- Checkpoint timestamp is frozen at capture and copied exactly into the referencing Manifest.
+- Checkpoint sequences strictly increase and may have gaps; the next sequence exceeds every existing final generation and final names are never reused.
 - OID high-water mark must be at least the greatest live OID.
-- Every published checkpoint generation is retained.
-- Recovery ignores temporary files and unreferenced checkpoint generations without deleting them automatically.
+- Index high-water mark is the greatest committed IndexId ever defined; it is zero at genesis, never decreases on drop, and prevents committed IndexId reuse.
+- Every published checkpoint generation is retained. Complete valid final generations whose names were directory-synced remain eligible for Offline History after full verification, even when no longer Manifest-referenced.
+- Recovery ignores temporary files and invalid or otherwise ineligible final artifacts without deleting them automatically.
 
-Database creation publishes a genesis checkpoint at transaction ID `0` and an initial manifest before accepting writes.
+Database creation publishes a genesis checkpoint at transaction ID `0` and an initial manifest before accepting writes. The final database directory is created only under an existing real parent and the parent is synchronized first; final-path symlinks and unrelated files are rejected. Partial genesis is not automatically resumed without durable creation intent.
 
 ### Manifest format
 
@@ -239,25 +259,26 @@ signature_bytes[signature_length]
 
 - Header CRC covers the fixed fields through `chain_head`.
 - `MANIFEST` changes only at database creation and checkpoint publication.
-- Active segment, transaction high-water mark, OID high-water mark, and current chain head are derived by scanning the authoritative checkpoint plus mutation log.
+- Active segment, allocator transaction high-water mark, OID high-water mark, index high-water mark, and current chain head are derived by scanning the authoritative checkpoint plus mutation log, including valid BEGIN/COMMIT/ABORT and committed INDEX_DEFINE IDs; INDEX_DROP never lowers the index high-water mark.
 - Signature length is zero outside signed mode; signed semantics belong to **Integrity Format and Keys**.
 
 ### Publication and rotation
 
 - Manifest and checkpoint publication uses same-directory temporary files, force before atomic move, directory sync afterward, and no copy/delete fallback.
-- A new segment's header and file contents are forced and its directory entry synchronized before any commit depends on it.
+- A new segment's header and file contents are forced and its directory entry synchronized before any BEGIN, mutation, or commit depends on it.
 - Rotation occurs before a record that does not fit the configured segment size.
 - A single record larger than the configured segment size may occupy an otherwise empty oversized segment; records are never split.
 
 ### Recovery and compatibility
 
 - Recovery requires contiguous segment sequences and valid previous-segment links.
-- Gaps, duplicates, unknown core records, and records after an unresolved transaction boundary are fatal.
-- A fully present bad-CRC record is fatal, including at the tail.
-- Only a short incomplete uncommitted record at the final active EOF is a recoverable crash tail.
-- Simple aborted tails are truncated and the new size forced before new appends.
-- Spanning aborted transactions receive a durable `ABORT` boundary.
-- Ambiguous force or publication outcomes poison writes in memory until close and read-only reconciliation. No special poison record is written, and transaction IDs are not reused before reconciliation.
+- Gaps, duplicates, unknown core records, duplicate BEGIN/terminals, ABORT/COMMIT without BEGIN, interior unterminated BEGIN, and records after a terminal without a new valid BEGIN are fatal.
+- A fully present bad-CRC record is fatal, including BEGIN/COMMIT/ABORT at the tail.
+- Only a short incomplete uncommitted record at the final active EOF is a recoverable crash tail, including a partial COMMIT.
+- Recovery retains BEGIN and complete valid mutation frames, truncates only partial mutation/COMMIT/ABORT bytes, forces the truncation, and appends one forced recovery ABORT before new appends.
+- A complete valid COMMIT or ABORT found during reconciliation is terminal and is not duplicated; valid BEGIN with mutations but no terminal is aborted.
+- A partial BEGIN at final EOF is truncated and its never-exposed candidate may be reused; a partial COMMIT/ABORT is truncated and terminally resolved for the same reserved ID.
+- Ambiguous force or publication outcomes poison the current handle until close and reopen. Recovery performs read-only classification, eligible mutating repair, and a durability-confirmation pass before writes resume. No special poison record is written, and transaction IDs are not reused before reconciliation.
 - A valid commit found during reconciliation is treated as committed even if the caller previously received an error; valid mutations without a commit are aborted.
 - A time-travel target before the first commit resolves to the genesis empty Current State at transaction ID `0`.
 - Corruption errors identify file, byte offset, record or block type, transaction ID when known, expected value, and actual value.

@@ -1,0 +1,82 @@
+# OZimDB MVP Implementation Handoff
+
+Status: decision-complete; implementation not started.
+
+This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
+
+## Start here
+
+1. [Architecture and delivery map](../../.scratch/ozimdb-mvp/map.md)
+2. [MVP implementation specification](../../.scratch/ozimdb-mvp/spec.md)
+3. [Public API and JPMS contract](../api/public-api-contract.md)
+4. [Milestone Acceptance Gates](../../.scratch/ozimdb-mvp/issues/14-milestone-acceptance-gates.md)
+5. [GLOSSARY](../../GLOSSARY.md)
+6. [ADR series](../adr)
+
+## Normative test and measurement artifacts
+
+- [Crash and fault test matrix](../testing/crash-test-matrix.md)
+- [Benchmark Workloads](../../.scratch/ozimdb-mvp/issues/13-benchmark-workloads.md)
+- [Schema Value Binary Codec and Adapter Metadata](../../.scratch/ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md)
+- [Index Key Type and Comparator Contract](../../.scratch/ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md)
+- [Windows Directory Durability Posture](../../.scratch/ozimdb-mvp/issues/15-windows-directory-durability.md)
+
+## Milestone sequence
+
+| Gate | Required outcome |
+|---|---|
+| Foundation | Reproducible Gradle/Java 17/JPMS skeleton, exact API baseline, package docs, test/benchmark/example source sets, clean acceptance command. |
+| Durable Core | Creation/lease/lifecycle, WAL/checkpoint/Manifest, transactions, recovery/poison/close, full deterministic crash matrix, subprocess lease tests, qualified local-storage evidence. |
+| Graph/Schema | Public graph CRUD, descriptors/bindings, hydration, adapters, codec vectors, schema evolution, cycles, JPMS/classloader behavior. |
+| Query/Index | Field binding, 3VL, deterministic planner, comparators/indexes, index evolution, scan/index equivalence, page-only hydration. |
+| History/Audit | Full-history verification, integrity modes, reconstruction/materialization, deterministic export, State Restore, CLI, Windows read-only/fail-fast behavior. |
+| Hardening | Cumulative clean acceptance, concurrency/resource/fuzz suites, seven examples, compatibility/docs/traceability, release packaging, benchmark baselines, platform qualification. |
+
+Each gate reruns all prior acceptance suites from a clean build. No later gate is accepted before its predecessor.
+
+## Build and acceptance commands to establish in Foundation
+
+```bash
+./gradlew clean acceptance
+./gradlew qualifiedAcceptance
+./gradlew benchmarkFull
+```
+
+- PR CI runs clean acceptance, including benchmark Smoke.
+- Release evidence adds qualified real-platform runs and three independent Full benchmark runs.
+- Slowness alone is not a failure before numerical thresholds are separately approved.
+
+## Evidence package
+
+Every accepted gate retains:
+
+- Committed Git revision and environment manifest.
+- Machine-readable test results and crash coverage ledger.
+- API/module compatibility report.
+- Golden-vector catalog and correctness digests.
+- Benchmark Smoke/Full raw output and fixture manifests as applicable.
+- Qualified runtime/filesystem/device evidence for every strict-local claim.
+- Explicit unsupported-platform and known-limitation list.
+
+The strict-local MVP claim is Linux x86-64 with a pinned OpenJDK 17 patch and at least one named qualified local filesystem/device profile. Windows strict durable open/export/restore remains excluded; Windows read-only offline behavior is tested separately.
+
+## Research and prototype provenance
+
+These branches are local evidence, not production code:
+
+- `research/java17-durability-semantics`
+- `research/jdk-crypto-primitives`
+- `research/jpms-reflection-hydration`
+- `prototype/hydration-spike` at `28f4017`
+- `prototype/query-api-spike` at `7e3e12e`
+- `prototype/named-module-accessor-extraction` at `fba05b1`
+
+## Implementation tickets
+
+The approved blockers-first vertical-slice graph is published under [`.scratch/ozimdb-implementation/issues/`](../../.scratch/ozimdb-implementation/issues/). It contains 30 ready-for-agent tickets across the six milestones. Gate tickets are 03, 11, 17, 22, 26, and 30.
+
+## Current gaps and next action
+
+There is no Gradle wrapper, Java source tree, executable test suite, benchmark harness, examples module, CI configuration, or platform qualification evidence yet. Numerical performance targets and CI thresholds remain post-handoff empirical work.
+
+Begin with ticket **01 — Reproducible Gradle/Java 17/JPMS build skeleton** in the Foundation milestone. Do not claim a later gate until the prior gate's evidence is complete.

@@ -39,4 +39,4 @@ Artifact: `prototypes/query-api-spike/` at commit `7e3e12e31cb4d176bada7efd2f101
 
 Verified on OpenJDK `17.0.21.1`, compiled with `--release 17`; `javac -Xlint:all` reports no warnings.
 
-This resolves the API-shape question only. It does not resolve planner or index selection, production binding of field references to registered Field IDs, broader null predicate semantics, full-text query behavior, module naming, or public API compatibility guarantees. The prototype extracts accessor names from serialized lambdas for display only; production identity must come from schema metadata.
+This resolves the API-shape question only. It does not resolve planner or index selection, full-text query behavior, module naming, or public API compatibility guarantees. The prototype extracts accessor names from serialized lambdas for display only; production identity now follows [Field Reference Binding](19-field-reference-binding.md), and its hybrid null behavior is superseded by [Null Predicate Semantics](20-null-predicate-semantics.md).
