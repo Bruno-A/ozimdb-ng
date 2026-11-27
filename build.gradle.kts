@@ -1,0 +1,486 @@
+import groovy.json.JsonOutput
+import java.util.Properties
+import org.gradle.api.artifacts.dsl.LockMode
+import org.ozimdb.buildsupport.RunJmhBenchmark
+import org.ozimdb.buildsupport.VerifyAcceptanceEvidence
+import org.ozimdb.buildsupport.WriteEnvironmentManifest
+import org.ozimdb.buildsupport.WriteJsonFile
+
+plugins {
+    java
+}
+
+repositories {
+    mavenCentral()
+}
+
+allprojects {
+    group = "org.ozimdb"
+    version = "0.1.0-SNAPSHOT"
+
+    dependencyLocking {
+        lockAllConfigurations()
+        lockMode.set(LockMode.STRICT)
+    }
+}
+
+subprojects {
+    apply(plugin = "java-library")
+
+    repositories {
+        mavenCentral()
+    }
+
+    extensions.configure<JavaPluginExtension> {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(17)
+        }
+    }
+
+    tasks.withType<JavaCompile>().configureEach {
+        options.encoding = "UTF-8"
+        options.release.set(17)
+    }
+
+    tasks.withType<Jar>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
+
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+    }
+}
+
+extensions.configure<JavaPluginExtension> {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.release.set(17)
+}
+
+val junitVersion = providers.gradleProperty("junitVersion").get()
+val jmhVersion = providers.gradleProperty("jmhVersion").get()
+
+val acceptanceTest = sourceSets.create("acceptanceTest")
+
+configurations.named("acceptanceTestImplementation") {
+    extendsFrom(configurations.named("testImplementation").get())
+}
+configurations.named("acceptanceTestRuntimeOnly") {
+    extendsFrom(configurations.named("testRuntimeOnly").get())
+}
+
+dependencies {
+    add("acceptanceTestImplementation", platform("org.junit:junit-bom:$junitVersion"))
+    add("acceptanceTestImplementation", "org.junit.jupiter:junit-jupiter")
+    add("acceptanceTestRuntimeOnly", "org.junit.platform:junit-platform-launcher")
+}
+
+project(":ozimdb-internal-schema") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+    }
+}
+
+project(":ozimdb-internal-storage") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+    }
+}
+
+project(":ozimdb-internal-query") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+    }
+}
+
+project(":ozimdb-internal-history") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+    }
+}
+
+project(":ozimdb-internal-crypto") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+    }
+}
+
+project(":ozimdb-internal-engine") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
+        implementation(project(":ozimdb-internal-schema"))
+        implementation(project(":ozimdb-internal-storage"))
+        implementation(project(":ozimdb-internal-query"))
+        implementation(project(":ozimdb-internal-history"))
+        implementation(project(":ozimdb-internal-crypto"))
+    }
+}
+
+project(":ozimdb") {
+    dependencies {
+        add("api", project(":ozimdb-api"))
+        add("implementation", project(":ozimdb-internal-engine"))
+    }
+}
+
+project(":ozimdb-cli") {
+    dependencies {
+        implementation(project(":ozimdb"))
+    }
+}
+
+project(":ozimdb-examples") {
+    dependencies {
+        implementation(project(":ozimdb"))
+    }
+}
+
+val benchmarksProject = project(":ozimdb-benchmarks")
+val benchmarkSourceSets = benchmarksProject.extensions.getByType<SourceSetContainer>()
+val benchmarkSourceSet = benchmarkSourceSets.create("benchmark")
+benchmarkSourceSet.compileClasspath += benchmarkSourceSets.named("main").get().output
+benchmarkSourceSet.runtimeClasspath += benchmarkSourceSets.named("main").get().output
+benchmarksProject.configurations.named("benchmarkImplementation") {
+    extendsFrom(benchmarksProject.configurations.named("implementation").get())
+}
+benchmarksProject.configurations.named("benchmarkRuntimeOnly") {
+    extendsFrom(benchmarksProject.configurations.named("runtimeOnly").get())
+}
+benchmarksProject.dependencies {
+    add("benchmarkImplementation", project(":ozimdb"))
+    add("benchmarkImplementation", "org.openjdk.jmh:jmh-core:$jmhVersion")
+    add("benchmarkAnnotationProcessor", "org.openjdk.jmh:jmh-generator-annprocess:$jmhVersion")
+}
+
+val moduleProjects = mapOf(
+    "ozimdb-api" to "ozimdb.api",
+    "ozimdb-internal-schema" to "ozimdb.internal.schema",
+    "ozimdb-internal-storage" to "ozimdb.internal.storage",
+    "ozimdb-internal-query" to "ozimdb.internal.query",
+    "ozimdb-internal-history" to "ozimdb.internal.history",
+    "ozimdb-internal-crypto" to "ozimdb.internal.crypto",
+    "ozimdb-internal-engine" to "ozimdb.internal.engine",
+    "ozimdb" to "ozimdb",
+    "ozimdb-cli" to "ozimdb.cli",
+    "ozimdb-test-support" to "ozimdb.test.support",
+    "ozimdb-examples" to "ozimdb.examples",
+)
+
+val evidenceDirectory = layout.buildDirectory.dir("evidence")
+val environmentManifestFile = evidenceDirectory.map { it.file("environment.json") }
+val buildModelFile = evidenceDirectory.map { it.file("build-model.json") }
+val compileToolchain = javaToolchains.compilerFor {
+    languageVersion = JavaLanguageVersion.of(17)
+}
+val buildJavaLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(17)
+}
+val wrapperProperties = Properties().apply {
+    rootProject.file("gradle/wrapper/gradle-wrapper.properties").inputStream().use(::load)
+}
+val gradleWrapperVersion = wrapperProperties.getProperty("distributionUrl")
+    .substringAfter("gradle-")
+    .substringBefore("-bin.zip")
+val requestedTasks = gradle.startParameter.taskRequests.flatMap { it.args }
+val toolchainMetadata = compileToolchain.get().metadata
+
+val writeEnvironmentManifest = tasks.register<WriteEnvironmentManifest>("writeEnvironmentManifest") {
+    group = "verification"
+    description = "Writes the machine-readable environment manifest for acceptance evidence."
+
+    projectName.set(rootProject.name)
+    projectVersion.set(rootProject.version.toString())
+    gradleVersion.set(gradle.gradleVersion)
+    wrapperVersion.set(gradleWrapperVersion)
+    targetRelease.set(17)
+    compileToolchainVersion.set(toolchainMetadata.languageVersion.toString())
+    compileToolchainVendor.set(toolchainMetadata.vendor.uppercase())
+    javaExecutable.set(buildJavaLauncher.get().executablePath.asFile.absolutePath)
+    runtimeJavaVersion.set(System.getProperty("java.version"))
+    runtimeJavaVendor.set(System.getProperty("java.vendor"))
+    osName.set(System.getProperty("os.name"))
+    osArch.set(System.getProperty("os.arch"))
+    this.taskRequests.set(requestedTasks)
+    repositoryDirectory.set(rootProject.layout.projectDirectory)
+    outputFile.set(environmentManifestFile)
+}
+
+data class BenchmarkProfile(
+    val mode: String,
+    val forks: Int,
+    val warmupIterations: Int,
+    val measurementIterations: Int,
+    val iterationTime: String,
+    val warmupTime: String,
+    val gcProfiling: Boolean = false,
+)
+
+fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<RunJmhBenchmark> {
+    val resultFile = evidenceDirectory.get().file("benchmark-${profile.mode}.json").asFile
+    val rawOutputPath = evidenceDirectory.get().file("benchmark-${profile.mode}.txt").asFile
+
+    return tasks.register<RunJmhBenchmark>(name) {
+        group = "benchmark"
+        description = "Runs the JMH ${profile.mode} benchmark workload."
+
+        dependsOn(":ozimdb-benchmarks:benchmarkClasses", writeEnvironmentManifest)
+        classpath = benchmarkSourceSet.runtimeClasspath
+        javaLauncher.set(buildJavaLauncher)
+        mainClass.set("org.openjdk.jmh.Main")
+        val jmhArguments = mutableListOf(
+            "-f", profile.forks.toString(),
+            "-wi", profile.warmupIterations.toString(),
+            "-i", profile.measurementIterations.toString(),
+            "-r", profile.iterationTime,
+            "-w", profile.warmupTime,
+            "-foe", "true",
+        )
+        if (profile.gcProfiling) {
+            jmhArguments.addAll(listOf("-prof", "gc"))
+        }
+        jmhArguments.addAll(
+            listOf(
+                "-rf", "json",
+                "-rff", resultFile.absolutePath,
+                "org.ozimdb.benchmarks.BuildSkeletonBenchmark",
+            ),
+        )
+        args(jmhArguments)
+
+        rawOutputFile.set(rawOutputPath)
+        outputs.file(resultFile)
+    }
+}
+
+val benchmarkSmokeProfile = BenchmarkProfile(
+    mode = "smoke",
+    forks = 1,
+    warmupIterations = 1,
+    measurementIterations = 1,
+    iterationTime = "1s",
+    warmupTime = "1s",
+)
+val benchmarkFullProfile = BenchmarkProfile(
+    mode = "full",
+    forks = 3,
+    warmupIterations = 5,
+    measurementIterations = 10,
+    iterationTime = "1s",
+    warmupTime = "1s",
+    gcProfiling = true,
+)
+val benchmarkSmokeRun = registerBenchmarkRun("benchmarkSmokeRun", benchmarkSmokeProfile)
+val benchmarkFullRun = registerBenchmarkRun("benchmarkFullRun", benchmarkFullProfile)
+
+fun benchmarkEvidence(profile: BenchmarkProfile): Map<String, Any> = linkedMapOf(
+    "schemaVersion" to 1,
+    "mode" to profile.mode,
+    "status" to "executed",
+    "forks" to profile.forks,
+    "warmupIterations" to profile.warmupIterations,
+    "measurementIterations" to profile.measurementIterations,
+    "gcProfiling" to profile.gcProfiling,
+    "jmhConfidenceIntervalPercent" to 99.9,
+    "results" to "build/evidence/benchmark-${profile.mode}.json",
+    "rawOutput" to "build/evidence/benchmark-${profile.mode}.txt",
+)
+
+val benchmarkSmokeEvidence = benchmarkEvidence(benchmarkSmokeProfile)
+val benchmarkFullEvidence = benchmarkEvidence(benchmarkFullProfile)
+
+val writeBenchmarkSmokeEvidence = tasks.register<WriteJsonFile>("writeBenchmarkSmokeEvidence") {
+    group = "benchmark"
+    dependsOn(benchmarkSmokeRun)
+    json.set(JsonOutput.toJson(benchmarkSmokeEvidence) + "\n")
+    outputFile.set(evidenceDirectory.map { it.file("benchmark-smoke-evidence.json") })
+}
+val writeBenchmarkFullEvidence = tasks.register<WriteJsonFile>("writeBenchmarkFullEvidence") {
+    group = "benchmark"
+    dependsOn(benchmarkFullRun)
+    json.set(JsonOutput.toJson(benchmarkFullEvidence) + "\n")
+    outputFile.set(evidenceDirectory.map { it.file("benchmark-full-evidence.json") })
+}
+
+val benchmarkSmoke = tasks.register("benchmarkSmoke") {
+    group = "benchmark"
+    description = "Runs the PR benchmark smoke workload and retains its evidence."
+    dependsOn(benchmarkSmokeRun, writeBenchmarkSmokeEvidence)
+}
+val benchmarkFull = tasks.register("benchmarkFull") {
+    group = "benchmark"
+    description = "Runs three independent JMH full benchmark forks and retains raw evidence."
+    dependsOn(benchmarkFullRun, writeBenchmarkFullEvidence)
+}
+
+val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
+    description = "Runs black-box acceptance checks against the built module artifacts."
+    group = "verification"
+
+    testClassesDirs = acceptanceTest.output.classesDirs
+    classpath = acceptanceTest.runtimeClasspath
+    useJUnitPlatform()
+
+    dependsOn(moduleProjects.keys.map { project(":$it").tasks.named("jar") })
+    dependsOn(":ozimdb-benchmarks:benchmarkClasses")
+    dependsOn(writeEnvironmentManifest)
+    systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
+    systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
+    systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
+
+    moduleProjects.forEach { (projectName, moduleName) ->
+        val artifact = project(":$projectName").tasks.named<Jar>("jar").get().archiveFile.get().asFile
+        systemProperty("ozimdb.module.$projectName", artifact.absolutePath)
+        systemProperty("ozimdb.moduleName.$projectName", moduleName)
+    }
+}
+
+val collectAcceptanceEvidence = tasks.register<Copy>("collectAcceptanceEvidence") {
+    group = "verification"
+    description = "Copies machine-readable acceptance test results into the evidence directory."
+
+    dependsOn(acceptanceTestTask)
+    from(layout.buildDirectory.dir("test-results/acceptanceTest")) {
+        into("test-results")
+    }
+    from(layout.buildDirectory.dir("reports/tests/acceptanceTest")) {
+        into("test-report-html")
+    }
+    into(evidenceDirectory)
+}
+
+val verifyAcceptanceEvidence = tasks.register<VerifyAcceptanceEvidence>("verifyAcceptanceEvidence") {
+    group = "verification"
+    description = "Verifies that acceptance results and environment evidence were retained."
+
+    dependsOn(collectAcceptanceEvidence, benchmarkSmoke)
+    environmentManifest.set(environmentManifestFile)
+    buildModel.set(buildModelFile)
+    benchmarkEvidence.set(evidenceDirectory.map { it.file("benchmark-smoke-evidence.json") })
+    benchmarkResults.set(evidenceDirectory.map { it.file("benchmark-smoke.json") })
+    benchmarkRawOutput.set(evidenceDirectory.map { it.file("benchmark-smoke.txt") })
+    testResultsDirectory.set(evidenceDirectory.map { it.dir("test-results") })
+}
+
+val acceptanceSummary = linkedMapOf<String, Any>(
+    "schemaVersion" to 1,
+    "status" to "passed",
+    "taskRequests" to requestedTasks,
+    "evidence" to listOf(
+        "build/evidence/environment.json",
+        "build/evidence/build-model.json",
+        "build/evidence/test-results",
+        "build/evidence/benchmark-smoke-evidence.json",
+        "build/evidence/benchmark-smoke.txt",
+    ),
+)
+val writeAcceptanceSummary = tasks.register<WriteJsonFile>("writeAcceptanceSummary") {
+    group = "verification"
+    dependsOn(acceptanceTestTask, collectAcceptanceEvidence, benchmarkSmoke, verifyAcceptanceEvidence)
+    json.set(JsonOutput.toJson(acceptanceSummary) + "\n")
+    outputFile.set(evidenceDirectory.map { it.file("acceptance.json") })
+}
+
+val acceptance = tasks.register("acceptance") {
+    group = "verification"
+    description = "Runs the complete clean-build acceptance gate, including benchmark smoke."
+    dependsOn(acceptanceTestTask, benchmarkSmoke, collectAcceptanceEvidence, verifyAcceptanceEvidence, writeAcceptanceSummary)
+}
+
+val qualifiedEvidence = linkedMapOf<String, Any>(
+    "schemaVersion" to 1,
+    "status" to "not-qualified",
+    "reason" to "Qualified real-platform evidence is implemented by later gate tickets.",
+    "runtime" to mapOf(
+        "javaVersion" to System.getProperty("java.version"),
+        "javaVendor" to System.getProperty("java.vendor"),
+        "osName" to System.getProperty("os.name"),
+        "osArch" to System.getProperty("os.arch"),
+    ),
+)
+val writeQualifiedAcceptanceEvidence = tasks.register<WriteJsonFile>("writeQualifiedAcceptanceEvidence") {
+    group = "verification"
+    dependsOn(acceptance)
+    json.set(JsonOutput.toJson(qualifiedEvidence) + "\n")
+    outputFile.set(evidenceDirectory.map { it.file("qualified-acceptance.json") })
+}
+
+val qualifiedAcceptance = tasks.register("qualifiedAcceptance") {
+    group = "verification"
+    description = "Runs acceptance and emits qualified-platform evidence status."
+    dependsOn(acceptance, writeQualifiedAcceptanceEvidence)
+}
+
+fun directDependencies(taskName: String): List<String> {
+    val task = tasks.named(taskName).get()
+    return task.taskDependencies.getDependencies(task)
+        .map { it.name }
+        .distinct()
+        .sorted()
+}
+
+val benchmarkJmhDependencies = benchmarksProject.configurations.named("benchmarkImplementation").get().dependencies
+    .filter { it.group == "org.openjdk.jmh" }
+    .map { "${it.group}:${it.name}" }
+    .sorted()
+val apiJmhDependencies = project(":ozimdb-api").configurations.named("runtimeClasspath").get().dependencies
+    .filter { it.group == "org.openjdk.jmh" }
+    .map { "${it.group}:${it.name}" }
+    .sorted()
+val buildModel = linkedMapOf<String, Any>(
+    "schemaVersion" to 1,
+    "buildCacheEnabled" to gradle.startParameter.isBuildCacheEnabled,
+    "dependencyVerificationMode" to gradle.startParameter.dependencyVerificationMode.name,
+    "dependencyLockingMode" to dependencyLocking.lockMode.get().name,
+    "tasks" to listOf(
+        "acceptance",
+        "qualifiedAcceptance",
+        "benchmarkFull",
+        "benchmarkSmoke",
+        "acceptanceTest",
+        "collectAcceptanceEvidence",
+        "writeAcceptanceSummary",
+        "writeBuildModel",
+        "writeEnvironmentManifest",
+        "writeQualifiedAcceptanceEvidence",
+        "verifyAcceptanceEvidence",
+    ).sorted(),
+    "acceptanceDependencies" to directDependencies("acceptance"),
+    "qualifiedAcceptanceDependencies" to directDependencies("qualifiedAcceptance"),
+    "benchmarkFullDependencies" to directDependencies("benchmarkFull"),
+    "benchmarkSmokeDependencies" to directDependencies("benchmarkSmoke"),
+    "sourceSets" to listOf("main", "test", "acceptanceTest", "benchmark"),
+    "benchmarkSmokeForks" to benchmarkSmokeProfile.forks,
+    "benchmarkSmokeWarmupIterations" to benchmarkSmokeProfile.warmupIterations,
+    "benchmarkSmokeMeasurementIterations" to benchmarkSmokeProfile.measurementIterations,
+    "benchmarkFullForks" to benchmarkFullProfile.forks,
+    "benchmarkFullWarmupIterations" to benchmarkFullProfile.warmupIterations,
+    "benchmarkFullMeasurementIterations" to benchmarkFullProfile.measurementIterations,
+    "benchmarkFullGcProfiling" to benchmarkFullProfile.gcProfiling,
+    "benchmarkJmhDependencies" to benchmarkJmhDependencies,
+    "apiJmhDependencies" to apiJmhDependencies,
+)
+val writeBuildModel = tasks.register<WriteJsonFile>("writeBuildModel") {
+    group = "verification"
+    description = "Writes the machine-readable build task and source-set model."
+    json.set(JsonOutput.toJson(buildModel) + "\n")
+    outputFile.set(buildModelFile)
+}
+
+acceptanceTestTask.configure {
+    dependsOn(writeBuildModel)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+}
+
+tasks.named<Delete>("clean") {
+    dependsOn(subprojects.map { "${it.path}:clean" })
+    delete(rootProject.file("buildSrc/build"))
+}
