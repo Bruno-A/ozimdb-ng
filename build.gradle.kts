@@ -1,10 +1,14 @@
 import groovy.json.JsonOutput
 import java.util.Properties
 import org.gradle.api.artifacts.dsl.LockMode
+import org.ozimdb.buildsupport.CheckApiCompatibility
 import org.ozimdb.buildsupport.RunJmhBenchmark
+import org.ozimdb.buildsupport.UpdateApiBaseline
 import org.ozimdb.buildsupport.VerifyAcceptanceEvidence
+import org.ozimdb.buildsupport.WriteApiManifest
 import org.ozimdb.buildsupport.WriteEnvironmentManifest
 import org.ozimdb.buildsupport.WriteJsonFile
+import org.ozimdb.buildsupport.WriteModuleManifest
 
 plugins {
     java
@@ -68,6 +72,25 @@ val jmhVersion = providers.gradleProperty("jmhVersion").get()
 
 val acceptanceTest = sourceSets.create("acceptanceTest")
 
+val buildSupportToolSources = rootProject.file("buildSrc/src/main/java/org/ozimdb/buildsupport")
+val stagedBuildSupportToolSources = layout.buildDirectory.dir("generated/buildSupportToolSources")
+val stageBuildSupportToolSources = tasks.register<Sync>("stageBuildSupportToolSources") {
+    group = "verification"
+    description = "Stages JDK-only manifest tool sources for black-box acceptance tests."
+    from(
+        buildSupportToolSources.resolve("ApiManifest.java"),
+        buildSupportToolSources.resolve("ApiCompatibility.java"),
+        buildSupportToolSources.resolve("ModuleManifest.java"),
+        buildSupportToolSources.resolve("JsonSupport.java"),
+    )
+    into(stagedBuildSupportToolSources)
+}
+acceptanceTest.java.srcDir(stagedBuildSupportToolSources)
+tasks.named<JavaCompile>("compileAcceptanceTestJava") {
+    dependsOn(stageBuildSupportToolSources)
+    modularity.inferModulePath.set(false)
+}
+
 configurations.named("acceptanceTestImplementation") {
     extendsFrom(configurations.named("testImplementation").get())
 }
@@ -78,6 +101,7 @@ configurations.named("acceptanceTestRuntimeOnly") {
 dependencies {
     add("acceptanceTestImplementation", platform("org.junit:junit-bom:$junitVersion"))
     add("acceptanceTestImplementation", "org.junit.jupiter:junit-jupiter")
+    add("acceptanceTestImplementation", project(":ozimdb-api"))
     add("acceptanceTestRuntimeOnly", "org.junit.platform:junit-platform-launcher")
 }
 
@@ -175,6 +199,10 @@ val moduleProjects = mapOf(
 val evidenceDirectory = layout.buildDirectory.dir("evidence")
 val environmentManifestFile = evidenceDirectory.map { it.file("environment.json") }
 val buildModelFile = evidenceDirectory.map { it.file("build-model.json") }
+val apiManifestFile = evidenceDirectory.map { it.file("api-manifest.json") }
+val moduleManifestFile = evidenceDirectory.map { it.file("module-manifest.json") }
+val apiCompatibilityFile = evidenceDirectory.map { it.file("api-compatibility.json") }
+val apiBaselineFile = rootProject.layout.projectDirectory.file("gradle/api/ozimdb-api-baseline.json")
 val compileToolchain = javaToolchains.compilerFor {
     languageVersion = JavaLanguageVersion.of(17)
 }
@@ -209,6 +237,45 @@ val writeEnvironmentManifest = tasks.register<WriteEnvironmentManifest>("writeEn
     this.taskRequests.set(requestedTasks)
     repositoryDirectory.set(rootProject.layout.projectDirectory)
     outputFile.set(environmentManifestFile)
+}
+
+val apiJarTask = project(":ozimdb-api").tasks.named<Jar>("jar")
+val writeApiManifest = tasks.register<WriteApiManifest>("writeApiManifest") {
+    group = "verification"
+    description = "Writes the deterministic public API manifest from the ozimdb-api jar."
+
+    dependsOn(apiJarTask)
+    apiJar.set(apiJarTask.flatMap { it.archiveFile })
+    outputFile.set(apiManifestFile)
+}
+
+val moduleJarTasks = moduleProjects.keys.map { project(":$it").tasks.named<Jar>("jar") }
+val writeModuleManifest = tasks.register<WriteModuleManifest>("writeModuleManifest") {
+    group = "verification"
+    description = "Writes deterministic ModuleDescriptor evidence for all eleven named modules."
+
+    dependsOn(moduleJarTasks)
+    moduleJars.from(moduleJarTasks.map { it.flatMap { jar -> jar.archiveFile } })
+    outputFile.set(moduleManifestFile)
+}
+
+val checkApiCompatibility = tasks.register<CheckApiCompatibility>("checkApiCompatibility") {
+    group = "verification"
+    description = "Checks the public API manifest for additive compatibility with the approved baseline."
+
+    dependsOn(writeApiManifest)
+    baselineFile.set(apiBaselineFile)
+    currentApiManifest.set(apiManifestFile)
+    reportFile.set(apiCompatibilityFile)
+}
+
+val updateApiBaseline = tasks.register<UpdateApiBaseline>("updateApiBaseline") {
+    group = "verification"
+    description = "Explicitly replaces the approved API baseline; not wired into acceptance."
+
+    dependsOn(writeApiManifest)
+    currentApiManifest.set(apiManifestFile)
+    baselineFile.set(apiBaselineFile)
 }
 
 data class BenchmarkProfile(
@@ -326,9 +393,9 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     classpath = acceptanceTest.runtimeClasspath
     useJUnitPlatform()
 
-    dependsOn(moduleProjects.keys.map { project(":$it").tasks.named("jar") })
+    dependsOn(moduleJarTasks)
     dependsOn(":ozimdb-benchmarks:benchmarkClasses")
-    dependsOn(writeEnvironmentManifest)
+    dependsOn(writeEnvironmentManifest, writeApiManifest, writeModuleManifest, checkApiCompatibility)
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
@@ -358,9 +425,18 @@ val verifyAcceptanceEvidence = tasks.register<VerifyAcceptanceEvidence>("verifyA
     group = "verification"
     description = "Verifies that acceptance results and environment evidence were retained."
 
-    dependsOn(collectAcceptanceEvidence, benchmarkSmoke)
+    dependsOn(
+        collectAcceptanceEvidence,
+        benchmarkSmoke,
+        writeApiManifest,
+        writeModuleManifest,
+        checkApiCompatibility,
+    )
     environmentManifest.set(environmentManifestFile)
     buildModel.set(buildModelFile)
+    apiManifest.set(apiManifestFile)
+    moduleManifest.set(moduleManifestFile)
+    apiCompatibility.set(apiCompatibilityFile)
     benchmarkEvidence.set(evidenceDirectory.map { it.file("benchmark-smoke-evidence.json") })
     benchmarkResults.set(evidenceDirectory.map { it.file("benchmark-smoke.json") })
     benchmarkRawOutput.set(evidenceDirectory.map { it.file("benchmark-smoke.txt") })
@@ -374,6 +450,9 @@ val acceptanceSummary = linkedMapOf<String, Any>(
     "evidence" to listOf(
         "build/evidence/environment.json",
         "build/evidence/build-model.json",
+        "build/evidence/api-manifest.json",
+        "build/evidence/module-manifest.json",
+        "build/evidence/api-compatibility.json",
         "build/evidence/test-results",
         "build/evidence/benchmark-smoke-evidence.json",
         "build/evidence/benchmark-smoke.txt",
@@ -389,7 +468,16 @@ val writeAcceptanceSummary = tasks.register<WriteJsonFile>("writeAcceptanceSumma
 val acceptance = tasks.register("acceptance") {
     group = "verification"
     description = "Runs the complete clean-build acceptance gate, including benchmark smoke."
-    dependsOn(acceptanceTestTask, benchmarkSmoke, collectAcceptanceEvidence, verifyAcceptanceEvidence, writeAcceptanceSummary)
+    dependsOn(
+        acceptanceTestTask,
+        benchmarkSmoke,
+        collectAcceptanceEvidence,
+        verifyAcceptanceEvidence,
+        writeAcceptanceSummary,
+        writeApiManifest,
+        writeModuleManifest,
+        checkApiCompatibility,
+    )
 }
 
 val qualifiedEvidence = linkedMapOf<String, Any>(
@@ -419,7 +507,7 @@ val qualifiedAcceptance = tasks.register("qualifiedAcceptance") {
 fun directDependencies(taskName: String): List<String> {
     val task = tasks.named(taskName).get()
     return task.taskDependencies.getDependencies(task)
-        .map { it.name }
+        .map { it.path }
         .distinct()
         .sorted()
 }
@@ -438,19 +526,27 @@ val buildModel = linkedMapOf<String, Any>(
     "dependencyVerificationMode" to gradle.startParameter.dependencyVerificationMode.name,
     "dependencyLockingMode" to dependencyLocking.lockMode.get().name,
     "tasks" to listOf(
-        "acceptance",
-        "qualifiedAcceptance",
-        "benchmarkFull",
-        "benchmarkSmoke",
-        "acceptanceTest",
-        "collectAcceptanceEvidence",
-        "writeAcceptanceSummary",
-        "writeBuildModel",
-        "writeEnvironmentManifest",
-        "writeQualifiedAcceptanceEvidence",
-        "verifyAcceptanceEvidence",
+        ":acceptance",
+        ":qualifiedAcceptance",
+        ":benchmarkFull",
+        ":benchmarkSmoke",
+        ":acceptanceTest",
+        ":collectAcceptanceEvidence",
+        ":writeAcceptanceSummary",
+        ":writeBuildModel",
+        ":writeEnvironmentManifest",
+        ":writeQualifiedAcceptanceEvidence",
+        ":verifyAcceptanceEvidence",
+        ":stageBuildSupportToolSources",
+        ":writeApiManifest",
+        ":writeModuleManifest",
+        ":checkApiCompatibility",
+        ":updateApiBaseline",
     ).sorted(),
     "acceptanceDependencies" to directDependencies("acceptance"),
+    "acceptanceTestDependencies" to (directDependencies("acceptanceTest") + ":writeBuildModel").distinct().sorted(),
+    "verifyAcceptanceEvidenceDependencies" to directDependencies("verifyAcceptanceEvidence"),
+    "apiCompatibilityDependencies" to directDependencies("checkApiCompatibility"),
     "qualifiedAcceptanceDependencies" to directDependencies("qualifiedAcceptance"),
     "benchmarkFullDependencies" to directDependencies("benchmarkFull"),
     "benchmarkSmokeDependencies" to directDependencies("benchmarkSmoke"),

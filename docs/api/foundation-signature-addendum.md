@@ -1,0 +1,314 @@
+# OZimDB Foundation Signature Addendum
+
+Status: accepted
+Date: 2026-11-27
+Ticket: [02 — Exact public API, immutable values, builders, and errors](../../.scratch/ozimdb-implementation/issues/02-public-api-immutable-values-builders-errors.md)
+Parent contract: [OZimDB Public API and JPMS Contract](public-api-contract.md)
+
+This addendum completes Java declarations that the parent contract specifies only semantically. It also records the corrections accepted while implementing issue 02. If the two documents disagree, this addendum controls the affected Foundation signature.
+
+## 1. Common declarations
+
+All identifiers are final, immutable, serializable-independent values with private constructors, value equality, canonical decimal or opaque-string `toString()`, and natural ordering. Numeric identifiers reject null, blank, signed, overflowing, zero, and negative input except `TransactionId.genesis()`.
+
+```java
+public final class TransactionId implements Comparable<TransactionId> {
+    public static TransactionId genesis();
+    public static TransactionId of(long value);
+    public static TransactionId parse(String decimal);
+    public long value();
+}
+
+public final class ClassId implements Comparable<ClassId> {
+    public static ClassId of(long value);
+    public static ClassId parse(String decimal);
+    public long value();
+}
+
+public final class FieldId implements Comparable<FieldId> {
+    public static FieldId of(long value);
+    public static FieldId parse(String decimal);
+    public long value();
+}
+
+public final class IndexId implements Comparable<IndexId> {
+    public static IndexId of(long value);
+    public static IndexId parse(String decimal);
+    public long value();
+}
+
+public final class UpcasterId implements Comparable<UpcasterId> {
+    public static UpcasterId of(String value);
+    public String value();
+}
+
+public final class AdapterId implements Comparable<AdapterId> {
+    public static AdapterId of(String value);
+    public String value();
+}
+
+public final class TokenizerId implements Comparable<TokenizerId> {
+    public static TokenizerId of(String value);
+    public String value();
+}
+
+public final class KeyId implements Comparable<KeyId> {
+    public static KeyId of(String value);
+    public String value();
+}
+```
+
+`UpcasterId`, `AdapterId`, and `TokenizerId` reject null or blank strings without trimming or normalization. `KeyId` additionally rejects malformed UTF-16 and values whose strict UTF-8 encoding is outside 1–128 bytes.
+
+## 2. Schema values
+
+```java
+public final class SchemaRegistration {
+    public ClassId classId(Class<?> type);
+    public Set<Class<?>> classes();
+    public Map<Class<?>, ClassId> bindings();
+}
+
+public record SchemaDescriptor(
+        ClassId classId,
+        int schemaVersion,
+        ClassId superclassClassId,
+        String javaBinaryName,
+        List<FieldDescriptor> fields) {}
+
+public record FieldDescriptor(
+        FieldId fieldId,
+        String name,
+        SchemaType type,
+        AdapterId adapterId,
+        int adapterVersion,
+        List<String> enumNames) {}
+
+public record IRObject(
+        ClassId classId,
+        int schemaVersion,
+        Map<FieldId, IRValue> fields) {}
+```
+
+`superclassClassId` and `javaBinaryName` are nullable when the parent contract says the durable value is absent. `adapterId` is nullable exactly when `adapterVersion == 0`; otherwise the version is positive. `enumNames` is non-null, immutable, unique, and sorted by strict UTF-8 bytes. Descriptor fields are immutable and ordered by ascending numeric Field ID. `IRObject.fields` is immutable, null-free, and ordered by ascending numeric Field ID.
+
+`SchemaType.PrimitiveType`, `SchemaType.BoxedType`, and `SchemaType.SimpleType` explicitly implement `SchemaType`; Java requires this for nested enums named in a sealed interface's `permits` clause.
+
+`SchemaCatalog` has no public constructor. Issue 03 introduces API-internal factories for engine construction. Its public methods remain exactly those in the parent contract.
+
+### 2.1 IRValue record components
+
+```java
+public sealed interface IRValue permits
+        IRValue.NullValue,
+        IRValue.BooleanValue,
+        IRValue.IntegralValue,
+        IRValue.FloatingValue,
+        IRValue.DecimalValue,
+        IRValue.StringValue,
+        IRValue.EnumValue,
+        IRValue.UuidValue,
+        IRValue.BytesValue,
+        IRValue.ArrayValue,
+        IRValue.ListValue,
+        IRValue.SetValue,
+        IRValue.MapValue,
+        IRValue.OptionalValue,
+        IRValue.TemporalValue,
+        IRValue.OidReference,
+        IRValue.OpaqueValue {
+
+    record NullValue() implements IRValue {
+        NullValue INSTANCE = new NullValue();
+    }
+
+    record BooleanValue(boolean value) implements IRValue {}
+
+    enum IntegralWidth { BYTE, SHORT, INT, LONG, CHAR }
+    enum FloatingWidth { FLOAT, DOUBLE }
+    enum DecimalKind { BIG_DECIMAL, BIG_INTEGER }
+    enum TemporalKind {
+        INSTANT, DURATION, PERIOD, LOCAL_DATE, LOCAL_DATE_TIME, LOCAL_TIME,
+        OFFSET_DATE_TIME, OFFSET_TIME, ZONED_DATE_TIME, ZONE_ID, ZONE_OFFSET
+    }
+
+    record IntegralValue(IntegralWidth width, long value) implements IRValue {}
+    record FloatingValue(FloatingWidth width, double value) implements IRValue {}
+    record DecimalValue(DecimalKind kind, Number value) implements IRValue {}
+    record StringValue(String value) implements IRValue {}
+    record EnumValue(String value) implements IRValue {}
+    record UuidValue(UUID value) implements IRValue {}
+    record BytesValue(byte[] value) implements IRValue {}
+    record ArrayValue(List<IRValue> values) implements IRValue {}
+    record ListValue(List<IRValue> values) implements IRValue {}
+    record SetValue(Set<IRValue> values) implements IRValue {}
+    record MapValue(Map<IRValue, IRValue> values) implements IRValue {}
+    record OptionalValue(IRValue value) implements IRValue {}
+    record TemporalValue(TemporalKind kind, Object value) implements IRValue {}
+    record OidReference(Oid oid) implements IRValue {}
+    record OpaqueValue(AdapterId adapterId, int adapterVersion, byte[] value) implements IRValue {}
+}
+```
+
+`OptionalValue` uses `NullValue.INSTANCE` for `Optional.empty()`; a present value must be non-null and not `NullValue`. `DecimalValue` accepts exactly `BigDecimal` for `BIG_DECIMAL` and `BigInteger` for `BIG_INTEGER`. `TemporalValue` accepts exactly the Java 17 temporal type corresponding to its kind. Byte arrays and all collections are defensively copied. Array-backed records implement array-value equality and hashing.
+
+## 3. Index values
+
+```java
+public record IndexDescriptor(
+        IndexId indexId,
+        ClassId classId,
+        IndexKind kind,
+        List<FieldId> fieldIds,
+        TokenizerId tokenizerId) {}
+```
+
+`fieldIds` is immutable and ordered. `tokenizerId` is non-null for `FULL_TEXT` and null for other kinds. There is no `unique` component. `IndexCatalog` has no public constructor; issue 03 introduces API-internal factories.
+
+## 4. Integrity values
+
+The report follows the accepted JSON schema, including nullable pre-manifest metadata:
+
+```java
+public final class VerificationReport {
+    public int schemaVersion();
+    public VerificationStatus status();
+    public Authenticity authenticity();
+    public IntegrityMode integrityMode();          // nullable before manifest
+    public UUID databaseUuid();                    // nullable before manifest
+    public Long checkpointSequence();              // nullable before manifest
+    public TransactionId verifiedThroughTransactionId(); // nullable before genesis
+    public byte[] chainHead();                     // nullable; defensive copy
+    public Counts counts();
+    public List<VerificationIssue> warnings();
+    public List<String> ignoredUnpublishedCheckpoints();
+    public Optional<VerificationIssue> firstFailure();
+
+    public record Counts(
+            long transactions,
+            long mutationRecords,
+            long segments,
+            long checkpoints) {}
+}
+
+public record VerificationIssue(
+        VerificationIssueCode code,
+        VerificationPhase phase,
+        String artifact,
+        Long byteOffset,
+        Long segmentSequence,
+        Long recordTypeId,
+        TransactionId transactionId,
+        Long checkpointSequence,
+        KeyId keyId,
+        String expected,
+        String actual) {}
+```
+
+`schemaVersion()` is always `1`. Numeric issue fields are nullable when inapplicable. `warnings()`, `ignoredUnpublishedCheckpoints()`, and descriptor collections are immutable. `VerificationReport` has no public constructor; issue 03 introduces API-internal factories.
+
+`OfflineErrorCode` and `VerificationIssueCode` are closed for their respective schema versions. Core `ErrorCode` remains additive within 1.x.
+
+## 5. History values
+
+```java
+public record ResolvedHistoryTarget(
+        HistoryTarget requestedTarget,
+        TransactionId resolvedTransactionId,
+        Instant commitTimestamp,
+        Long mutationCount,
+        byte[] mutationDigest,
+        byte[] chainHead,
+        KeyId signingKeyId,
+        Oid oidHighWater) {}
+```
+
+Genesis has null commit timestamp, mutation count, mutation digest, and signing Key ID. Its Chain Head follows the parent contract. OID high-water is the next allocator value and is therefore positive, including genesis value `1`.
+
+`HistoricalState`, `MaterializedHistory`, and `RestoreResult` have no public constructors. Their accessors are:
+
+```java
+public final class MaterializedHistory {
+    public HistoricalState source();
+    public Map<Oid, Object> objects();
+}
+
+public final class RestoreResult {
+    public UUID sourceDatabaseUuid();
+    public HistoryTarget requestedTarget();
+    public ResolvedHistoryTarget resolvedTarget();
+    public IntegrityMode sourceIntegrityMode();
+    public IntegrityMode targetIntegrityMode();
+    public Path destination();
+    public Counts counts();
+    public Oid oidHighWater();
+    public VerificationReport verificationReport();
+
+    public record Counts(int schemas, int indexes, int objects) {}
+}
+```
+
+Issue 03 introduces API-internal factories for engine construction. Returned maps and byte arrays are immutable or defensive copies.
+
+## 6. Exceptions
+
+`OfflineHistoryException` is deliberately independent of the core enum hierarchy:
+
+```java
+public class OfflineHistoryException extends RuntimeException {
+    public OfflineErrorCode code();
+    public String operation();
+    public Context context();
+
+    public record Context(
+            Path source,
+            HistoryTarget requestedTarget,
+            ResolvedHistoryTarget resolvedTarget,
+            Path output,
+            Path destination,
+            VerificationReport verificationReport,
+            Oid oid,
+            ClassId classId,
+            FieldId fieldId,
+            SchemaType expectedSchemaType,
+            SchemaType actualSchemaType,
+            ClassId referenceTargetClassId,
+            String bindingJavaBinaryName,
+            List<Oid> cyclePath,
+            Integer sourceSchemaVersion,
+            Integer targetSchemaVersion,
+            UpcasterId upcasterId) {}
+}
+```
+
+Core exceptions retain the parent contract:
+
+```java
+public class OzimdbException extends RuntimeException {
+    public ErrorCode code();
+    public String operation();
+}
+```
+
+Category exceptions expose immutable nested `Context` records for their applicable structured fields. Constructors accept `(ErrorCode, String operation, Context, String message, Throwable cause)` and a message-only overload. Context fields are nullable only when the parent contract marks them inapplicable. Human messages remain non-contract data.
+
+## 7. Validation mapping
+
+- `IllegalArgumentException`: null arguments, negative durations, negative query offset/limit, malformed decimal identifiers, blank opaque identifiers, invalid Key ID encoding/length, and invalid builder arguments.
+- `ConfigurationException`:
+  - `DUPLICATE_ADAPTER`
+  - `DUPLICATE_TOKENIZER`
+  - `INVALID_INTEGRITY_CONFIGURATION`
+  - `INVALID_CONFIGURATION` for the temporary no-engine `open()` failure.
+- `QueryException` / `INVALID_QUERY`: null comparison operands, null/empty full-text terms, invalid predicate composition, and invalid query construction.
+- Schema/index definition validation that requires reflection, registration, or a live catalog belongs to its behavioral milestone. Issue 02 performs only pure builder/value validation and defensive copying.
+
+`IntegrityConfig.Builder.build()` validates mode/provider consistency without invoking providers. Provider results are snapshotted and validated when the owning open/verification operation executes.
+
+Foundation configuration/options values expose only the accepted static factories and builders. `IntegrityConfig`, `OfflineOptions`, `HydrationOptions`, and `RestoreOptions` have no public accessors in this baseline; issue 03 introduces API-internal factories or bridges for engine use.
+
+## 8. Runtime boundary
+
+Issue 02 establishes declarations and pure value behavior only. `DatabaseBuilder.open()` validates its configuration and then fails with `ConfigurationException` / `INVALID_CONFIGURATION` until issue 03 installs the sole engine provider. `OfflineHistory.open(...)` throws `UnsupportedOperationException` until the History/Audit milestone. Neither entry point performs filesystem I/O in this ticket.
+
+The undefined “timeout configuration types” phrase is removed from the parent package table; `DatabaseBuilder` retains its direct `Duration` methods.

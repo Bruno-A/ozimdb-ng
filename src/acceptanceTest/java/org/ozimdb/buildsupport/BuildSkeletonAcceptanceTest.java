@@ -86,18 +86,34 @@ class BuildSkeletonAcceptanceTest {
         Path evidenceDirectory = Path.of(System.getProperty("ozimdb.evidenceDirectory", "build/evidence"));
         String model = Files.readString(evidenceDirectory.resolve("build-model.json"));
 
-        assertTrue(hasArrayItem(model, "tasks", "acceptance"));
-        assertTrue(hasArrayItem(model, "tasks", "qualifiedAcceptance"));
-        assertTrue(hasArrayItem(model, "tasks", "benchmarkFull"));
-        assertTrue(hasArrayItem(model, "acceptanceDependencies", "acceptanceTest"));
-        assertTrue(hasArrayItem(model, "acceptanceDependencies", "collectAcceptanceEvidence"));
-        assertTrue(hasArrayItem(model, "acceptanceDependencies", "writeAcceptanceSummary"));
-        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", "acceptance"));
-        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", "writeQualifiedAcceptanceEvidence"));
-        assertTrue(hasArrayItem(model, "benchmarkFullDependencies", "benchmarkFullRun"));
-        assertTrue(hasArrayItem(model, "benchmarkFullDependencies", "writeBenchmarkFullEvidence"));
-        assertTrue(hasArrayItem(model, "benchmarkSmokeDependencies", "benchmarkSmokeRun"));
-        assertTrue(hasArrayItem(model, "benchmarkSmokeDependencies", "writeBenchmarkSmokeEvidence"));
+        assertTrue(hasArrayItem(model, "tasks", ":acceptance"));
+        assertTrue(hasArrayItem(model, "tasks", ":qualifiedAcceptance"));
+        assertTrue(hasArrayItem(model, "tasks", ":benchmarkFull"));
+        assertTrue(hasArrayItem(model, "tasks", ":writeApiManifest"));
+        assertTrue(hasArrayItem(model, "tasks", ":writeModuleManifest"));
+        assertTrue(hasArrayItem(model, "tasks", ":checkApiCompatibility"));
+        assertTrue(hasArrayItem(model, "tasks", ":updateApiBaseline"));
+        assertTrue(hasArrayItem(model, "tasks", ":stageBuildSupportToolSources"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":acceptanceTest"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":collectAcceptanceEvidence"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":writeAcceptanceSummary"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":writeApiManifest"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":writeModuleManifest"));
+        assertTrue(hasArrayItem(model, "acceptanceDependencies", ":checkApiCompatibility"));
+        assertFalse(hasArrayItem(model, "acceptanceDependencies", ":updateApiBaseline"));
+        assertTrue(hasArrayItem(model, "acceptanceTestDependencies", ":writeApiManifest"));
+        assertTrue(hasArrayItem(model, "acceptanceTestDependencies", ":writeModuleManifest"));
+        assertTrue(hasArrayItem(model, "acceptanceTestDependencies", ":checkApiCompatibility"));
+        assertTrue(hasArrayItem(model, "verifyAcceptanceEvidenceDependencies", ":writeApiManifest"));
+        assertTrue(hasArrayItem(model, "verifyAcceptanceEvidenceDependencies", ":writeModuleManifest"));
+        assertTrue(hasArrayItem(model, "verifyAcceptanceEvidenceDependencies", ":checkApiCompatibility"));
+        assertTrue(hasArrayItem(model, "apiCompatibilityDependencies", ":writeApiManifest"));
+        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", ":acceptance"));
+        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", ":writeQualifiedAcceptanceEvidence"));
+        assertTrue(hasArrayItem(model, "benchmarkFullDependencies", ":benchmarkFullRun"));
+        assertTrue(hasArrayItem(model, "benchmarkFullDependencies", ":writeBenchmarkFullEvidence"));
+        assertTrue(hasArrayItem(model, "benchmarkSmokeDependencies", ":benchmarkSmokeRun"));
+        assertTrue(hasArrayItem(model, "benchmarkSmokeDependencies", ":writeBenchmarkSmokeEvidence"));
     }
 
     @Test

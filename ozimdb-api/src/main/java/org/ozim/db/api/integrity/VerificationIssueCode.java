@@ -1,0 +1,39 @@
+package org.ozim.db.api.integrity;
+
+/**
+ * Closed issue-code set for Verification Report schema version {@code 1}.
+ *
+ * <p>New report codes require a new report schema version; this enum is not an
+ * additive core error taxonomy.</p>
+ */
+public enum VerificationIssueCode {
+    MISSING_ARTIFACT,
+    UNSUPPORTED_FORMAT,
+    UNSUPPORTED_ALGORITHM,
+    DATABASE_UUID_MISMATCH,
+    INVALID_FIELD,
+    INVALID_FRAME,
+    INVALID_PAYLOAD_VERSION,
+    CRC_MISMATCH,
+    DIGEST_MISMATCH,
+    METADATA_MISMATCH,
+    SEQUENCE_MISMATCH,
+    LINK_MISMATCH,
+    COUNT_MISMATCH,
+    HIGH_WATER_MISMATCH,
+    UNKNOWN_CORE_RECORD,
+    TRANSACTION_BOUNDARY_ERROR,
+    MISSING_SIGNATURE,
+    SIGNATURE_MISMATCH,
+    UNTRUSTED_KEY,
+    KEY_FINGERPRINT_MISMATCH,
+    KEY_ID_REUSE,
+    CHAIN_LINK_MISMATCH,
+    CHAIN_HEAD_MISMATCH,
+    MISSING_TRUST_CONFIGURATION,
+    INVALID_KEY_CONFIGURATION,
+    CRYPTO_UNAVAILABLE,
+    IO_ERROR,
+    RECOVERABLE_CRASH_TAIL,
+    LOCK_METADATA_MISMATCH
+}

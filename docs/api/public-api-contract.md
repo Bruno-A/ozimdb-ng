@@ -4,6 +4,7 @@ Status: accepted
 Date: 2026-11-25
 Ticket: [Public API and Modules](../../.scratch/ozimdb-mvp/issues/12-public-api-and-modules.md)
 Vocabulary: [GLOSSARY.md](../../GLOSSARY.md)
+Foundation signatures: [Foundation Signature Addendum](foundation-signature-addendum.md)
 
 ## 1. Scope and compatibility
 
@@ -36,7 +37,7 @@ The API uses:
 | Package | Contents |
 |---|---|
 | `org.ozim.db.api` | `Database`, `DatabaseBuilder`, `Session`, `ReadTransaction`, `WriteTransaction`, `Oid`, `TransactionId` |
-| `org.ozim.db.api.config` | `DurabilityProfile`, `DurabilityUnsupportedReason`, `ModuleOpeningPolicy`, timeout configuration types |
+| `org.ozim.db.api.config` | `DurabilityProfile`, `DurabilityUnsupportedReason`, `ModuleOpeningPolicy` |
 | `org.ozim.db.api.query` | `Query`, `Predicate`, `FieldRef`, `FieldAccessor`, `Sort` |
 | `org.ozim.db.api.schema` | Schema definitions/catalogs, IDs, `IRObject`, `IRValue`, `Upcaster`, `MigrationPath`, `SchemaBindings`, `@Transient` |
 | `org.ozim.db.api.adapter` | `TypeAdapter`, `AdapterId` |
@@ -475,9 +476,9 @@ public sealed interface SchemaType permits
         SchemaType.MapType,
         SchemaType.OptionalType {
 
-    enum PrimitiveType { BOOLEAN, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, CHAR }
-    enum BoxedType { BOOLEAN, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, CHARACTER }
-    enum SimpleType {
+    enum PrimitiveType implements SchemaType { BOOLEAN, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, CHAR }
+    enum BoxedType implements SchemaType { BOOLEAN, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, CHARACTER }
+    enum SimpleType implements SchemaType {
         STRING, BIG_DECIMAL, BIG_INTEGER, UUID, BYTE_ARRAY, ENUM,
         OID_REFERENCE, // deprecated targetless compatibility token; not emitted in durable descriptors
         INSTANT, DURATION, PERIOD, LOCAL_DATE, LOCAL_DATE_TIME, LOCAL_TIME,
@@ -671,12 +672,12 @@ The engine computes Public-Key Fingerprints and enforces Key ID/fingerprint bind
 - `Authenticity authenticity()`.
 - `IntegrityMode integrityMode()`.
 - `UUID databaseUuid()`.
-- `long checkpointSequence()`.
-- `TransactionId verifiedThroughTransactionId()`.
+- `Long checkpointSequence()` (nullable before the manifest is readable).
+- `TransactionId verifiedThroughTransactionId()` (nullable before genesis is established).
 - `byte[] chainHead()` with defensive copying.
 - `Counts counts()`.
 - `List<VerificationIssue> warnings()`.
-- `List<Long> ignoredUnpublishedCheckpoints()`.
+- `List<String> ignoredUnpublishedCheckpoints()` (sorted database-relative paths).
 - `Optional<VerificationIssue> firstFailure()`.
 
 Enums:
@@ -799,7 +800,7 @@ Category subclasses:
 - `QueryException`.
 - `IntegrityException`.
 - `DurabilityException`.
-- `OfflineHistoryException extends OzimdbException`.
+- `OfflineHistoryException extends RuntimeException` with the separate `OfflineErrorCode` taxonomy.
 
 Exceptions expose immutable typed context where applicable:
 
