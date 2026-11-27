@@ -18,9 +18,11 @@ The issue tracker should have been provided to you. If not, tell the user to run
 
 Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
 
-Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base). Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
+Capture the committed diff with `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base), and list commits with `git log <fixed-point>..HEAD --oneline`.
 
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+Also inspect the working tree with `git status --short`, `git diff HEAD -- .`, and `git ls-files --others --exclude-standard`. Review the union of committed, tracked-uncommitted, and untracked changes. The commit list may be empty. Do not stage files or mutate the index to make untracked work visible; pass the untracked paths to both review agents so they can read those files directly.
+
+Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the combined review set is non-empty. A bad ref or empty review set should fail here, not inside two parallel sub-agents.
 
 ### 2. Identify the spec source
 
@@ -61,7 +63,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 **Standards sub-agent prompt** should include:
 
-- The full diff command and commit list.
+- The committed and working-tree diff commands, the untracked file list, and the commit list (which may be empty).
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 

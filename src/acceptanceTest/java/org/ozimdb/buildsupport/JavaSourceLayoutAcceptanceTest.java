@@ -1,0 +1,81 @@
+package org.ozimdb.buildsupport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+class JavaSourceLayoutAcceptanceTest {
+
+    private static final Pattern PACKAGE_DECLARATION =
+            Pattern.compile("(?m)^\\s*package\\s+([A-Za-z0-9_.$]+)\\s*;");
+
+    @Test
+    void javaPackagesMatchTheirSourceDirectories() throws IOException {
+        Path repository = repositoryDirectory();
+        try (var files = Files.walk(repository)) {
+            for (Path file : files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".java"))
+                    .filter(JavaSourceLayoutAcceptanceTest::isSourceFile)
+                    .toList()) {
+                Path sourceRoot = sourceRoot(file);
+                String expected = expectedPackage(sourceRoot, file);
+                String content = Files.readString(file);
+                Matcher matcher = PACKAGE_DECLARATION.matcher(content);
+                String actual = matcher.find() ? matcher.group(1) : "";
+
+                assertEquals(expected, actual, "Package/path mismatch in " + file);
+                if (!file.getFileName().toString().equals("module-info.java")) {
+                    assertFalse(actual.isEmpty(), "Missing package declaration in " + file);
+                }
+            }
+        }
+    }
+
+    private static boolean isSourceFile(Path file) {
+        String relative = repositoryDirectory().relativize(file).toString().replace('\\', '/');
+        if (relative.startsWith(".git/") || relative.startsWith(".gradle/")
+                || relative.contains("/build/") || relative.startsWith("build/")) {
+            return false;
+        }
+        Path current = file.getParent();
+        while (current != null && !current.getFileName().toString().equals("java")) {
+            current = current.getParent();
+        }
+        if (current == null) {
+            return false;
+        }
+        Path sourceSet = current.getParent();
+        Path src = sourceSet == null ? null : sourceSet.getParent();
+        return src != null && src.getFileName().toString().equals("src");
+    }
+
+    private static Path sourceRoot(Path file) {
+        Path current = file.getParent();
+        while (current != null && !current.getFileName().toString().equals("java")) {
+            current = current.getParent();
+        }
+        if (current == null) {
+            throw new IllegalStateException("No Java source root for " + file);
+        }
+        return current;
+    }
+
+    private static String expectedPackage(Path sourceRoot, Path file) {
+        if (file.getFileName().toString().equals("module-info.java")) {
+            return "";
+        }
+        Path relativeParent = sourceRoot.relativize(file).getParent();
+        return relativeParent == null ? "" : relativeParent.toString().replace(File.separatorChar, '.');
+    }
+
+    private static Path repositoryDirectory() {
+        return Path.of(System.getProperty("ozimdb.repositoryDirectory", "."));
+    }
+}
