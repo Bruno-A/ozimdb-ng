@@ -16,6 +16,7 @@ This document is a pointer-based entry point. The authoritative decisions live i
 ## Normative test and measurement artifacts
 
 - [Crash and fault test matrix](../testing/crash-test-matrix.md)
+- [JPMS Fixture Harness](../testing/jpms-fixture-harness.md)
 - [Benchmark Workloads](../../.scratch/ozimdb-mvp/issues/13-benchmark-workloads.md)
 - [Schema Value Binary Codec and Adapter Metadata](../../.scratch/ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md)
 - [Index Key Type and Comparator Contract](../../.scratch/ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md)
