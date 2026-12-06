@@ -324,3 +324,54 @@ The engine provider owns the durable work. Until the Durable Core milestone crea
 The engine reads the configuration accessors and creates the engine-owned values through the internal bridge `org.ozim.db.api.internal.ApiInternals`, which lives in the same module as the values it reaches. The public values keep their accepted surface: their constructors and configuration accessors stay non-public, no public member is added, and the access needs no `opens` directive, no JVM opening flag, and no unsafe memory access.
 
 The undefined “timeout configuration types” phrase is removed from the parent package table; `DatabaseBuilder` retains its direct `Duration` methods.
+
+## 9. Durable Core descriptor amendment
+
+Status: accepted. Date: 2026-12-07. Ticket: [04 — Version-1 WAL transactions, segments, and integrity extensions](../../.scratch/ozimdb-implementation/issues/04-version1-wal-transactions-segments-integrity-extensions.md).
+
+[ADR 0014](../adr/0014-durable-storage-seam-ownership.md) assigns the narrow durable-storage seam to `ozimdb.internal.storage` and names the decorating fault driver as a second reader. Implementing that seam needs three descriptor changes. No public package, public type, public member, `uses`, or `provides` changes.
+
+```java
+module ozimdb.internal.storage {
+    requires ozimdb.api;
+
+    exports org.ozim.db.internal.storage.seam to ozimdb.internal.engine, ozimdb.test.support;
+    exports org.ozim.db.internal.storage.log to ozimdb.internal.engine;
+}
+
+module ozimdb.internal.crypto {
+    requires ozimdb.api;
+
+    exports org.ozim.db.internal.crypto.integrity to ozimdb.internal.engine;
+}
+
+module ozimdb.test.support {
+    requires ozimdb.api;
+    requires ozimdb.internal.storage;
+}
+```
+
+- `org.ozim.db.internal.storage.seam` declares exactly the seven durable operations the crash matrix injects at: write, truncate, force, atomic move, directory synchronization, commit publication, and lease release. The Foundation copy of this contract in `org.ozim.db.test.support.storage` is deleted; `DurableStorageFaultDriver` now implements the production seam, so the driver decorates the interface the engine actually uses.
+- `org.ozim.db.internal.storage.log` declares the version-1 mutation log: segment header and record framing, the reservation and terminal sequence, canonical mutation ordering, rotation, the three integrity-mode carriage rules, the high-water allocators, and a strictly read-only validating scan.
+- `org.ozim.db.internal.crypto.integrity` declares the SHA-256 chain, the public-key fingerprint, pure Ed25519, the signature envelope, the commit preimage, and the commit integrity extension. Storage frames the extension opaquely; the chain state machine lives here, not in storage.
+- `ozimdb.test.support` reading `ozimdb.internal.storage` is one-way and does not put a test type in the production graph. `TestSupportIsolationAcceptanceTest` asserts both directions.
+- **The big-endian codec is deliberately duplicated.** `ozimdb.internal.crypto` and `ozimdb.internal.storage` each carry a small strict reader and writer for version-1 structures. The accepted module contract requires every internal module to require only `ozimdb.api`, so storage cannot read a crypto codec and crypto cannot implement a storage interface. The two copies are a direct consequence of the module boundary, not an oversight; if the rule changes, they collapse into one.
+
+Two scope decisions are recorded rather than implied:
+
+- **The engine injection hook is deferred.** ADR 0014 also authorises a narrow engine hook qualified-exported to `ozimdb.test.support` that applies a supplied decorator to the seam instance the engine builds. Ticket 04 does not declare it: the acceptance fixture takes the module name `ozimdb.internal.engine` on a real module path and builds the log directly, and the real engine does not build a seam instance until durable creation lands. The hook belongs to the deterministic crash-matrix ticket, in the same change that wires the real engine.
+- **Mutation payload bodies are opaque here.** Storage writes the payload version prefix and the identity prefix it orders by — Class ID and schema version, Index ID, or OID, Class ID, schema version, and field count — and treats the remainder as opaque bytes. The descriptor, field-value, index-catalog, and reserved-field validation of those bodies belongs to the schema/value codec ticket. Storage still enforces the envelope-level reserved fields, the payload version prefix, every length bound, and the record flags.
+- **The handle guard is local, not the public poison state.** A durable operation whose outcome cannot be proved stops the log handle from appending again, because continuing could write at an offset the log no longer owns. That guard is internal and deliberately narrow; the public `TRANSACTION_POISONED` state, the read-only classification pass, the durable repair, and the durability-confirmation barrier belong to the unknown-outcome and recovery contract.
+
+### 9.1 Segment header correction
+
+The Storage Format Contract declared a 54-byte segment header while listing fields that sum to 56:
+
+```text
+magic[8] major u8 minor u8 flags u16 header_length u32 database_uuid[16]
+integrity_mode u8 reserved[3] segment_sequence u64 previous_segment_sequence u64
+header_crc32c u32
+= 8 + 1 + 1 + 2 + 4 + 16 + 1 + 3 + 8 + 8 + 4 = 56
+```
+
+The checkpoint header (112) and manifest header (152) use the same `integrity_mode u8` plus `reserved[3]` block and both sum exactly, so the declared segment total was the defect. Version 1 fixes the header length at 56, and `header_length` is 56 everywhere it appears.

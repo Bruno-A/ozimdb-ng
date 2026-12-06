@@ -126,7 +126,7 @@ No step 8 or 9 may occur before step 7 succeeds. BEGIN is excluded from the muta
 ### 4.3 Segment creation and rotation
 
 1. Decide rotation before a record that does not fit; never split a record.
-2. Create the next contiguous segment and write its 54-byte header.
+2. Create the next contiguous segment and write its 56-byte header.
 3. Force the new segment's contents.
 4. Synchronize its directory entry.
 5. Resume the append, repeating rotation if required.

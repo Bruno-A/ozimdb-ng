@@ -1,0 +1,86 @@
+package org.ozimdb.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.ozimdb.jpms.ModulePathProcess;
+
+/**
+ * Proves the commit binding, the canonical mutation order, the empty-commit
+ * rule, and the commit-before-publication ordering.
+ */
+class CommitBindingAcceptanceTest {
+
+    private static final String EMPTY_DIGEST =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    @TempDir
+    static Path directory;
+
+    private static SegmentView segment;
+    private static ModulePathProcess.Result result;
+
+    @BeforeAll
+    static void runFixture() throws Exception {
+        result = LogFixtureModule.run("sequence", directory);
+        segment = SegmentView.parse(LogBytes.unhex(result.property("segment.0.hex")));
+    }
+
+    @Test
+    void theCommitIsPublishedOnlyAfterItsRecordHasBeenForced() {
+        assertEquals(
+                "force,write,force,publishCommit",
+                result.property("commit.kinds"),
+                "The mutation segment is forced, the commit is written and forced, and only then published");
+    }
+
+    @Test
+    void anEmptyCommitIsRejectedAndResolvedWithAForcedExplicitAbort() {
+        assertEquals("EMPTY_TRANSACTION", result.property("empty.outcome"));
+
+        SegmentView.Transaction empty = segment.transactions().stream()
+                .filter(transaction -> transaction.mutations().isEmpty())
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("The empty transaction must be resolved durably"));
+        assertTrue(empty.terminal().isAbort(), "An empty commit never writes a COMMIT record");
+        assertEquals(1, LogBytes.u8(empty.terminal().payload(), 4), "The resolution is abort reason 1");
+        assertEquals(0, LogBytes.u32(empty.terminal().payload(), 6), "The abort counts zero mutations");
+        assertEquals(EMPTY_DIGEST, LogBytes.hex(LogBytes.slice(empty.terminal().payload(), 10, 32)),
+                "The abort binds the SHA-256 digest of the empty input");
+    }
+
+    @Test
+    void theCanonicalMetadataAndObjectOrderIsEnforced() {
+        assertEquals("ORDERING_VIOLATION", result.property("unordered.outcome"),
+                "Object mutations must ascend by OID");
+        assertEquals("ORDERING_VIOLATION", result.property("metadata.outcome"),
+                "Metadata mutations must precede object mutations");
+        assertEquals("ORDERING_VIOLATION", result.property("duplicate.outcome"),
+                "A transaction logs at most one SCHEMA_DEFINE per Class ID");
+    }
+
+    @Test
+    void everyCommittedTransactionBindsItsOwnMutationFrames() {
+        long commits = segment.transactions().stream()
+                .filter(transaction -> transaction.terminal().isCommit())
+                .count();
+        assertEquals(2, commits, "The scenario commits two transactions");
+        for (SegmentView.Transaction transaction : segment.transactions()) {
+            if (!transaction.terminal().isCommit()) {
+                continue;
+            }
+            assertEquals(
+                    transaction.mutations().size(),
+                    LogBytes.u32(transaction.terminal().payload(), 16),
+                    "The commit carries its own mutation count");
+            assertTrue(java.util.Arrays.equals(
+                            SegmentView.mutationDigest(transaction.mutations()),
+                            LogBytes.slice(transaction.terminal().payload(), 20, 32)),
+                    "The commit carries the digest of its own mutation frames");
+        }
+    }
+}

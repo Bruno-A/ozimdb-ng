@@ -1,0 +1,134 @@
+package org.ozimdb.storage;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.ozimdb.jpms.ModulePathProcess;
+
+/**
+ * Proves the version-1 mutation record envelope and payload framing.
+ *
+ * <p>Frame lengths, type identifiers, transaction identities, CRCs, and the
+ * {@code PV1} payload prefix are fixed by the Storage Format Contract, so the
+ * expected values here are derived from that contract and not from the writer.</p>
+ */
+class RecordFramingAcceptanceTest {
+
+    @TempDir
+    static Path directory;
+
+    private static SegmentView segment;
+    private static ModulePathProcess.Result result;
+
+    @BeforeAll
+    static void runFixture() throws Exception {
+        result = LogFixtureModule.run("frames", directory);
+        segment = SegmentView.parse(LogBytes.unhex(result.property("segment.0.hex")));
+    }
+
+    @Test
+    void theEnvelopeIsLengthThenTypeThenFlagsThenTransactionThenPayloadThenCrc() {
+        List<SegmentView.Frame> frames = segment.frames();
+
+        assertEquals(4, frames.size(), "The scenario logs a reservation, two mutations, and a commit");
+        assertEquals(56, frames.get(0).offset(), "The reservation starts at the header boundary");
+        assertEquals(80, frames.get(1).offset(), "The first mutation follows the 24-byte reservation");
+        assertEquals(130, frames.get(2).offset(), "The second mutation follows the 50-byte first mutation");
+        assertEquals(174, frames.get(3).offset(), "The commit follows the 44-byte second mutation");
+        assertEquals(250, segment.length(), "The segment ends exactly after the commit frame");
+
+        assertEquals(8, frames.get(0).typeId(), "TRANSACTION_BEGIN is type 8");
+        assertEquals(4, frames.get(1).typeId(), "OBJECT_PUT is type 4");
+        assertEquals(5, frames.get(2).typeId(), "OBJECT_DELETE is type 5");
+        assertEquals(7, frames.get(3).typeId(), "COMMIT is type 7");
+        for (SegmentView.Frame frame : frames) {
+            assertEquals(0, frame.flags(), "Version-1 records carry zero flags");
+            assertEquals(1, frame.transactionId(), "Every record of the transaction carries its identity");
+        }
+    }
+
+    @Test
+    void theTotalFrameLengthIncludesTheLengthFieldThenHeaderThenPayloadThenCrc() {
+        for (SegmentView.Frame frame : segment.frames()) {
+            assertEquals(
+                    LogBytes.u32(segment.content(), frame.offset()),
+                    frame.length(),
+                    "total_frame_length includes the length field, header, payload, and CRC");
+            assertEquals(16 + frame.payload().length + 4, frame.length(),
+                    "A frame is the 16-byte header, the payload, and the 4-byte CRC");
+            assertEquals(
+                    LogBytes.crc32c(segment.content(), frame.offset(), frame.length() - 4),
+                    (int) LogBytes.u32(segment.content(), frame.offset() + frame.length() - 4),
+                    "The CRC covers the length field through the payload");
+        }
+    }
+
+    @Test
+    void everyTypedPayloadBeginsWithTheExactPayloadVersionPrefix() {
+        for (SegmentView.Frame frame : segment.frames()) {
+            SegmentView.assertPayloadPrefix(frame.payload());
+        }
+    }
+
+    @Test
+    void theObjectPutCarriesItsFixedOuterMetadataThenTheOpaqueBody() {
+        SegmentView.Frame put = segment.frames().get(1);
+        byte[] payload = put.payload();
+
+        assertEquals(30, payload.length, "PV1 plus OID, Class ID, version, field count, and a two-byte body");
+        assertEquals(7, LogBytes.u64(payload, 4), "The OID follows the payload version prefix");
+        assertEquals(3, LogBytes.u64(payload, 12), "The Class ID follows the OID");
+        assertEquals(2, LogBytes.u32(payload, 20), "The schema version follows the Class ID");
+        assertEquals(1, LogBytes.u32(payload, 24), "The field count follows the schema version");
+        assertArrayEquals(new byte[] {0x01, 0x02}, LogBytes.slice(payload, 28, 2),
+                "The remaining payload is the opaque codec body");
+    }
+
+    @Test
+    void theObjectDeleteCarriesOnlyItsFixedOuterMetadata() {
+        SegmentView.Frame delete = segment.frames().get(2);
+        byte[] payload = delete.payload();
+
+        assertEquals(24, payload.length, "PV1 plus OID, Class ID, and last schema version");
+        assertEquals(9, LogBytes.u64(payload, 4), "The OID follows the payload version prefix");
+        assertEquals(3, LogBytes.u64(payload, 12), "The Class ID follows the OID");
+        assertEquals(2, LogBytes.u32(payload, 20), "The last schema version ends the payload");
+    }
+
+    @Test
+    void theCommitBindsTheExactOrderedMutationFrames() {
+        SegmentView.Transaction transaction = segment.transactions().get(0);
+        List<SegmentView.Frame> mutations = transaction.mutations();
+        byte[] digest = SegmentView.mutationDigest(mutations);
+        byte[] payload = transaction.terminal().payload();
+
+        assertEquals(2, mutations.size(), "Both mutations precede the commit");
+        assertEquals(result.property("transaction.digest"), LogBytes.hex(digest),
+                "The mutation digest is SHA-256 over the exact ordered frames");
+        assertEquals(2, LogBytes.u32(payload, 16), "The commit carries the mutation count");
+        assertArrayEquals(digest, LogBytes.slice(payload, 20, 32),
+                "The commit carries the mutation digest over its mutation frames");
+        assertEquals(56 + 0, payload.length, "PV1, timestamp, count, digest, and a zero-length extension");
+        assertEquals(0, LogBytes.u32(payload, 52), "NONE mode carries no integrity extension");
+        assertEquals(1_700_000_000L, LogBytes.u64(payload, 4), "The commit carries the engine timestamp seconds");
+        assertEquals(123_456_789L, LogBytes.u32(payload, 12), "The commit carries the timestamp nanoseconds");
+    }
+
+    @Test
+    void theReservationIsExcludedFromTheMutationDigest() {
+        SegmentView.Transaction transaction = segment.transactions().get(0);
+        byte[] withBegin = SegmentView.mutationDigest(List.of(
+                segment.frames().get(0), segment.frames().get(1), segment.frames().get(2)));
+        byte[] withoutBegin = SegmentView.mutationDigest(transaction.mutations());
+
+        assertEquals(false, java.util.Arrays.equals(withBegin, withoutBegin),
+                "Including the reservation changes the digest, so it is excluded by contract");
+        assertArrayEquals(withoutBegin, LogBytes.slice(transaction.terminal().payload(), 20, 32),
+                "The commit binds only the mutation frames");
+    }
+}

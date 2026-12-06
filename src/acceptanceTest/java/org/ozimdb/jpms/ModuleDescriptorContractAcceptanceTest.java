@@ -129,16 +129,34 @@ class ModuleDescriptorContractAcceptanceTest {
 
     @Test
     void internalModulesExportOnlyTheAcceptedQualifiedPackages() {
-        for (String moduleName : List.of(
-                "ozimdb.internal.storage",
-                "ozimdb.internal.query",
-                "ozimdb.internal.history",
-                "ozimdb.internal.crypto")) {
+        for (String moduleName : List.of("ozimdb.internal.query", "ozimdb.internal.history")) {
             ModuleDescriptor descriptor = NamedModules.descriptor(moduleName);
             assertTrue(descriptor.exports().isEmpty(), moduleName + " must export nothing");
             assertTrue(descriptor.uses().isEmpty(), moduleName + " must not use a service");
             assertTrue(descriptor.provides().isEmpty(), moduleName + " must not provide a service");
         }
+
+        ModuleDescriptor storage = NamedModules.descriptor("ozimdb.internal.storage");
+        assertEquals(2, storage.exports().size(), "the storage module must export exactly two packages");
+        assertEquals(
+                Set.of("ozimdb.internal.engine", "ozimdb.test.support"),
+                exportTargets(storage, "org.ozim.db.internal.storage.seam"),
+                "the durable-storage seam is implemented by the engine and decorated by the fault driver");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(storage, "org.ozim.db.internal.storage.log"),
+                "the version-1 mutation log is readable by the engine only");
+        assertTrue(storage.uses().isEmpty(), "the storage module must not use a service");
+        assertTrue(storage.provides().isEmpty(), "the storage module must not provide a service");
+
+        ModuleDescriptor crypto = NamedModules.descriptor("ozimdb.internal.crypto");
+        assertEquals(1, crypto.exports().size(), "the crypto module must export exactly one package");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(crypto, "org.ozim.db.internal.crypto.integrity"),
+                "the integrity primitives are composed by the engine only");
+        assertTrue(crypto.uses().isEmpty(), "the crypto module must not use a service");
+        assertTrue(crypto.provides().isEmpty(), "the crypto module must not provide a service");
 
         ModuleDescriptor schema = NamedModules.descriptor("ozimdb.internal.schema");
         List<ModuleDescriptor.Exports> exports = schema.exports().stream().toList();
@@ -146,6 +164,14 @@ class ModuleDescriptorContractAcceptanceTest {
         assertEquals("org.ozim.db.internal.schema.accessor", exports.get(0).source());
         assertEquals(Set.of("ozimdb.internal.engine"), exports.get(0).targets(),
                 "the accessor package must be qualified-exported to the engine only");
+    }
+
+    private static Set<String> exportTargets(ModuleDescriptor descriptor, String source) {
+        return descriptor.exports().stream()
+                .filter(export -> export.source().equals(source))
+                .findFirst()
+                .map(ModuleDescriptor.Exports::targets)
+                .orElseThrow(() -> new AssertionError("Missing export " + source + " in " + descriptor.name()));
     }
 
     @Test

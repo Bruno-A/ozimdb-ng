@@ -71,14 +71,17 @@ class TestSupportIsolationAcceptanceTest {
     }
 
     @Test
-    void theTestSupportModuleDependsOnlyOnTheApi() {
+    void theTestSupportModuleReadsOnlyTheApiAndTheDurableStorageSeam() {
         ModuleDescriptor descriptor = NamedModules.descriptor("ozimdb.test.support");
         List<String> required = descriptor.requires().stream()
                 .map(ModuleDescriptor.Requires::name)
                 .sorted()
                 .toList();
 
-        assertEquals(List.of("java.base", "ozimdb.api"), required);
+        assertEquals(
+                List.of("java.base", "ozimdb.api", "ozimdb.internal.storage"),
+                required,
+                "the fault driver decorates the production seam, and the dependency is one-way");
     }
 
     @Test

@@ -1,26 +1,21 @@
-package org.ozim.db.test.support.storage;
+package org.ozim.db.internal.storage.seam;
 
 import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * The narrow durable-storage seam that the fault driver decorates.
+ * The narrow durable-storage seam the storage engine performs every durable
+ * operation through.
  *
- * <p>The seam exposes exactly the platform mechanics that the durability
- * contract constrains: an explicit file force, a directory synchronization, an
- * atomic move, a lease operation, and a publication step. It exposes no storage
- * layout, no record format, and no engine type.</p>
- *
- * <p>The production storage layer owns its own seam. The Durable Core
- * milestone wires that seam to this contract so that the deterministic driver
- * can decorate it without the public API ever exposing storage internals.</p>
- *
- * <p>This interface is not compatibility API. It is test infrastructure.</p>
+ * <p>A successful write is not a durability barrier, and a successful atomic
+ * move provides atomic visibility rather than power-loss durability. Callers
+ * therefore force explicitly and synchronize the directory entry before
+ * anything depends on the new name.</p>
  */
 public interface DurableStorage {
 
     /**
-     * Writes content at an offset of an artifact.
+     * Writes content at an offset of an artifact, creating it when absent.
      *
      * @param artifact the affected artifact
      * @param content the bytes to write
@@ -66,6 +61,10 @@ public interface DurableStorage {
     /**
      * Publishes a committed transaction to the current state.
      *
+     * <p>A seam implementation that owns no current state may legitimately
+     * treat this as a no-op; the boundary still exists so the crash matrix can
+     * inject a fault between the durable commit and its publication.</p>
+     *
      * @param artifact the published artifact
      * @param sequence the published sequence
      * @throws IOException if the publication fails
@@ -74,6 +73,9 @@ public interface DurableStorage {
 
     /**
      * Releases an acquired lease.
+     *
+     * <p>A seam implementation that owns no lease may legitimately treat this as
+     * a no-op; the directory-lease owner overrides it.</p>
      *
      * @param artifact the retained lease artifact
      * @throws IOException if the release fails

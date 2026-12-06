@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
  * behaviour of the bootstrap is proven in a separate process with the pinned
  * Java 17 toolchain.</p>
  */
-final class ModulePathProcess {
+public final class ModulePathProcess {
 
     private static final long TIMEOUT_SECONDS = 120;
 
@@ -27,7 +27,7 @@ final class ModulePathProcess {
      * @param exitCode the process exit code
      * @param output the combined standard output and standard error
      */
-    record Result(int exitCode, String output) {
+    public record Result(int exitCode, String output) {
 
         /**
          * Returns the value of a reported fixture property.
@@ -35,7 +35,7 @@ final class ModulePathProcess {
          * @param name the property name
          * @return the reported value, or {@code null} when the property is absent
          */
-        String property(String name) {
+        public String property(String name) {
             String prefix = name + "=";
             for (String line : output.split("\\R")) {
                 if (line.startsWith(prefix)) {
@@ -51,7 +51,7 @@ final class ModulePathProcess {
          * @param text the text to look for
          * @return {@code true} when the text is present
          */
-        boolean contains(String text) {
+        public boolean contains(String text) {
             return output.contains(text);
         }
     }
@@ -69,7 +69,7 @@ final class ModulePathProcess {
      * @throws IOException if the process cannot be started
      * @throws InterruptedException if the process is interrupted
      */
-    static Result run(
+    public static Result run(
             List<Path> modulePath,
             List<Path> classPath,
             String module,
@@ -111,5 +111,4 @@ final class ModulePathProcess {
         }
         return Path.of(System.getProperty("java.home"), "bin", "java");
     }
-
 }

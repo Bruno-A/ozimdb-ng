@@ -106,6 +106,23 @@ dependencies {
     add("acceptanceTestRuntimeOnly", "org.junit.platform:junit-platform-launcher")
 }
 
+// The version-1 mutation-log acceptance fixture. It is a real named module
+// that takes the name `ozimdb.internal.engine`, so it reads the production
+// storage and crypto packages qualified-exported to the engine exactly as the
+// real engine will.
+val logFixture = sourceSets.create("logFixture")
+
+dependencies {
+    add("logFixtureImplementation", project(":ozimdb-api"))
+    add("logFixtureImplementation", project(":ozimdb-internal-storage"))
+    add("logFixtureImplementation", project(":ozimdb-internal-crypto"))
+    add("logFixtureImplementation", project(":ozimdb-test-support"))
+}
+
+tasks.named<JavaCompile>("compileLogFixtureJava") {
+    modularity.inferModulePath.set(true)
+}
+
 project(":ozimdb-internal-schema") {
     dependencies {
         implementation(project(":ozimdb-api"))
@@ -150,6 +167,9 @@ project(":ozimdb-internal-engine") {
 project(":ozimdb-test-support") {
     dependencies {
         implementation(project(":ozimdb-api"))
+        // The fault driver's public constructor exposes the production seam type,
+        // so a consumer compiling against it must resolve that type.
+        add("api", project(":ozimdb-internal-storage"))
     }
 }
 
@@ -402,11 +422,16 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
 
     dependsOn(moduleJarTasks)
     dependsOn(":ozimdb-benchmarks:benchmarkClasses")
+    dependsOn(":logFixtureClasses")
     dependsOn(writeEnvironmentManifest, writeApiManifest, writeModuleManifest, checkApiCompatibility)
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
     systemProperty("ozimdb.javaExecutable", buildJavaLauncher.get().executablePath.asFile.absolutePath)
+    systemProperty(
+        "ozimdb.logFixtureClasses",
+        logFixture.java.destinationDirectory.get().asFile.absolutePath,
+    )
 
     moduleProjects.forEach { (projectName, moduleName) ->
         val artifact = project(":$projectName").tasks.named<Jar>("jar").get().archiveFile.get().asFile

@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import org.ozim.db.internal.storage.seam.DurableStorage;
 import org.ozim.db.test.support.fault.DurableState;
 import org.ozim.db.test.support.fault.FaultCrashException;
 import org.ozim.db.test.support.fault.FaultDriver;

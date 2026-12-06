@@ -44,14 +44,14 @@ Version 1 uses a deterministic, big-endian, tightly packed binary format with ex
 
 ### Segment header
 
-Each mutation segment starts with this 54-byte header:
+Each mutation segment starts with this 56-byte header:
 
 ```text
 magic[8]
 major u8
 minor u8
 flags u16
-header_length u32 = 54
+header_length u32 = 56
 database_uuid[16]
 integrity_mode u8
 reserved[3]
@@ -61,6 +61,8 @@ header_crc32c u32
 ```
 
 The header CRC covers every preceding byte. Segment sequences are contiguous. The highest contiguous segment is active; all lower segments are logically sealed and immutable without renaming.
+
+> Correction (2026-12-07, ticket 04): the declared total was 54, but the field list sums to 56. The checkpoint (112) and manifest (152) headers use the same `integrity_mode u8` plus `reserved[3]` block and both sum exactly, so the segment total — not the field list — was the defect. Applied in the same change that implemented the format; see the Foundation signature addendum.
 
 ### Mutation record envelope
 

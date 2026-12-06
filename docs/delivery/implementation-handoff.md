@@ -1,6 +1,6 @@
 # OZimDB MVP Implementation Handoff
 
-Status: Foundation milestone implemented; Durable Core not started.
+Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log implemented, not yet wired to the engine).
 
 This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
 
@@ -80,6 +80,8 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 
 The Foundation milestone is implemented: the reproducible Gradle/Java 17/JPMS skeleton, the exact public API baseline, the package documentation, the sole engine provider with its API-mediated opening policy and Windows preflight, the test-support fault-driver contracts, the seven examples, and the machine-readable acceptance evidence. Numerical performance targets and CI thresholds remain post-handoff empirical work.
 
-Durable database creation, genesis publication, the Directory Lease, and the version-1 write-ahead log are not implemented yet: the engine provider resolves the configuration and reports that durable creation belongs to a later milestone.
+Durable Core is in progress. Ticket 04 implements the version-1 mutation log in `ozimdb.internal.storage.log`: the 56-byte segment header, framed records with CRC32C and the `PV1` payload prefix, forced `TRANSACTION_BEGIN` reservations, exactly one forced `COMMIT` or `ABORT`, the commit count and digest binding, canonical metadata and object ordering, empty-commit resolution, exact-fit and oversized rotation, spanning transactions, sealed-segment immutability, new-segment force and directory-sync ordering, commit-before-publication ordering, the three integrity-mode commit extensions (with the chain and Ed25519 primitives in `ozimdb.internal.crypto.integrity`), the transaction/OID/index high-water allocators, and a strictly read-only validating scan. The production durable-storage seam now lives in `ozimdb.internal.storage.seam` and is qualified-exported to the engine and to the test-side fault driver, as ADR 0014 requires; the engine injection hook is deferred to the crash-matrix ticket.
 
-Begin with ticket **04 — Version-1 WAL transactions, segments, and integrity extensions**, then ticket **05 — Safe database creation, genesis, directory lease, and basic close**. Do not claim a later gate until the prior gate's evidence is complete.
+Durable database creation, genesis publication, the Directory Lease, checkpoint and Manifest publication, crash-tail repair, and the session/transaction API are not implemented yet. The engine provider still resolves the configuration and reports that durable creation belongs to the next ticket.
+
+Begin with ticket **05 — Safe database creation, genesis, directory lease, and basic close**, then ticket 07 for the session and write-overlay API. Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.

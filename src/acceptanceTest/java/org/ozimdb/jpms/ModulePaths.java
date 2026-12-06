@@ -5,9 +5,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * The module-path and class-path helpers of the JPMS acceptance tests.
+ * The module-path and class-path helpers of the modular acceptance fixtures.
  */
-final class ModulePaths {
+public final class ModulePaths {
 
     private ModulePaths() {
     }
@@ -18,7 +18,7 @@ final class ModulePaths {
      * @param paths the paths to join
      * @return the joined path string
      */
-    static String join(List<Path> paths) {
+    public static String join(List<Path> paths) {
         return paths.stream()
                 .map(Path::toString)
                 .reduce((left, right) -> left + File.pathSeparator + right)

@@ -28,7 +28,13 @@ obvious.
 
 - A descriptor changes only with the contract clause that authorises the change.
 - An internal module exports a package only to the module that consumes it, and
-  each qualified export names its single consumer.
+  each qualified export names its single consumer. One accepted exception exists:
+  `org.ozim.db.internal.storage.seam` is qualified-exported to both
+  `ozimdb.internal.engine` and `ozimdb.test.support`, because
+  [ADR 0014](docs/adr/0014-durable-storage-seam-ownership.md) makes the
+  deterministic fault driver the seam's second real consumer. The exception is
+  bounded to that package; any further two-consumer export needs its own accepted
+  decision.
 - Library modules declare no `opens`. Opening is mediated by the API and belongs
   to the application's descriptor.
 
