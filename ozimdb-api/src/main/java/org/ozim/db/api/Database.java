@@ -2,6 +2,8 @@ package org.ozim.db.api;
 
 import java.nio.file.Path;
 import org.ozim.db.api.exception.ConfigurationException;
+import org.ozim.db.api.exception.DurabilityException;
+import org.ozim.db.api.exception.SchemaException;
 
 /**
  * A thread-safe handle to one open OZimDB database.
@@ -29,7 +31,12 @@ public interface Database extends AutoCloseable {
      * @param directory the database directory
      * @return an open database
      * @throws IllegalArgumentException if {@code directory} is null
-     * @throws ConfigurationException if the configuration cannot be opened
+     * @throws ConfigurationException if the configuration is invalid or no single
+     *         engine provider is resolvable
+     * @throws DurabilityException if the platform cannot provide the durability
+     *         the strict local profile requires
+     * @throws SchemaException if a declared module-opening package is not open to
+     *         {@code ozimdb.api}
      */
     static Database open(Path directory) {
         return builder(directory).open();

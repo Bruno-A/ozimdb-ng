@@ -21,23 +21,9 @@ import org.junit.jupiter.api.Test;
 
 class BuildSkeletonAcceptanceTest {
 
-    private static final Map<String, String> EXPECTED_MODULES =
-            Map.ofEntries(
-                    Map.entry("ozimdb-api", "ozimdb.api"),
-                    Map.entry("ozimdb-internal-schema", "ozimdb.internal.schema"),
-                    Map.entry("ozimdb-internal-storage", "ozimdb.internal.storage"),
-                    Map.entry("ozimdb-internal-query", "ozimdb.internal.query"),
-                    Map.entry("ozimdb-internal-history", "ozimdb.internal.history"),
-                    Map.entry("ozimdb-internal-crypto", "ozimdb.internal.crypto"),
-                    Map.entry("ozimdb-internal-engine", "ozimdb.internal.engine"),
-                    Map.entry("ozimdb", "ozimdb"),
-                    Map.entry("ozimdb-cli", "ozimdb.cli"),
-                    Map.entry("ozimdb-test-support", "ozimdb.test.support"),
-                    Map.entry("ozimdb-examples", "ozimdb.examples"));
-
     @Test
     void moduleArtifactsHaveNamedDescriptorsAndJava17Bytecode() throws IOException {
-        for (Map.Entry<String, String> expected : EXPECTED_MODULES.entrySet()) {
+        for (Map.Entry<String, String> expected : NamedModules.projectModules().entrySet()) {
             String artifactPath = System.getProperty("ozimdb.module." + expected.getKey());
             assertNotNull(artifactPath, "Missing artifact path for " + expected.getKey());
 

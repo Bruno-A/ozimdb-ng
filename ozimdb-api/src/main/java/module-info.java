@@ -10,4 +10,7 @@ module ozimdb.api {
     exports org.ozim.db.api.integrity;
     exports org.ozim.db.api.history;
     exports org.ozim.db.api.exception;
+
+    exports org.ozim.db.api.internal to ozimdb.internal.engine;
+    uses org.ozim.db.api.internal.EngineProvider;
 }

@@ -299,7 +299,7 @@ Category exceptions expose immutable nested `Context` records for their applicab
   - `DUPLICATE_ADAPTER`
   - `DUPLICATE_TOKENIZER`
   - `INVALID_INTEGRITY_CONFIGURATION`
-  - `INVALID_CONFIGURATION` for the temporary no-engine `open()` failure.
+  - `INVALID_CONFIGURATION` when no engine provider or several engine providers are resolvable, or when the resolved provider exposes no reflective target module for the declared module-opening policy. The message names the resolved providers and states that a consumer must require the `ozimdb` aggregate module.
 - `QueryException` / `INVALID_QUERY`: null comparison operands, null/empty full-text terms, invalid predicate composition, and invalid query construction.
 - Schema/index definition validation that requires reflection, registration, or a live catalog belongs to its behavioral milestone. Issue 02 performs only pure builder/value validation and defensive copying.
 
@@ -309,6 +309,18 @@ Foundation configuration/options values expose only the accepted static factorie
 
 ## 8. Runtime boundary
 
-Issue 02 establishes declarations and pure value behavior only. `DatabaseBuilder.open()` validates its configuration and then fails with `ConfigurationException` / `INVALID_CONFIGURATION` until issue 03 installs the sole engine provider. `OfflineHistory.open(...)` throws `UnsupportedOperationException` until the History/Audit milestone. Neither entry point performs filesystem I/O in this ticket.
+Issue 03 installs the sole engine provider and the module policy of the parent contract.
+
+`DatabaseBuilder.open()` runs these steps in order:
+
+1. Validate the configuration. Duplicate adapters, duplicate tokenizers, and invalid extension metadata fail before anything else.
+2. Run the static platform preflight. On Windows the strict local durability profile fails with `DurabilityException` / `DURABILITY_UNSUPPORTED`, structured context `(profile, path, OS name, WINDOWS_DIRECTORY_SYNC_UNAVAILABLE)`, before the database directory is created, before the Directory Lease is acquired, before any durability capability probe, and before any authoritative write.
+3. Resolve exactly one engine provider. Zero or several providers fail with `ConfigurationException` / `INVALID_CONFIGURATION`. The provider is located with the single explicit `ServiceLoader` lookup of `ozimdb.api`, which declares `uses org.ozim.db.api.internal.EngineProvider`. No second service bootstrap exists.
+4. Apply the declared module-opening policy. Unnamed modules are a no-op. A declared package that is not open to `ozimdb.api`, whether the opening is missing or aimed at another module, fails with `SchemaException` / `MODULE_NOT_OPEN` and an actionable `opens <package> to ozimdb.api` diagnostic. A valid opening is delegated once to the internal schema module with `Module.addOpens`.
+5. Delegate to the engine provider.
+
+The engine provider owns the durable work. Until the Durable Core milestone creates the database directory, publishes the genesis checkpoint, and acquires the Directory Lease, the provider resolves the configuration and then reports that durable creation is not implemented. `OfflineHistory.open(...)` throws `UnsupportedOperationException` until the History/Audit milestone.
+
+The engine reads the configuration accessors and creates the engine-owned values through the internal bridge `org.ozim.db.api.internal.ApiInternals`, which lives in the same module as the values it reaches. The public values keep their accepted surface: their constructors and configuration accessors stay non-public, no public member is added, and the access needs no `opens` directive, no JVM opening flag, and no unsafe memory access.
 
 The undefined “timeout configuration types” phrase is removed from the parent package table; `DatabaseBuilder` retains its direct `Duration` methods.

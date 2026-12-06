@@ -102,6 +102,7 @@ dependencies {
     add("acceptanceTestImplementation", platform("org.junit:junit-bom:$junitVersion"))
     add("acceptanceTestImplementation", "org.junit.jupiter:junit-jupiter")
     add("acceptanceTestImplementation", project(":ozimdb-api"))
+    add("acceptanceTestImplementation", project(":ozimdb-test-support"))
     add("acceptanceTestRuntimeOnly", "org.junit.platform:junit-platform-launcher")
 }
 
@@ -143,6 +144,12 @@ project(":ozimdb-internal-engine") {
         implementation(project(":ozimdb-internal-query"))
         implementation(project(":ozimdb-internal-history"))
         implementation(project(":ozimdb-internal-crypto"))
+    }
+}
+
+project(":ozimdb-test-support") {
+    dependencies {
+        implementation(project(":ozimdb-api"))
     }
 }
 
@@ -399,6 +406,7 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
+    systemProperty("ozimdb.javaExecutable", buildJavaLauncher.get().executablePath.asFile.absolutePath)
 
     moduleProjects.forEach { (projectName, moduleName) ->
         val artifact = project(":$projectName").tasks.named<Jar>("jar").get().archiveFile.get().asFile

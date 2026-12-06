@@ -21,20 +21,6 @@ import org.junit.jupiter.api.Test;
 
 class ModuleManifestAcceptanceTest {
 
-    private static final Map<String, String> EXPECTED_MODULES =
-            Map.ofEntries(
-                    Map.entry("ozimdb-api", "ozimdb.api"),
-                    Map.entry("ozimdb-internal-schema", "ozimdb.internal.schema"),
-                    Map.entry("ozimdb-internal-storage", "ozimdb.internal.storage"),
-                    Map.entry("ozimdb-internal-query", "ozimdb.internal.query"),
-                    Map.entry("ozimdb-internal-history", "ozimdb.internal.history"),
-                    Map.entry("ozimdb-internal-crypto", "ozimdb.internal.crypto"),
-                    Map.entry("ozimdb-internal-engine", "ozimdb.internal.engine"),
-                    Map.entry("ozimdb", "ozimdb"),
-                    Map.entry("ozimdb-cli", "ozimdb.cli"),
-                    Map.entry("ozimdb-test-support", "ozimdb.test.support"),
-                    Map.entry("ozimdb-examples", "ozimdb.examples"));
-
     @Test
     void moduleManifestAgreesWithEveryNamedModuleDescriptor() throws IOException {
         String manifest = Files.readString(evidenceDirectory().resolve("module-manifest.json"));
@@ -44,8 +30,8 @@ class ModuleManifestAcceptanceTest {
                 .count();
         assertEquals(11, moduleCount);
 
-        for (Map.Entry<String, String> expected : EXPECTED_MODULES.entrySet()) {
-            Path artifact = artifact(expected.getKey());
+        for (Map.Entry<String, String> expected : NamedModules.projectModules().entrySet()) {
+            Path artifact = NamedModules.artifact(expected.getKey());
             ModuleReference reference = ModuleFinder.of(artifact).find(expected.getValue())
                     .orElseThrow(() -> new AssertionError("Missing named module " + expected.getValue()));
             ModuleDescriptor descriptor = reference.descriptor();
@@ -67,6 +53,11 @@ class ModuleManifestAcceptanceTest {
             for (ModuleDescriptor.Exports export : descriptor.exports()) {
                 assertTrue(module.contains("{\"source\":\"" + export.source() + "\",\"targets\":"
                         + jsonStrings(export.targets().stream().sorted().toList()) + "}"));
+            }
+            for (ModuleDescriptor.Opens open : descriptor.opens()) {
+                assertTrue(module.contains("{\"source\":\"" + open.source() + "\",\"targets\":"
+                        + jsonStrings(open.targets().stream().sorted().toList()) + "}"),
+                        descriptor.name() + " opens " + open.source() + "; manifest object: " + module);
             }
             for (String service : descriptor.uses()) {
                 assertTrue(hasArrayItem(module, "uses", service));
@@ -93,9 +84,9 @@ class ModuleManifestAcceptanceTest {
     void moduleManifestGenerationIsByteForByteDeterministic() throws IOException {
         String expected = Files.readString(evidenceDirectory().resolve("module-manifest.json"));
         Set<Path> jars = new TreeSet<>();
-        EXPECTED_MODULES.keySet().stream()
+        NamedModules.projectModules().keySet().stream()
                 .sorted()
-                .map(ModuleManifestAcceptanceTest::artifact)
+                .map(NamedModules::artifact)
                 .forEach(jars::add);
 
         String first = JsonSupport.write(ModuleManifest.create(jars)) + "\n";
@@ -103,12 +94,6 @@ class ModuleManifestAcceptanceTest {
 
         assertEquals(expected, first);
         assertEquals(first, second);
-    }
-
-    private static Path artifact(String projectName) {
-        String artifact = System.getProperty("ozimdb.module." + projectName);
-        assertNotNull(artifact, "Missing artifact path for " + projectName);
-        return Path.of(artifact);
     }
 
     private static Path evidenceDirectory() {

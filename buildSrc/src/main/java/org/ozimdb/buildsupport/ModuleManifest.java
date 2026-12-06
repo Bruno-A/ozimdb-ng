@@ -87,6 +87,14 @@ public final class ModuleManifest {
                         "targets", export.targets().stream().sorted().toList()))
                 .toList();
         module.put("exports", exports);
+
+        List<Map<String, Object>> opens = descriptor.opens().stream()
+                .sorted(Comparator.comparing(ModuleDescriptor.Opens::source))
+                .map(open -> Map.of(
+                        "source", open.source(),
+                        "targets", open.targets().stream().sorted().toList()))
+                .toList();
+        module.put("opens", opens);
         module.put("uses", descriptor.uses().stream().sorted().toList());
         module.put("provides", descriptor.provides().stream()
                 .sorted(Comparator.comparing(ModuleDescriptor.Provides::service))

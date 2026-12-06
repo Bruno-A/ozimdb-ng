@@ -1,6 +1,6 @@
 # OZimDB MVP Implementation Handoff
 
-Status: decision-complete; implementation not started.
+Status: Foundation milestone implemented; Durable Core not started.
 
 This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
 
@@ -77,6 +77,8 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 
 ## Current gaps and next action
 
-There is no Gradle wrapper, Java source tree, executable test suite, benchmark harness, examples module, CI configuration, or platform qualification evidence yet. Numerical performance targets and CI thresholds remain post-handoff empirical work.
+The Foundation milestone is implemented: the reproducible Gradle/Java 17/JPMS skeleton, the exact public API baseline, the package documentation, the sole engine provider with its API-mediated opening policy and Windows preflight, the test-support fault-driver contracts, the seven examples, and the machine-readable acceptance evidence. Numerical performance targets and CI thresholds remain post-handoff empirical work.
 
-Begin with ticket **01 — Reproducible Gradle/Java 17/JPMS build skeleton** in the Foundation milestone. Do not claim a later gate until the prior gate's evidence is complete.
+Durable database creation, genesis publication, the Directory Lease, and the version-1 write-ahead log are not implemented yet: the engine provider resolves the configuration and reports that durable creation belongs to a later milestone.
+
+Begin with ticket **04 — Version-1 WAL transactions, segments, and integrity extensions**, then ticket **05 — Safe database creation, genesis, directory lease, and basic close**. Do not claim a later gate until the prior gate's evidence is complete.

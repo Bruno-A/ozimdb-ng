@@ -54,6 +54,8 @@ class CoreDatabaseBuilderAcceptanceTest {
         assertEquals("open", builderFailure.operation());
         assertEquals(databaseDirectory, builderFailure.context().directory());
         assertFalse(Files.exists(databaseDirectory.getParent()));
+        assertTrue(builderFailure.getMessage().contains("engine provider"),
+                "the failure must name the missing engine provider: " + builderFailure.getMessage());
 
         ConfigurationException shortcutFailure = assertThrows(
                 ConfigurationException.class, () -> Database.open(databaseDirectory));

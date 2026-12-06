@@ -37,8 +37,8 @@ Build-cache output reuse is disabled so `clean acceptance` rebuilds from source.
 
 | Project | Purpose |
 |---|---|
-| `ozimdb-api` | Public Java/JPMS API packages |
-| `ozimdb-internal-engine` | Internal engine composition |
+| `ozimdb-api` | Public Java/JPMS API packages and the internal engine bootstrap |
+| `ozimdb-internal-engine` | Internal engine composition and the sole engine provider |
 | `ozimdb-internal-schema` | Schema/accessor implementation boundary |
 | `ozimdb-internal-storage` | Durable storage boundary |
 | `ozimdb-internal-query` | Query implementation boundary |
@@ -46,6 +46,25 @@ Build-cache output reuse is disabled so `clean acceptance` rebuilds from source.
 | `ozimdb-internal-crypto` | Cryptographic integrity boundary |
 | `ozimdb` | Non-exporting public aggregate |
 | `ozimdb-cli` | Command-line entry-point module |
-| `ozimdb-test-support` | Non-public test infrastructure |
+| `ozimdb-test-support` | Non-public test infrastructure and fault-driver contracts |
 | `ozimdb-examples` | Example source module |
 | `ozimdb-benchmarks` | Benchmark-only source set and JMH workload |
+
+## Opening a database
+
+`Database.open` and `DatabaseBuilder.open` run the same pipeline:
+
+1. validate the configuration,
+2. run the static platform preflight, which fails closed on Windows with
+   `DURABILITY_UNSUPPORTED` before any directory, lease, probe, or write,
+3. resolve exactly one engine provider through the single explicit service
+   bootstrap, failing with `INVALID_CONFIGURATION` when zero or several
+   providers are resolvable,
+4. apply the declared module-opening policy, delegating a valid opening to the
+   internal schema module and failing with `MODULE_NOT_OPEN` when a declared
+   package is not open to `ozimdb.api`,
+5. delegate to the engine.
+
+Durable database creation belongs to the Durable Core milestone, so the engine
+provider currently reports that it is not implemented. A consumer requires the
+`ozimdb` aggregate module and never an internal implementation module.

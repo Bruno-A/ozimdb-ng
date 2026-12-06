@@ -11,7 +11,13 @@ import org.ozim.db.api.adapter.TypeAdapter;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.config.ModuleOpeningPolicy;
 import org.ozim.db.api.exception.ConfigurationException;
+import org.ozim.db.api.exception.DurabilityException;
 import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.SchemaException;
+import org.ozim.db.api.internal.EngineBootstrap;
+import org.ozim.db.api.internal.EngineProvider;
+import org.ozim.db.api.internal.ModuleOpening;
+import org.ozim.db.api.internal.PlatformPreflight;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.index.TokenizerId;
 import org.ozim.db.api.integrity.IntegrityConfig;
@@ -199,23 +205,28 @@ public final class DatabaseBuilder {
     }
 
     /**
-     * Validates this builder and attempts to open the database.
+     * Validates this builder and opens the database.
      *
-     * <p>The Foundation slice intentionally performs no filesystem I/O and always
-     * fails until the issue 03 engine provider is installed.</p>
+     * <p>The configuration is validated first, then the platform preflight
+     * rejects a durability profile the platform cannot honor, then exactly one
+     * engine provider is resolved, then the declared module-opening policy is
+     * applied, and finally the engine creates the database. No filesystem side
+     * effect occurs before the platform preflight succeeds.</p>
      *
-     * @return an open database once an engine provider is installed
+     * @return the open database
      * @throws ConfigurationException with {@link ErrorCode#INVALID_CONFIGURATION}
-     *         while the engine provider is unavailable, or when validation fails
+     *         when validation fails or no single engine provider is resolvable
+     * @throws DurabilityException with {@link ErrorCode#DURABILITY_UNSUPPORTED}
+     *         when the platform cannot provide the required durability
+     * @throws SchemaException with {@link ErrorCode#MODULE_NOT_OPEN} when a
+     *         declared package is not open to {@code ozimdb.api}
      */
     public Database open() {
         validateConfiguration();
-        throw new ConfigurationException(
-                ErrorCode.INVALID_CONFIGURATION,
-                "open",
-                new ConfigurationException.Context(directory, null, null, null),
-                "The OZimDB engine provider is unavailable in the Foundation API slice",
-                null);
+        PlatformPreflight.requireSupportedPlatform(durabilityProfile, directory);
+        EngineProvider provider = EngineBootstrap.requireExactlyOne(directory);
+        ModuleOpening.apply(moduleOpening, provider);
+        return provider.create(this);
     }
 
     private void validateConfiguration() {
