@@ -63,8 +63,11 @@ Build-cache output reuse is disabled so `clean acceptance` rebuilds from source.
 4. apply the declared module-opening policy, delegating a valid opening to the
    internal schema module and failing with `MODULE_NOT_OPEN` when a declared
    package is not open to `ozimdb.api`,
-5. delegate to the engine.
+5. delegate to the engine, which classifies the path, acquires the Directory
+   Lease, probes the filesystem under that lease, and publishes the durable
+   genesis checkpoint and initial `MANIFEST` before returning a handle.
 
-Durable database creation belongs to the Durable Core milestone, so the engine
-provider currently reports that it is not implemented. A consumer requires the
-`ozimdb` aggregate module and never an internal implementation module.
+A consumer requires the `ozimdb` aggregate module and never an internal
+implementation module. `Database.session()` reports that session support belongs
+to the SWMR milestone; safe creation, reopen of a valid database, and close are
+implemented.

@@ -59,6 +59,9 @@ public final class LogFixture {
             case "scan-corruptions" -> ScanScenarios.corruptions(directory);
             case "integrity" -> IntegrityScenarios.integrity(directory);
             case "crypto" -> IntegrityScenarios.crypto(directory);
+            case "genesis-envelopes" -> PublicationScenarios.envelopes();
+            case "genesis-publication" -> PublicationScenarios.publication(directory.resolve("publication"));
+            case "genesis-faults" -> PublicationScenarios.faults(directory.resolve("faults"));
             default -> throw new IllegalArgumentException("Unknown scenario " + args[0]);
         }
         System.out.println("scenario.ok=true");

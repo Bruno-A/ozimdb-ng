@@ -42,10 +42,14 @@ public interface DurableStorage {
     void force(Path artifact) throws IOException;
 
     /**
-     * Atomically moves an artifact.
+     * Atomically moves an artifact, replacing an existing target.
+     *
+     * <p>Whether a platform can atomically replace an existing target is
+     * implementation-specific, so the creation capability probe verifies it
+     * before any publication depends on it.</p>
      *
      * @param source the moved artifact
-     * @param target the new artifact
+     * @param target the new artifact, replaced when present
      * @throws IOException if the move fails
      */
     void atomicMove(Path source, Path target) throws IOException;

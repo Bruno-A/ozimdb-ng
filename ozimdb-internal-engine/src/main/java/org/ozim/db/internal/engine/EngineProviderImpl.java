@@ -17,12 +17,7 @@ public final class EngineProviderImpl implements EngineProvider, ReflectiveTarge
 
     @Override
     public Database create(DatabaseBuilder builder) {
-        EngineConfiguration configuration = EngineConfiguration.from(builder);
-        throw new UnsupportedOperationException(
-                "The OZimDB engine resolved the configuration for directory " + configuration.directory()
-                        + " with durability profile " + configuration.durabilityProfile()
-                        + " and integrity mode " + configuration.integrityMode()
-                        + ", but durable database creation is implemented by the Durable Core milestone.");
+        return DatabaseOpen.open(EngineConfiguration.from(builder));
     }
 
     @Override

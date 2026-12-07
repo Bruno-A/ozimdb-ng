@@ -8,6 +8,10 @@ OZimDB is an embedded object database that persists Java object graphs inside a 
 The durable terminal that marks a reserved transaction abandoned without applying its mutations.
 _Avoid_: Rollback marker, cancelled commit
 
+**Capability Probe**:
+The forced-and-replaced probe-file sequence a new database runs under the Directory Lease to prove the filesystem honors the required durability operations.
+_Avoid_: Filesystem test, smoke write
+
 **Chain Head**:
 The SHA-256 value that commits to an ordered prefix of committed transaction metadata.
 _Avoid_: Hash head, chain digest
@@ -35,6 +39,10 @@ _Avoid_: ID allocation, transaction placeholder
 **Commit Timestamp**:
 The engine-recorded wall-clock time associated with a committed transaction.
 _Avoid_: Event time, write time
+
+**Creation Residue**:
+Recognized non-authoritative probe, temporary, or `LOCK` files left by a failed creation; retained and retryable, never authoritative.
+_Avoid_: Garbage, leftovers
 
 **Current State**:
 The latest committed object graph and its derived query structures.

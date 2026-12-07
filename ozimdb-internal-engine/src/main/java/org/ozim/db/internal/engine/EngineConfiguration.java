@@ -10,6 +10,8 @@ import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.config.ModuleOpeningPolicy;
 import org.ozim.db.api.integrity.IntegrityConfig;
 import org.ozim.db.api.integrity.IntegrityMode;
+import org.ozim.db.api.integrity.SigningKeyProvider;
+import org.ozim.db.api.integrity.VerificationKeyProvider;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.index.TokenizerId;
 import org.ozim.db.api.internal.ApiInternals;
@@ -32,6 +34,8 @@ final class EngineConfiguration {
     private final ModuleOpeningPolicy moduleOpening;
     private final IntegrityConfig integrity;
     private final IntegrityMode integrityMode;
+    private final SigningKeyProvider signer;
+    private final VerificationKeyProvider verifier;
 
     private EngineConfiguration(
             Path directory,
@@ -42,7 +46,9 @@ final class EngineConfiguration {
             Map<TokenizerId, Tokenizer> tokenizers,
             ModuleOpeningPolicy moduleOpening,
             IntegrityConfig integrity,
-            IntegrityMode integrityMode) {
+            IntegrityMode integrityMode,
+            SigningKeyProvider signer,
+            VerificationKeyProvider verifier) {
         this.directory = directory;
         this.leaseTimeout = leaseTimeout;
         this.writerTimeout = writerTimeout;
@@ -52,6 +58,8 @@ final class EngineConfiguration {
         this.moduleOpening = moduleOpening;
         this.integrity = integrity;
         this.integrityMode = integrityMode;
+        this.signer = signer;
+        this.verifier = verifier;
     }
 
     static EngineConfiguration from(DatabaseBuilder builder) {
@@ -65,7 +73,9 @@ final class EngineConfiguration {
                 ApiInternals.tokenizers(builder),
                 ApiInternals.moduleOpening(builder),
                 integrity,
-                ApiInternals.integrityMode(integrity));
+                ApiInternals.integrityMode(integrity),
+                ApiInternals.signer(integrity),
+                ApiInternals.verifier(integrity));
     }
 
     Path directory() {
@@ -102,5 +112,13 @@ final class EngineConfiguration {
 
     IntegrityMode integrityMode() {
         return integrityMode;
+    }
+
+    SigningKeyProvider signer() {
+        return signer;
+    }
+
+    VerificationKeyProvider verifier() {
+        return verifier;
     }
 }

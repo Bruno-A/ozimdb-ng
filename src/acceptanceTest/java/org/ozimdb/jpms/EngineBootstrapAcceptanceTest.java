@@ -73,11 +73,10 @@ class EngineBootstrapAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
-        assertEquals("unsupported", result.property("outcome"),
+        assertEquals("opened", result.property("outcome"),
                 "the single engine provider must be resolved and invoked: " + result.output());
-        assertTrue(result.contains("resolved the configuration for directory"), result.output());
-        assertTrue(result.contains("strictLocal"), result.output());
-        assertFalse(Files.exists(directory), "the engine must not create the database directory in this slice");
+        assertTrue(Files.isDirectory(directory), "the engine must create the database directory");
+        assertTrue(Files.exists(directory.resolve("MANIFEST")), "the engine must publish the genesis pair");
     }
 
     @Test

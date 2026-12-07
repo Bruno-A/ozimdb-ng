@@ -57,6 +57,51 @@ public final class ModulePathProcess {
     }
 
     /**
+     * Runs a class-path main class with the project modules on the module path.
+     *
+     * @param modulePath the modules placed on the module path
+     * @param classPath the class path entries
+     * @param mainClass the main class
+     * @param programArguments the program arguments
+     * @param jvmArguments the JVM arguments
+     * @return the captured result
+     * @throws IOException if the process cannot be started
+     * @throws InterruptedException if the process is interrupted
+     */
+    public static Result runClassPath(
+            List<Path> modulePath,
+            List<Path> classPath,
+            String mainClass,
+            List<String> programArguments,
+            List<String> jvmArguments)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>();
+        command.add(javaExecutable().toString());
+        command.addAll(jvmArguments);
+        command.add("--module-path");
+        command.add(ModulePaths.join(modulePath));
+        command.add("--add-modules");
+        command.add("ALL-MODULE-PATH");
+        command.add("--class-path");
+        command.add(ModulePaths.join(classPath));
+        command.add(mainClass);
+        command.addAll(programArguments);
+
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .start();
+        String output;
+        try (var input = process.getInputStream()) {
+            output = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("The fixture " + mainClass + " did not finish in time");
+        }
+        return new Result(process.exitValue(), output);
+    }
+
+    /**
      * Runs one fixture module.
      *
      * @param modulePath the modules placed on the module path

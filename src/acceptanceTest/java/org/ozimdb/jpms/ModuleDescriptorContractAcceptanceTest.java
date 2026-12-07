@@ -137,7 +137,7 @@ class ModuleDescriptorContractAcceptanceTest {
         }
 
         ModuleDescriptor storage = NamedModules.descriptor("ozimdb.internal.storage");
-        assertEquals(2, storage.exports().size(), "the storage module must export exactly two packages");
+        assertEquals(3, storage.exports().size(), "the storage module must export exactly three packages");
         assertEquals(
                 Set.of("ozimdb.internal.engine", "ozimdb.test.support"),
                 exportTargets(storage, "org.ozim.db.internal.storage.seam"),
@@ -146,8 +146,17 @@ class ModuleDescriptorContractAcceptanceTest {
                 Set.of("ozimdb.internal.engine"),
                 exportTargets(storage, "org.ozim.db.internal.storage.log"),
                 "the version-1 mutation log is readable by the engine only");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(storage, "org.ozim.db.internal.storage.publication"),
+                "the checkpoint and Manifest envelopes are composed by the engine only");
         assertTrue(storage.uses().isEmpty(), "the storage module must not use a service");
         assertTrue(storage.provides().isEmpty(), "the storage module must not provide a service");
+
+        ModuleDescriptor engine = NamedModules.descriptor("ozimdb.internal.engine");
+        assertTrue(engine.exports().isEmpty(), "the engine exports nothing");
+        assertTrue(engine.uses().isEmpty(), "the engine must not use a service");
+        assertEquals(1, engine.provides().size(), "the engine provides the sole engine provider");
 
         ModuleDescriptor crypto = NamedModules.descriptor("ozimdb.internal.crypto");
         assertEquals(1, crypto.exports().size(), "the crypto module must export exactly one package");

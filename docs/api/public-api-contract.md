@@ -80,7 +80,7 @@ module ozimdb.internal.history { requires ozimdb.api; }
 module ozimdb.internal.crypto  { requires ozimdb.api; }
 ```
 
-> **Superseded in part.** The Durable Core import added qualified exports to `ozimdb.internal.storage` (`org.ozim.db.internal.storage.seam` to the engine and the test-side fault driver, `org.ozim.db.internal.storage.log` to the engine) and to `ozimdb.internal.crypto` (`org.ozim.db.internal.crypto.integrity` to the engine), and made `ozimdb.test.support` require `ozimdb.internal.storage`. The Foundation signature addendum §9 is the controlling text; this block remains as the Foundation baseline.
+> **Superseded in part.** The Durable Core import added qualified exports to `ozimdb.internal.storage` (`org.ozim.db.internal.storage.seam` to the engine and the test-side fault driver, `org.ozim.db.internal.storage.log` to the engine, and `org.ozim.db.internal.storage.publication` to the engine) and to `ozimdb.internal.crypto` (`org.ozim.db.internal.crypto.integrity` to the engine), and made `ozimdb.test.support` require `ozimdb.internal.storage`. The seam package also carries the test-side decoration registry the engine applies, so the engine exports nothing. The Foundation signature addendum §9 is the controlling text; this block remains as the Foundation baseline.
 
 ```java
 module ozimdb.internal.engine {
@@ -815,6 +815,8 @@ Exceptions expose immutable typed context where applicable:
 - Offline: the exact structured fields from the Offline History Contract.
 
 Messages are derived for humans and are not machine-contract data.
+
+The code-to-category mapping is fixed by the Foundation signature addendum §7.1.
 
 ### 11.2 Core `ErrorCode`
 

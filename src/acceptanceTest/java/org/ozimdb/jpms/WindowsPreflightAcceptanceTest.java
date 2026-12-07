@@ -106,9 +106,9 @@ class WindowsPreflightAcceptanceTest {
                 List.of("-Dos.name=Linux"));
 
         assertEquals(0, result.exitCode(), result.output());
-        assertEquals("unsupported", result.property("outcome"),
+        assertEquals("opened", result.property("outcome"),
                 "the supported platform must reach the engine provider: " + result.output());
-        assertFalse(Files.exists(directory), "the engine must not create the database directory in this slice");
+        assertTrue(Files.isDirectory(directory), "the supported platform creates the database directory");
     }
 
     private Path compileApplication(boolean aggregate) throws IOException {

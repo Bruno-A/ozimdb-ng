@@ -36,6 +36,8 @@ Version 1 uses a deterministic, big-endian, tightly packed binary format with ex
 
 `LOCK` contains magic, major, minor, database UUID, and CRC32C. It is diagnostic metadata only; the live OS lock is the ownership signal.
 
+> Correction (2026-12-07, ticket 05): the field list fixes the exact bytes. `LOCK` is exactly 30 bytes: `magic[8] major u8 minor u8 database_uuid[16] crc32c u32`, tightly packed with no invented flags or header-length field, and the CRC covers the preceding 26 bytes. It is written and forced during creation under the Directory Lease, retained on close and recovery, and never rewritten on reopen.
+
 ### Database identity
 
 - Each database has a random 128-bit database UUID.
@@ -215,6 +217,8 @@ crc32c u32
 - Schema blocks contain tagged descriptor/binding/migration-path entries ordered by descriptor ClassId/version, binding ClassId, then path ClassId/source/target. Index blocks are ordered by IndexId; object blocks by ascending OID.
 - Blocks are greedily chunked in canonical order while `block_length <= 0xFFFFFFFF`; a single oversized entry fails closed. A type with zero entries emits one empty block. Header counts are total descriptors/definitions/live objects, not block counts.
 
+> Correction (2026-12-07, ticket 05): "empty block" is the 12-byte minimum block. `block_type`, `block_flags = 0`, `block_length = 12`, no payload, and the CRC32C over the first eight bytes. The genesis checkpoint therefore has `content_length = 36` (one empty schema, index-definition, and object block), and a PV1 prefix is not present on a zero-entry block.
+
 The checkpoint trailer is:
 
 ```text
@@ -267,6 +271,8 @@ signature_bytes[signature_length]
 - `MANIFEST` changes only at database creation and checkpoint publication.
 - Active segment, allocator transaction high-water mark, OID high-water mark, index high-water mark, and current chain head are derived by scanning the authoritative checkpoint plus mutation log, including valid BEGIN/COMMIT/ABORT and committed INDEX_DEFINE IDs; INDEX_DROP never lowers the index high-water mark.
 - Signature length is zero outside signed mode; signed semantics belong to **Integrity Format and Keys**.
+
+> Correction (2026-12-07, ticket 05): `checkpoint_length` is the complete referenced checkpoint file length, including the trailer SHA-256 and any signature envelope. `checkpoint_sha256` is the checkpoint trailer digest, which covers the header and the ordered content blocks.
 
 ### Publication and rotation
 

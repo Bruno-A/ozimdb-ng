@@ -13,6 +13,8 @@ import org.ozim.db.api.config.ModuleOpeningPolicy;
 import org.ozim.db.api.exception.ConfigurationException;
 import org.ozim.db.api.exception.DurabilityException;
 import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.IntegrityException;
+import org.ozim.db.api.exception.LifecycleException;
 import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.internal.EngineBootstrap;
 import org.ozim.db.api.internal.EngineProvider;
@@ -215,9 +217,23 @@ public final class DatabaseBuilder {
      *
      * @return the open database
      * @throws ConfigurationException with {@link ErrorCode#INVALID_CONFIGURATION}
-     *         when validation fails or no single engine provider is resolvable
+     *         when validation fails or no single engine provider is resolvable,
+     *         with {@link ErrorCode#INVALID_DATABASE_DIRECTORY} when the target
+     *         path is unusable, with {@link ErrorCode#CREATION_INCOMPLETE} when a
+     *         genesis pair is partial or unprovable, and with
+     *         {@link ErrorCode#INVALID_INTEGRITY_CONFIGURATION} when the
+     *         configured mode differs from the existing database
+     * @throws LifecycleException with {@link ErrorCode#DATABASE_BUSY} when a live
+     *         Directory Lease is held
      * @throws DurabilityException with {@link ErrorCode#DURABILITY_UNSUPPORTED}
-     *         when the platform cannot provide the required durability
+     *         when the platform cannot provide the required durability, or with
+     *         {@link ErrorCode#IO_ERROR}, {@link ErrorCode#CORRUPTION_DETECTED},
+     *         {@link ErrorCode#PUBLICATION_FAILED}, or
+     *         {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME} on a storage failure
+     * @throws IntegrityException with {@link ErrorCode#CRYPTO_UNAVAILABLE},
+     *         {@link ErrorCode#KEY_CONFIGURATION_INVALID},
+     *         {@link ErrorCode#SIGNING_FAILED}, or
+     *         {@link ErrorCode#VERIFICATION_FAILED} in signed mode
      * @throws SchemaException with {@link ErrorCode#MODULE_NOT_OPEN} when a
      *         declared package is not open to {@code ozimdb.api}
      */

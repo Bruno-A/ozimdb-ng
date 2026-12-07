@@ -40,7 +40,7 @@ class ModuleOpeningAcceptanceTest {
         ModulePathProcess.Result result = run(application, model);
 
         assertEquals(0, result.exitCode(), result.output());
-        assertEquals("unsupported", result.property("outcome"),
+        assertEquals("opened", result.property("outcome"),
                 "the opening must be applied before the engine creates the database: " + result.output());
         assertEquals("true", result.property("model.openToSchema"),
                 "the API must delegate the opening to the internal schema module: " + result.output());
@@ -107,7 +107,7 @@ class ModuleOpeningAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
-        assertEquals("unsupported", result.property("outcome"),
+        assertEquals("opened", result.property("outcome"),
                 "an unnamed module requires no opening and must not fail the open: " + result.output());
         assertFalse(result.contains("MODULE_NOT_OPEN"), result.output());
     }
