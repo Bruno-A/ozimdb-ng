@@ -84,7 +84,42 @@ fixture does exactly that.
 `ozimdb.logFixtureClasses` carries the compiled fixture directory from the build
 to the test, next to the existing `ozimdb.module.*` artifact properties.
 
+## Class-path application fixtures
+
+A fixture **application** runs on the class path while the module under test
+stays on the real module path:
+
+```text
+<java17> --module-path <the built jars> --add-modules ALL-MODULE-PATH \
+         --class-path <the compiled fixture> <main class> <arguments>
+```
+
+Use this whenever the fixture's method signatures name a type from a package
+qualified-exported to the engine or test-support, for example the durable-storage
+seam or the test-support façade. A module-path main class in that position fails
+with the misleading `Could not find or load main class ... in module ...`,
+because the launcher resolves the class through the module and returns null when
+a referenced type is not readable from the fixture's module. The class-path form
+keeps the engine's single JPMS service resolution on the real module path while
+the fixture itself reads the test-support façade. `CreationFixture` and
+`CreationFixtureSources` under `src/acceptanceTest/java/org/ozimdb/storage` are
+the reference.
+
+## Fixture module names
+
+A fixture may take a module name only when no module that fixture requires
+requires that name back. `ozimdb.test.support` therefore must not require a
+module whose name a fixture takes: the mutation-log fixture takes
+`ozimdb.internal.engine` on its module path, so a test-support dependency on the
+engine closes a module cycle (`cyclic dependence involving
+ozimdb.test.support`). The test-side seam decoration registry lives in
+`org.ozim.db.internal.storage.seam` for exactly that reason; the fixture-name
+rule is recorded here rather than enforced by a build task because javac already
+fails the cycle, only with a less useful message.
+
 ## Fixture failure policy
 
 A fixture that exits nonzero, or that does not print `scenario.ok=true`, fails
-the test with the captured child output. There is no skip path.
+the test with the captured child output. A fixture that does not finish within
+`ozimdb.fixtureTimeoutSeconds` (default 120) is killed and fails the test; the
+self-test is `ModulePathProcessAcceptanceTest`. There is no skip path.

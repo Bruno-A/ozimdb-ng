@@ -19,3 +19,4 @@
 
 - 2026-12-07: Benchmark-family bullet added during the Durable Core re-plan. The milestone gate requires Smoke coverage of the transaction, recovery, checkpoint, storage, and available graph-write families, and only the Foundation skeleton benchmark exists today.
 
+- 2026-12-07: Prerequisite recorded during the ticket-05 retro. `FaultPlan` injects at every occurrence of a boundary, and the creation capability probe is the first seam operation, so an engine-level plan cannot reach a later genesis-publication boundary. Ticket 05 therefore evidences CR-04 to CR-07 in `GenesisPublicationFaultAcceptanceTest` by driving the production publication classes directly. Before the crash matrix can inject at later boundaries through the real engine, add an occurrence selector to `FaultPlan` (for example `skipOccurrences` or `fromOccurrence`) with its contract-test update.
