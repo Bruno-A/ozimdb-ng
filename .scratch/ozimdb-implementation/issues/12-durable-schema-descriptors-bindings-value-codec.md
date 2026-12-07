@@ -11,6 +11,11 @@
 - [ ] Explicit registration assigns stable ClassIds/FieldIds, immutable versioned descriptors, direct superclass identity, recursive reference targets, adapter identity/version, and enum vocabulary.
 - [ ] Durable descriptors, Durable Catalog Bindings, and Runtime Java Bindings remain separate; exact re-registration is idempotent and snapshots pin binding generations.
 - [ ] Golden vectors cover every SchemaType, IRValue, scalar/temporal form, nested container, Optional/null case, OID reference, and opaque adapter value.
-- [ ] Descriptor/binding/path/object payloads and deterministic checkpoint chunk boundaries round-trip through WAL, checkpoint, raw reconstruction, and reopen.
+- [ ] Descriptor/binding/path/object payloads and deterministic checkpoint chunk boundaries round-trip through the mutation log, checkpoint, raw reconstruction, and reopen.
 - [ ] Unknown tags, reserved bytes, trailing data, invalid UTF-8/scalars/temporals/NaN/decimal forms, overflow, excessive nesting, and noncanonical ordering fail all-or-nothing.
 - [ ] Binary canonical ordering is proven distinct from query comparator ordering.
+- [ ] The scalar subset split into ticket 12a stays byte-identical: this ticket extends the value grammar and the catalog metadata without redefining a scalar tag, payload prefix, or ordering rule.
+
+## Comments
+
+- 2026-12-07: The scalar slice was split into ticket 12a during the Durable Core re-plan, because ticket 06 cannot write a descriptor or object body without it and this ticket starts only after the Durable Core gate. This ticket keeps the temporal, container, Optional, OID-reference, opaque-adapter, catalog-binding, and migration-path work, and must extend 12a's encodings without changing them.

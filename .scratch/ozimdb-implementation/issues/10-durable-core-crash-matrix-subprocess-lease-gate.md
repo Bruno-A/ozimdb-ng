@@ -12,4 +12,10 @@
 - [ ] Each case records durable-operation ordering, visible/durable images, caller outcome, poison state, recovered prefix, high-waters, and artifact inventory.
 - [ ] Simple/spanning tails, partial BEGIN/COMMIT/ABORT, empty reservations, repeated repair crashes, checkpoints, close, and unknown-outcome cases pass.
 - [ ] Subprocess tests cover contention, timeout, interruption, same-JVM overlap, process death, stale `LOCK`, and reacquisition.
+- [ ] Benchmark Smoke exercises the transaction, recovery, checkpoint, storage, and graph-write families the Durable Core gate requires; the Foundation skeleton benchmark alone is not enough.
 - [ ] Clean acceptance reruns Foundation and Durable Core benchmark Smoke without performance assertions.
+
+## Comments
+
+- 2026-12-07: Benchmark-family bullet added during the Durable Core re-plan. The milestone gate requires Smoke coverage of the transaction, recovery, checkpoint, storage, and available graph-write families, and only the Foundation skeleton benchmark exists today.
+

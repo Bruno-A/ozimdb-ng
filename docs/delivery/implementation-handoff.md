@@ -27,7 +27,7 @@ This document is a pointer-based entry point. The authoritative decisions live i
 | Gate | Required outcome |
 |---|---|
 | Foundation | Reproducible Gradle/Java 17/JPMS skeleton, exact API baseline, package docs, test/benchmark/example source sets, clean acceptance command. |
-| Durable Core | Creation/lease/lifecycle, WAL/checkpoint/Manifest, transactions, recovery/poison/close, full deterministic crash matrix, subprocess lease tests, qualified local-storage evidence. |
+| Durable Core | Creation/lease/lifecycle, mutation log/checkpoint/Manifest, transactions, recovery/poison/close, full deterministic crash matrix, subprocess lease tests, qualified local-storage evidence. |
 | Graph/Schema | Public graph CRUD, descriptors/bindings, hydration, adapters, codec vectors, schema evolution, cycles, JPMS/classloader behavior. |
 | Query/Index | Field binding, 3VL, deterministic planner, comparators/indexes, index evolution, scan/index equivalence, page-only hydration. |
 | History/Audit | Full-history verification, integrity modes, reconstruction/materialization, deterministic export, State Restore, CLI, Windows read-only/fail-fast behavior. |
@@ -74,7 +74,23 @@ These branches are local evidence, not production code:
 
 ## Implementation tickets
 
-The approved blockers-first vertical-slice graph is published under [`.scratch/ozimdb-implementation/issues/`](../../.scratch/ozimdb-implementation/issues/). It contains 30 ready-for-agent tickets across the six milestones. Gate tickets are 03, 11, 17, 22, 26, and 30.
+The approved blockers-first vertical-slice graph is published under [`.scratch/ozimdb-implementation/issues/`](../../.scratch/ozimdb-implementation/issues/). It contains 31 ready-for-agent tickets across the six milestones. Gate tickets are 03, 11, 17, 22, 26, and 30.
+
+### Durable Core order
+
+```text
+04 ✓
+ ├─ 05    creation · genesis checkpoint · initial Manifest · lease · close
+ └─ 12a   scalar schema and value codec
+      └─ 06   scalar graph tracer
+          └─ 07  SWMR snapshots, serialized writers, write overlay
+              └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
+                  └─ 09  recovery, tail repair, poison, close failure
+                      └─ 10  crash matrix, subprocess lease gate
+                          └─ 11  qualified Linux gate
+```
+
+05 and 12a start together. 05 owns the genesis instance of the checkpoint and Manifest envelopes because creation must publish them before accepting writes; 08 owns the non-genesis instance and the publication policy. 12a carries only the scalar grammar that ticket 06 needs to write and read an object body; the rest of the value grammar stays with ticket 12 in Graph/Schema.
 
 ## Current gaps and next action
 
@@ -84,4 +100,4 @@ Durable Core is in progress. Ticket 04 implements the version-1 mutation log in 
 
 Durable database creation, genesis publication, the Directory Lease, checkpoint and Manifest publication, crash-tail repair, and the session/transaction API are not implemented yet. The engine provider still resolves the configuration and reports that durable creation belongs to the next ticket.
 
-Begin with ticket **05 — Safe database creation, genesis, directory lease, and basic close**, then ticket 07 for the session and write-overlay API. Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.
+Begin with ticket **05 — Safe database creation, genesis, directory lease, and basic close** and ticket **12a — Scalar schema and value codec** in parallel, then ticket 06 for the scalar graph tracer and the session and write-overlay work that follows. Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.
