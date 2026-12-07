@@ -6,9 +6,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.ozim.db.api.integrity.IntegrityMode;
 
@@ -24,7 +22,6 @@ final class LogScanner {
 
     private final MutationLogConfig config;
     private final List<LogRecord> records = new ArrayList<>();
-    private final Set<Long> seenTransactionIds = new HashSet<>();
 
     private long transactionHighWater;
     private long committedTransactionId;
@@ -295,9 +292,12 @@ final class LogScanner {
                     throw boundary(detail, "a positive transaction identity", Long.toString(transactionId),
                             "A reservation carries a positive transaction identity");
                 }
-                if (!seenTransactionIds.add(transactionId)) {
-                    throw boundary(detail, "a fresh transaction identity", Long.toString(transactionId),
-                            "A transaction identity represented by a durable record is never reused");
+                if (transactionId <= transactionHighWater) {
+                    throw boundary(
+                            detail,
+                            "a transaction identity greater than " + transactionHighWater,
+                            Long.toString(transactionId),
+                            "Transaction identities increase monotonically across the whole log");
                 }
                 requirePayloadPrefix(payload, detail);
                 if (payload.length != StorageFormat.PAYLOAD_PREFIX_LENGTH) {
@@ -448,6 +448,13 @@ final class LogScanner {
         byte[] integrity = reader.raw((int) integrityLength);
         if (reader.hasRemaining()) {
             throw new MutationLogException(MutationLogFailure.INVALID_FRAME, "A commit payload has trailing bytes", detail, null);
+        }
+        if (count == 0) {
+            throw new MutationLogException(
+                    MutationLogFailure.CORRUPTION,
+                    "A committed transaction must carry at least one net mutation; an empty commit is aborted instead",
+                    detail,
+                    null);
         }
         if (count != mutationCount) {
             throw new MutationLogException(

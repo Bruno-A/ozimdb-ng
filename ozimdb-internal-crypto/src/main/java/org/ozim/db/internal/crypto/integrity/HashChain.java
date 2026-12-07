@@ -31,6 +31,7 @@ public final class HashChain {
      *
      * @param databaseUuid the database identity
      * @return the 32-byte genesis head
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
      */
     public static byte[] genesis(UUID databaseUuid) {
         if (databaseUuid == null) {
@@ -55,6 +56,8 @@ public final class HashChain {
      * @param mutationCount the committed net mutation count
      * @param mutationDigest the 32-byte mutation digest
      * @return the 32-byte chain head after this commit
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static byte[] advance(
             byte[] previousChainHead,

@@ -38,7 +38,7 @@ class TransactionReservationAcceptanceTest {
     @Test
     void theSegmentIsCreatedForcedAndDirectorySyncedBeforeTheReservationIsExposed() {
         assertEquals(
-                "write,force,syncDirectory,write,force",
+                "WRITE,FORCE,SYNC_DIRECTORY,WRITE,FORCE",
                 result.property("reserve.kinds"),
                 "The header is written, forced, and directory-synced before the reservation is written and forced");
         assertEquals(

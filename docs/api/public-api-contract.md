@@ -80,6 +80,8 @@ module ozimdb.internal.history { requires ozimdb.api; }
 module ozimdb.internal.crypto  { requires ozimdb.api; }
 ```
 
+> **Superseded in part.** The Durable Core import added qualified exports to `ozimdb.internal.storage` (`org.ozim.db.internal.storage.seam` to the engine and the test-side fault driver, `org.ozim.db.internal.storage.log` to the engine) and to `ozimdb.internal.crypto` (`org.ozim.db.internal.crypto.integrity` to the engine), and made `ozimdb.test.support` require `ozimdb.internal.storage`. The Foundation signature addendum §9 is the controlling text; this block remains as the Foundation baseline.
+
 ```java
 module ozimdb.internal.engine {
     requires ozimdb.api;

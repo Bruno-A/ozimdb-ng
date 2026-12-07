@@ -72,6 +72,7 @@ The existing ABORT payload is retained:
 ```text
 payload_major u8 = 1
 payload_minor u8 = 0
+reserved u16 = 0
 reason u8 = 1 or 2
 reserved u8 = 0
 mutation_count u32

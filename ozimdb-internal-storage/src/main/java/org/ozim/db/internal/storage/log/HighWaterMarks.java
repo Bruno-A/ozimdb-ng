@@ -21,6 +21,9 @@ public record HighWaterMarks(
 
     /**
      * Validates the marks.
+     *
+     * @throws IllegalArgumentException when a mark is negative or the committed
+     *     identity exceeds the transaction high-water
      */
     public HighWaterMarks {
         requireNonNegative("transaction high-water", transactionHighWater);

@@ -197,6 +197,9 @@ public final class LogTransaction {
      */
     public void abort(AbortReason reason) {
         requireAppendable();
+        if (reason == null) {
+            throw new IllegalArgumentException("Abort reason cannot be null");
+        }
         log.abort(this, reason);
     }
 

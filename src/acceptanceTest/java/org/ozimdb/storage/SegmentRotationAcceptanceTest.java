@@ -53,7 +53,7 @@ class SegmentRotationAcceptanceTest {
     void aSpanningTransactionForcesEveryMutationSegmentBeforeTheCommitRecord() {
         assertEquals("4", result.property("spanning.count"), "The transaction spans three sealed segments");
         assertEquals(
-                "force,force,write,force,syncDirectory,write,force,publishCommit",
+                "FORCE,FORCE,WRITE,FORCE,SYNC_DIRECTORY,WRITE,FORCE,PUBLISH_COMMIT",
                 result.property("spanning.kinds"),
                 "Every mutation-bearing segment is forced before the commit is written");
         assertEquals(

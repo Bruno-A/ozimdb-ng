@@ -18,4 +18,4 @@
 
 ## Comments
 
-- 2026-12-07: The scalar slice was split into ticket 12a during the Durable Core re-plan, because ticket 06 cannot write a descriptor or object body without it and this ticket starts only after the Durable Core gate. This ticket keeps the temporal, container, Optional, OID-reference, opaque-adapter, catalog-binding, and migration-path work, and must extend 12a's encodings without changing them.
+- 2026-12-07: The scalar slice was split into ticket 12a during the Durable Core re-plan, because ticket 06 cannot write a descriptor or object body without it and this ticket starts only after the Durable Core gate. This ticket keeps the temporal, container, Optional, OID-reference, opaque-adapter, catalog-binding, and migration-path work, and must extend 12a's encodings without changing them. It re-covers the scalar vectors as part of the complete catalogue, because this milestone's gate requires every SchemaType and IRValue vector; that overlap is deliberate, and byte identity with 12a is asserted rather than re-derived.

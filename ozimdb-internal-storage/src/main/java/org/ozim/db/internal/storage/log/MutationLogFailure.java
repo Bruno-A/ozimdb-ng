@@ -45,6 +45,9 @@ public enum MutationLogFailure {
     /** The index identity allocator cannot advance. */
     INDEX_ID_EXHAUSTED,
 
+    /** The segment sequence cannot advance without wrapping. */
+    SEQUENCE_EXHAUSTED,
+
     /** A terminal was already chosen, so no later terminal is permitted. */
     TERMINAL_ALREADY_STARTED,
 

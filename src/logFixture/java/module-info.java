@@ -1,3 +1,10 @@
+// The mutation-log acceptance fixture. It deliberately takes the name
+// `ozimdb.internal.engine` so it reads the storage and crypto packages through
+// the same qualified exports the real engine uses. The build leaves the real
+// engine jar off the fixture's module path, so exactly one module owns the name.
+// This is a test module: no production module requires test-support, and the
+// "one engine provider" invariant is proven by the JPMS acceptance tests, not
+// here.
 module ozimdb.internal.engine {
     requires ozimdb.api;
     requires ozimdb.internal.storage;

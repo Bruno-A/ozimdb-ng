@@ -80,14 +80,13 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 
 ```text
 04 ✓
- ├─ 05    creation · genesis checkpoint · initial Manifest · lease · close
- └─ 12a   scalar schema and value codec
-      └─ 06   scalar graph tracer
-          └─ 07  SWMR snapshots, serialized writers, write overlay
-              └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
-                  └─ 09  recovery, tail repair, poison, close failure
-                      └─ 10  crash matrix, subprocess lease gate
-                          └─ 11  qualified Linux gate
+ ├─ 05 ─┐
+ └─ 12a ┴─ 06  scalar graph tracer
+             └─ 07  SWMR snapshots, serialized writers, write overlay
+                 └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
+                     └─ 09  recovery, tail repair, poison, close failure
+                         └─ 10  crash matrix, subprocess lease gate
+                             └─ 11  qualified Linux gate
 ```
 
 05 and 12a start together. 05 owns the genesis instance of the checkpoint and Manifest envelopes because creation must publish them before accepting writes; 08 owns the non-genesis instance and the publication policy. 12a carries only the scalar grammar that ticket 06 needs to write and read an object body; the rest of the value grammar stays with ticket 12 in Graph/Schema.

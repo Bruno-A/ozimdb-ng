@@ -151,18 +151,22 @@ integrity_bytes[integrity_length]
 ### Abort record
 
 ```text
-payload_major u8
-payload_minor u8
+payload_major u8 = 1
+payload_minor u8 = 0
+reserved u16 = 0
 reason u8
 reserved u8
 mutation_count u32
 mutation_digest[32]
 ```
 
+- The payload is 42 bytes and the frame is 62 bytes, which is the cost the Milestone Acceptance Gates record.
 - Reason `1` is explicit rollback; reason `2` is recovery.
 - Abort does not apply mutations, does not advance the hash-chain head, and carries no commit timestamp.
 - `mutation_count` and `mutation_digest` cover only complete valid mutation frames after BEGIN, using the COMMIT frame coverage; zero mutations use SHA-256 of empty bytes.
 - Every explicit rollback and every unresolved reservation recovery appends and forces one `ABORT` before later transactions are accepted, whether simple or spanning.
+
+> Correction (2026-12-07, ticket 04): the abort block listed `payload_major`, `payload_minor`, then `reason`, which is 40 payload bytes and contradicts both the global `PV1` rule (major, minor, reserved `u16`) and the recorded 42-byte payload / 62-byte frame cost. The `reserved u16 = 0` line of `PV1` is restored above. Applied in the same change that implemented the format; see the Foundation signature addendum.
 
 ### Checkpoint format
 

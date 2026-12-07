@@ -64,6 +64,8 @@ public final class SignatureEnvelope {
      * @param publicKeyFingerprint the 32-byte raw fingerprint
      * @param signature the 64-byte raw Ed25519 signature
      * @return the envelope
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static SignatureEnvelope of(KeyId keyId, byte[] publicKeyFingerprint, byte[] signature) {
         if (keyId == null) {
@@ -157,6 +159,7 @@ public final class SignatureEnvelope {
      *
      * @param encoded the encoded envelope
      * @return the envelope
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static SignatureEnvelope decode(byte[] encoded) {
         return decode(new ByteReader(encoded));

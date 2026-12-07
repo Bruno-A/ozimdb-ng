@@ -327,7 +327,7 @@ The undefined “timeout configuration types” phrase is removed from the paren
 
 ## 9. Durable Core descriptor amendment
 
-Status: accepted. Date: 2026-12-07. Ticket: [04 — Version-1 WAL transactions, segments, and integrity extensions](../../.scratch/ozimdb-implementation/issues/04-version1-wal-transactions-segments-integrity-extensions.md).
+Status: accepted. Date: 2026-12-07. Ticket: [04 — Version-1 mutation log transactions, segments, and integrity extensions](../../.scratch/ozimdb-implementation/issues/04-version1-mutation-log-transactions-segments-integrity-extensions.md).
 
 [ADR 0014](../adr/0014-durable-storage-seam-ownership.md) assigns the narrow durable-storage seam to `ozimdb.internal.storage` and names the decorating fault driver as a second reader. Implementing that seam needs three descriptor changes. No public package, public type, public member, `uses`, or `provides` changes.
 
@@ -375,3 +375,7 @@ header_crc32c u32
 ```
 
 The checkpoint header (112) and manifest header (152) use the same `integrity_mode u8` plus `reserved[3]` block and both sum exactly, so the declared segment total was the defect. Version 1 fixes the header length at 56, and `header_length` is 56 everywhere it appears.
+
+### 9.2 Abort payload correction
+
+The Storage Format Contract listed the abort payload as `payload_major`, `payload_minor`, `reason u8`, `reserved u8`, `mutation_count u32`, `mutation_digest[32]`, which totals 40 bytes and yields a 60-byte frame. That contradicts two other accepted statements: the global encoding rule that "every typed payload begins with exact PV1" — payload major, payload minor, and `reserved u16` — and the Milestone Acceptance Gates' 42-byte payload and 62-byte frame cost. The `reserved u16 = 0` line of `PV1` is restored, giving `PV1 || reason u8 || reserved u8 || mutation_count u32 || mutation_digest[32]` = 42 bytes and a 62-byte frame. The Aborted Transaction ID Durability contract carries the same correction. This is the same class of defect as the 54-to-56 segment header total: the declared prose, not the implementation, was wrong.

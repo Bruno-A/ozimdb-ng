@@ -42,7 +42,7 @@ class FaultDriverContractAcceptanceTest {
 
         assertThrows(IOException.class, () -> driver.force(ARTIFACT));
 
-        assertTrue(seam.of("force").isEmpty(), "the real force must not run");
+        assertTrue(seam.of(RecordingDurableStorage.Kind.FORCE).isEmpty(), "the real force must not run");
         FaultRecord record = single(recorder, FaultEvent.BEFORE_FORCE);
         assertEquals(VisibleState.UNCHANGED, record.visibleState());
         assertEquals(List.of(DurableState.UNCHANGED), record.durableStates());
@@ -62,7 +62,7 @@ class FaultDriverContractAcceptanceTest {
 
         driver.write(ARTIFACT, new byte[] {1, 2, 3, 4, 5}, 0);
 
-        assertEquals(1, seam.of("write").size(), "the write must reach the seam exactly once");
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.WRITE).size(), "the write must reach the seam exactly once");
         assertArrayEquals(new byte[] {1, 2, 3}, seam.writtenContent().get(0),
                 "the write must stop at the declared partial byte count");
         FaultRecord record = single(recorder, FaultEvent.AFTER_PARTIAL_WRITE);
@@ -83,7 +83,7 @@ class FaultDriverContractAcceptanceTest {
 
         driver.truncate(ARTIFACT, 100);
 
-        List<RecordingDurableStorage.Operation> truncations = seam.of("truncate");
+        List<RecordingDurableStorage.Operation> truncations = seam.of(RecordingDurableStorage.Kind.TRUNCATE);
         assertEquals(1, truncations.size(), "the truncation must reach the seam exactly once");
         assertEquals(7L, truncations.get(0).length(), "the truncation must stop at the declared byte count");
         FaultRecord record = single(recorder, FaultEvent.AFTER_PARTIAL_TRUNCATE);
@@ -100,7 +100,7 @@ class FaultDriverContractAcceptanceTest {
 
         assertThrows(IOException.class, () -> driver.write(ARTIFACT, new byte[] {1, 2, 3}, 0));
 
-        assertEquals(1, seam.of("write").size(), "the write must take effect before the ambiguous failure");
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.WRITE).size(), "the write must take effect before the ambiguous failure");
         FaultRecord record = single(recorder, FaultEvent.AFTER_FULL_WRITE);
         assertEquals(VisibleState.COMPLETE, record.visibleState());
         assertEquals(List.of(DurableState.COMPLETE, DurableState.UNCHANGED), record.durableStates());
@@ -120,7 +120,7 @@ class FaultDriverContractAcceptanceTest {
         assertThrows(RuntimeException.class, () -> driver.publishCommit(ARTIFACT, 7));
 
         assertEquals(List.of("halted"), crashes, "the crash action must run");
-        assertTrue(seam.of("publishCommit").isEmpty(), "the publication must not run after the crash");
+        assertTrue(seam.of(RecordingDurableStorage.Kind.PUBLISH_COMMIT).isEmpty(), "the publication must not run after the crash");
         assertEquals(1, recorder.records(FaultEvent.BEFORE_COMMIT_PUBLICATION).size());
     }
 
@@ -136,10 +136,10 @@ class FaultDriverContractAcceptanceTest {
         driver.syncDirectory(ARTIFACT.getParent());
         driver.releaseLock(ARTIFACT);
 
-        assertEquals(1, seam.of("write").size());
-        assertEquals(1, seam.of("force").size());
-        assertEquals(1, seam.of("syncDirectory").size());
-        assertEquals(1, seam.of("releaseLock").size());
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.WRITE).size());
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.FORCE).size());
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.SYNC_DIRECTORY).size());
+        assertEquals(1, seam.of(RecordingDurableStorage.Kind.RELEASE_LOCK).size());
     }
 
     private static FaultRecord single(FaultRecorder recorder, FaultEvent event) {

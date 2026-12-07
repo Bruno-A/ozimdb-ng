@@ -25,6 +25,8 @@ public final class Sha256 {
      * @param parts the byte parts to digest; a zero-length array digests the
      *     empty input
      * @return the 32-byte digest
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static byte[] digest(byte[]... parts) {
         MessageDigest digest = newDigest();

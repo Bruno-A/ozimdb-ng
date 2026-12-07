@@ -75,6 +75,11 @@ fixture does exactly that.
 - The fixture prints raw `key=value` lines, including full segment hex. The
   acceptance tests decode those bytes and assert the storage contract itself, so
   no production codec is reused to produce an expected value.
+- Two small big-endian decoders exist on purpose: one in the fixture, which needs
+  to read and patch frame lengths and CRCs to build corrupt artifacts, and one in
+  the acceptance suite, which parses the printed hex. They run in different
+  module layers and cannot share code without a test-only export, and neither is
+  the production codec.
 
 `ozimdb.logFixtureClasses` carries the compiled fixture directory from the build
 to the test, next to the existing `ozimdb.module.*` artifact properties.

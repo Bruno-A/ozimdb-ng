@@ -32,6 +32,7 @@ public final class PublicKeyFingerprint {
      * @param algorithmId the algorithm identifier, exactly {@code 1}
      * @param rawPublicKey the 32-byte raw Ed25519 public key
      * @return the 32-byte fingerprint
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static byte[] of(int algorithmId, byte[] rawPublicKey) {
         if (algorithmId != ALGORITHM_ID_ED25519) {

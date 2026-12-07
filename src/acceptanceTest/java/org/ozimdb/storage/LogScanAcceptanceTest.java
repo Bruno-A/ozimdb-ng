@@ -93,12 +93,28 @@ class LogScanAcceptanceTest {
                 "A nested reservation is fatal");
         assertEquals("TRANSACTION_BOUNDARY_ERROR", corruptions.property("case.commitWithoutBegin"),
                 "A mutation without a reservation is fatal");
+        assertEquals("TRANSACTION_BOUNDARY_ERROR", corruptions.property("case.nonMonotonic"),
+                "Transaction identities must increase monotonically, not merely be unique");
     }
 
     @Test
     void aCommitThatDoesNotBindItsMutationsIsFatal() {
         assertEquals("CORRUPTION", corruptions.property("case.wrongCount"),
                 "A commit mutation count must equal the number of its mutation frames");
+        assertEquals("CORRUPTION", corruptions.property("case.zeroCount"),
+                "An empty transaction is aborted, never committed");
+    }
+
+    @Test
+    void aCorruptionFindingIdentifiesItsArtifactAndAbsoluteByteOffset() {
+        assertEquals("mutations/segment-0000000000000001.log", corruptions.property("reserved.artifact"),
+                "A finding names the database-relative artifact");
+        assertEquals("33", corruptions.property("reserved.offset"),
+                "The reserved block starts at absolute byte 33 of the segment header");
+        assertEquals("0", corruptions.property("reserved.expected"));
+        assertEquals("1", corruptions.property("reserved.actual"));
+        assertEquals("44", corruptions.property("link.offset"),
+                "The previous-segment link starts at absolute byte 44 of the segment header");
     }
 
     @Test

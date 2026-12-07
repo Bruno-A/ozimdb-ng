@@ -2,7 +2,7 @@
 
 **What to build:** A scalar schema descriptor and a scalar object round-trip through the version-1 mutation log, so Durable Core can persist, reconstruct, and checkpoint scalar state before the full Graph/Schema value catalogue lands.
 
-**Blocked by:** 04 — Version-1 WAL transactions, segments, and integrity extensions.
+**Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions.
 
 **Status:** ready-for-agent
 
@@ -17,4 +17,4 @@
 
 ## Comments
 
-- 2026-12-07: Split out of ticket 12 during the Durable Core re-plan. Ticket 06 cannot persist or reconstruct a scalar object without the `SCHEMA_DEFINE` and `OBJECT_PUT` bodies that ticket 04 deliberately left opaque, and ticket 12 was declared to start only after the Durable Core gate. This slice satisfies the Durable Core gate clause "checkpoint 112-byte header/blocks/trailer" without pulling in the full `IRValue` golden-vector catalogue, which stays in Graph/Schema.
+- 2026-12-07: Split out of ticket 12 during the Durable Core re-plan. Ticket 06 cannot persist or reconstruct a scalar object without the `SCHEMA_DEFINE` and `OBJECT_PUT` bodies that ticket 04 deliberately left opaque, and ticket 12 was declared to start only after the Durable Core gate. This ticket exists for ticket 06, not for the gate directly: the gate's checkpoint clauses are satisfied by tickets 05 and 08, and its "available graph-write families" clause is what makes the tracer load-bearing. Keeping the scalar grammar explicit keeps the full `IRValue` golden-vector catalogue in Graph/Schema where the gate asks for it.

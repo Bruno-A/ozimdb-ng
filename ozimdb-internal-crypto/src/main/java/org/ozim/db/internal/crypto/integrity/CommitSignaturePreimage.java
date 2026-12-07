@@ -32,6 +32,7 @@ public final class CommitSignaturePreimage {
      * @param keyId the external signing-key identity
      * @param publicKeyFingerprint the 32-byte raw fingerprint of the signing key
      * @return the preimage bytes
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
      */
     public static byte[] build(
             UUID databaseUuid, long transactionId, byte[] chainHead, KeyId keyId, byte[] publicKeyFingerprint) {

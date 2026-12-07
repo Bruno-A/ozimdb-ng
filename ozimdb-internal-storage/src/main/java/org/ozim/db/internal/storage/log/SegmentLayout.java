@@ -44,9 +44,7 @@ public final class SegmentLayout {
      *     {@code 1..9999999999999999}
      */
     public static Path fileFor(Path mutationsDirectory, long sequence) {
-        if (sequence < 1 || sequence > MAX_SEQUENCE) {
-            throw new IllegalArgumentException("A segment sequence is 1.." + MAX_SEQUENCE + " but was " + sequence);
-        }
+        requireSequence(sequence);
         String name = PREFIX + pad(sequence) + SUFFIX;
         return mutationsDirectory.resolve(name);
     }
@@ -56,8 +54,11 @@ public final class SegmentLayout {
      *
      * @param sequence the segment sequence
      * @return {@code mutations/segment-<16 digits>.log}
+     * @throws IllegalArgumentException when the sequence is outside
+     *     {@code 1..9999999999999999}
      */
     public static String relativeName(long sequence) {
+        requireSequence(sequence);
         return DIRECTORY + "/" + PREFIX + pad(sequence) + SUFFIX;
     }
 
@@ -85,6 +86,22 @@ public final class SegmentLayout {
             }
         }
         return OptionalLong.of(Long.parseLong(digits));
+    }
+
+    /**
+     * Returns the greatest representable segment sequence.
+     *
+     * @return {@code 9999999999999999}
+     */
+    public static long maximumSequence() {
+        return MAX_SEQUENCE;
+    }
+
+    private static void requireSequence(long sequence) {
+        if (sequence < 1 || sequence > MAX_SEQUENCE) {
+            throw new IllegalArgumentException(
+                    "A segment sequence is 1.." + MAX_SEQUENCE + " but was " + sequence);
+        }
     }
 
     private static String pad(long sequence) {

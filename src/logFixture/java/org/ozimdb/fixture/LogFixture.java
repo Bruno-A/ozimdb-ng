@@ -68,6 +68,10 @@ public final class LogFixture {
         System.out.println(key + "=" + value);
     }
 
+    static String kindNames(RecordingDurableStorage recorder) {
+        return recorder.kinds().stream().map(Enum::name).reduce((left, right) -> left + "," + right).orElse("");
+    }
+
     static void printSegments(Path directory) throws IOException {
         printSegments("segment", directory);
     }
@@ -129,17 +133,17 @@ public final class LogFixture {
         RecordingDurableStorage recorder = RecordingDurableStorage.delegatingTo(new NioDurableStorage());
         try (MutationLog log = open(directory, IntegrityMode.NONE, recorder, 4096)) {
             LogTransaction transaction = log.begin();
-            print("reserve.kinds", String.join(",", recorder.kinds()));
-            print("reserve.lastWrite", recorder.of("write").get(0).artifactName());
+            print("reserve.kinds", kindNames(recorder));
+            print("reserve.lastWrite", recorder.of(RecordingDurableStorage.Kind.WRITE).get(0).artifactName());
 
             recorder.reset();
             transaction.append(put(1, (byte) 0x01));
             transaction.append(delete(2));
-            print("append.kinds", String.join(",", recorder.kinds()));
+            print("append.kinds", kindNames(recorder));
 
             recorder.reset();
             transaction.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
-            print("commit.kinds", String.join(",", recorder.kinds()));
+            print("commit.kinds", kindNames(recorder));
 
             LogTransaction empty = log.begin();
             try {
@@ -231,8 +235,8 @@ public final class LogFixture {
             transaction.append(delete(2));
             recorder.reset();
             transaction.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
-            print("spanning.kinds", String.join(",", recorder.kinds()));
-            print("spanning.forced", String.join(",", recorder.of("force").stream()
+            print("spanning.kinds", kindNames(recorder));
+            print("spanning.forced", String.join(",", recorder.of(RecordingDurableStorage.Kind.FORCE).stream()
                     .map(operation -> operation.artifactName()).toList()));
         }
         print("spanning.count", Segments.files(SegmentLayout.directory(spanning)).size());

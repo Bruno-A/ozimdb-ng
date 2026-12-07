@@ -37,6 +37,8 @@ public record CommitRequest(long epochSeconds, int nanoseconds, byte[] integrity
      * @param commitTimestamp the engine-assigned commit timestamp
      * @param integrityBytes the mode-specific integrity extension
      * @return the request
+     * @throws IllegalArgumentException if the timestamp or the integrity bytes
+     *     are null
      */
     public static CommitRequest of(Instant commitTimestamp, byte[] integrityBytes) {
         if (commitTimestamp == null) {

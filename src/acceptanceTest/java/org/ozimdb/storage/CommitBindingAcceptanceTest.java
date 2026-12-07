@@ -33,7 +33,7 @@ class CommitBindingAcceptanceTest {
     @Test
     void theCommitIsPublishedOnlyAfterItsRecordHasBeenForced() {
         assertEquals(
-                "force,write,force,publishCommit",
+                "FORCE,WRITE,FORCE,PUBLISH_COMMIT",
                 result.property("commit.kinds"),
                 "The mutation segment is forced, the commit is written and forced, and only then published");
     }

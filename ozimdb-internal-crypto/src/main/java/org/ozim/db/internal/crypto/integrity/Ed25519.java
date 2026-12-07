@@ -58,6 +58,8 @@ public final class Ed25519 {
      * @param privateKey the Ed25519 private key
      * @param message the exact preimage bytes
      * @return the 64-byte raw signature
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static byte[] sign(PrivateKey privateKey, byte[] message) {
         if (privateKey == null) {
@@ -84,6 +86,8 @@ public final class Ed25519 {
      * @param message the exact preimage bytes
      * @param rawSignature the 64-byte raw signature
      * @return {@code true} when the signature verifies
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static boolean verify(PublicKey publicKey, byte[] message, byte[] rawSignature) {
         if (publicKey == null) {
@@ -113,6 +117,7 @@ public final class Ed25519 {
      *
      * @param publicKey the Ed25519 public key
      * @return the raw key in its standard encoding
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static byte[] rawPublicKey(PublicKey publicKey) {
         if (!(publicKey instanceof EdECPublicKey edKey)) {
@@ -136,6 +141,7 @@ public final class Ed25519 {
      *
      * @param rawPublicKey the raw key
      * @return the public key
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static PublicKey publicKeyFromRaw(byte[] rawPublicKey) {
         if (rawPublicKey == null || rawPublicKey.length != PUBLIC_KEY_LENGTH) {
@@ -164,6 +170,7 @@ public final class Ed25519 {
      *
      * @param seed the raw seed
      * @return the private key
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static PrivateKey privateKeyFromSeed(byte[] seed) {
         if (seed == null || seed.length != PRIVATE_KEY_SEED_LENGTH) {
@@ -186,6 +193,7 @@ public final class Ed25519 {
      * @param privateKey the private key
      * @param publicKey the public key
      * @return {@code true} when the pair matches
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static boolean formsPair(PrivateKey privateKey, PublicKey publicKey) {
         byte[] probe = new byte[] {0x4F, 0x5A, 0x69, 0x6D};

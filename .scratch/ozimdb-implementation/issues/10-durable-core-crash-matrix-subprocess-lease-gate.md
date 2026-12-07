@@ -2,7 +2,7 @@
 
 **What to build:** A release maintainer can prove deterministic crash safety and lease correctness across every required transaction, segment, checkpoint, reader, and integrity-mode dimension.
 
-**Blocked by:** 04 — Version-1 WAL transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 06 — Scalar graph tracer: register, persist, get, commit, reopen; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Checkpoint/Manifest publication and signed anchors; 09 — Recovery, crash-tail repair, poison, and close failure semantics.
+**Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 06 — Scalar graph tracer: register, persist, get, commit, reopen; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Non-genesis checkpoint capture, publication policy, and signed anchors; 09 — Recovery, crash-tail repair, poison, and close failure semantics.
 
 **Status:** ready-for-agent
 

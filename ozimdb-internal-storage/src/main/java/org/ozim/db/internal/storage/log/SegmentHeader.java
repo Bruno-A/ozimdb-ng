@@ -106,18 +106,18 @@ final class SegmentHeader {
         int major = reader.u8();
         int minor = reader.u8();
         if (major != StorageFormat.MAJOR || minor != StorageFormat.MINOR) {
-            throw corrupt(artifact, segmentSequence, 1L, null,
+            throw corrupt(artifact, segmentSequence, 8L, null,
                     StorageFormat.MAJOR + "." + StorageFormat.MINOR, major + "." + minor,
                     "Unsupported storage format version");
         }
         int flags = reader.u16();
         if (flags != 0) {
-            throw corrupt(artifact, segmentSequence, 2L, null, "0", Integer.toString(flags),
+            throw corrupt(artifact, segmentSequence, 10L, null, "0", Integer.toString(flags),
                     "Version-1 segment header flags are zero");
         }
         long headerLength = reader.u32();
         if (headerLength != StorageFormat.SEGMENT_HEADER_LENGTH) {
-            throw corrupt(artifact, segmentSequence, 4L, null,
+            throw corrupt(artifact, segmentSequence, 12L, null,
                     Integer.toString(StorageFormat.SEGMENT_HEADER_LENGTH), Long.toString(headerLength),
                     "The declared segment header length is not the accepted length");
         }
@@ -125,32 +125,32 @@ final class SegmentHeader {
         long uuidLow = reader.u64();
         UUID databaseUuid = new UUID(uuidHigh, uuidLow);
         if (expectedDatabaseUuid != null && !databaseUuid.equals(expectedDatabaseUuid)) {
-            throw corrupt(artifact, segmentSequence, 8L, null,
+            throw corrupt(artifact, segmentSequence, 16L, null,
                     expectedDatabaseUuid.toString(), databaseUuid.toString(),
                     "The segment Database UUID differs from the configured identity");
         }
         int integrityMode = reader.u8();
         if (integrityMode != expectedIntegrityMode) {
-            throw corrupt(artifact, segmentSequence, 24L, null,
+            throw corrupt(artifact, segmentSequence, 32L, null,
                     Integer.toString(expectedIntegrityMode), Integer.toString(integrityMode),
                     "The segment Integrity Mode differs from the configured mode");
         }
         for (int index = 0; index < 3; index++) {
             int reserved = reader.u8();
             if (reserved != 0) {
-                throw corrupt(artifact, segmentSequence, 25L + index, null, "0", Integer.toString(reserved),
+                throw corrupt(artifact, segmentSequence, 33L + index, null, "0", Integer.toString(reserved),
                         "Version-1 reserved bytes are zero");
             }
         }
         long encodedSequence = reader.u64();
         long previousSegmentSequence = reader.u64();
         if (encodedSequence != sequenceFromName) {
-            throw corrupt(artifact, segmentSequence, 28L, null,
+            throw corrupt(artifact, segmentSequence, 36L, null,
                     Long.toString(sequenceFromName), Long.toString(encodedSequence),
                     "The segment sequence in the header differs from the file name");
         }
         if (previousSegmentSequence != expectedPrevious) {
-            throw corrupt(artifact, segmentSequence, 36L, null,
+            throw corrupt(artifact, segmentSequence, 44L, null,
                     Long.toString(expectedPrevious), Long.toString(previousSegmentSequence),
                     "The previous-segment link is not the immediately lower sequence");
         }

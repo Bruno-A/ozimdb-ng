@@ -2,7 +2,7 @@
 
 **What to build:** Reopen reconciles ambiguous outcomes safely, repairs only eligible crash tails, preserves committed prefixes and IDs, and refuses writes until durability is confirmed.
 
-**Blocked by:** 04 — Version-1 WAL transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Checkpoint/Manifest publication and signed anchors.
+**Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Non-genesis checkpoint capture, publication policy, and signed anchors.
 
 **Status:** ready-for-agent
 

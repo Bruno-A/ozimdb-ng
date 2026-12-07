@@ -48,6 +48,7 @@ public final class CommitIntegrityExtension {
      * @param previousChainHead the head before this commit
      * @param chainHead the head after this commit
      * @return the 70-byte extension
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
      */
     public static byte[] chained(byte[] previousChainHead, byte[] chainHead) {
         return chainBlock(previousChainHead, chainHead);
@@ -60,6 +61,7 @@ public final class CommitIntegrityExtension {
      * @param chainHead the head after this commit
      * @param envelope the signature envelope
      * @return the {@code 178 + key_id_length}-byte extension
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
      */
     public static byte[] signed(byte[] previousChainHead, byte[] chainHead, SignatureEnvelope envelope) {
         if (envelope == null) {
@@ -77,6 +79,8 @@ public final class CommitIntegrityExtension {
      * @param mode the database integrity mode
      * @param bytes the recorded extension bytes
      * @return the decoded extension
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
+     * @throws CryptoException when the runtime cannot provide the algorithm or the material is invalid
      */
     public static Decoded decode(IntegrityMode mode, byte[] bytes) {
         if (mode == null) {
@@ -136,6 +140,7 @@ public final class CommitIntegrityExtension {
      *
      * @param keyIdLength the Key ID length in bytes
      * @return {@code 178 + keyIdLength}
+     * @throws IllegalArgumentException when an argument is null, a length is wrong, or a value is out of range
      */
     public static int signedLength(int keyIdLength) {
         if (keyIdLength < 1 || keyIdLength > SignatureEnvelope.MAX_KEY_ID_LENGTH) {

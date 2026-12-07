@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozim.db.internal.storage.seam.NioDurableStorage;
 import org.ozim.db.internal.storage.log.CommitRequest;
+import org.ozim.db.internal.storage.log.CorruptionDetail;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.log.LogTransaction;
 import org.ozim.db.internal.storage.log.MutationLog;
@@ -103,6 +104,16 @@ final class ScanScenarios {
         insertSkippableInsideReservation(skippableInside);
         inspect("skippableInside", skippableInside);
 
+        Path nonMonotonic = directory.resolve("non-monotonic");
+        seed(nonMonotonic, SEGMENT_SIZE);
+        patchSecondReservation(nonMonotonic, 1L);
+        inspect("nonMonotonic", nonMonotonic);
+
+        Path zeroCount = directory.resolve("zero-count");
+        seed(zeroCount, SEGMENT_SIZE);
+        dropFirstMutationAndEmptyItsCommit(zeroCount);
+        inspect("zeroCount", zeroCount);
+
         Path recordFlags = directory.resolve("record-flags");
         seed(recordFlags, SEGMENT_SIZE);
         patchRecordFlags(recordFlags, 80, 0xFFFF);
@@ -189,6 +200,13 @@ final class ScanScenarios {
             LogFixture.print("case." + id, result.tailState().name());
         } catch (MutationLogException exception) {
             LogFixture.print("case." + id, exception.failure().name());
+            CorruptionDetail detail = exception.detail();
+            if (detail != null) {
+                LogFixture.print(id + ".artifact", detail.artifact());
+                LogFixture.print(id + ".offset", detail.byteOffset());
+                LogFixture.print(id + ".expected", detail.expected());
+                LogFixture.print(id + ".actual", detail.actual());
+            }
         }
     }
 
@@ -286,6 +304,41 @@ final class ScanScenarios {
         Segments.setU32(content, commitOffset + 32, count);
         Segments.refreshFrameCrc(content, commitOffset, length);
         writeSegment(directory, 0, content);
+    }
+
+    private static void patchSecondReservation(Path directory, long transactionId) throws IOException {
+        byte[] content = firstSegment(directory);
+        List<Integer> offsets = Segments.frameOffsets(content);
+        int begin = offsets.get(3);
+        int length = (int) Segments.frameLength(content, begin);
+        Segments.setU64(content, begin + 8, transactionId);
+        Segments.refreshFrameCrc(content, begin, length);
+        writeSegment(directory, 0, content);
+    }
+
+    private static void dropFirstMutationAndEmptyItsCommit(Path directory) throws IOException {
+        byte[] content = firstSegment(directory);
+        List<Integer> offsets = Segments.frameOffsets(content);
+        int mutation = offsets.get(1);
+        int mutationLength = (int) Segments.frameLength(content, mutation);
+        byte[] trimmed = Segments.concat(
+                Segments.slice(content, 0, mutation),
+                Segments.slice(content, mutation + mutationLength, content.length - mutation - mutationLength));
+        List<Integer> shifted = Segments.frameOffsets(trimmed);
+        int commit = shifted.get(1);
+        int commitLength = (int) Segments.frameLength(trimmed, commit);
+        Segments.setU32(trimmed, commit + 32, 0L);
+        System.arraycopy(emptyDigest(), 0, trimmed, commit + 36, 32);
+        Segments.refreshFrameCrc(trimmed, commit, commitLength);
+        writeSegment(directory, 0, trimmed);
+    }
+
+    private static byte[] emptyDigest() {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256").digest();
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new AssertionError(exception);
+        }
     }
 
     private static void patchFrameLength(Path directory, long length) throws IOException {

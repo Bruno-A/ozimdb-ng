@@ -48,6 +48,7 @@ public final class MutationLog implements Closeable {
      *
      * @param config the validated configuration
      * @return the opened log
+     * @throws IllegalArgumentException if {@code config} is null
      * @throws MutationLogException when the directory is missing, a segment is
      *     corrupt, or the log ends in an unresolved reservation
      */
@@ -157,17 +158,6 @@ public final class MutationLog implements Closeable {
             throw new IllegalArgumentException("Configuration cannot be null");
         }
         return LogScanner.scan(config);
-    }
-
-    /**
-     * Scans the log strictly read-only.
-     *
-     * @return the validated scan result
-     * @throws MutationLogException when a segment or frame is corrupt, or the
-     *     transaction boundary is not well formed
-     */
-    public LogScan scan() {
-        return MutationLog.inspect(config);
     }
 
     /**
@@ -321,9 +311,11 @@ public final class MutationLog implements Closeable {
 
     private void rotate(long previous) throws IOException {
         long next = previous == 0 ? 1 : previous + 1;
-        if (next < 1) {
+        if (next < 1 || next > SegmentLayout.maximumSequence()) {
             throw new MutationLogException(
-                    MutationLogFailure.IO_ERROR, "The segment sequence overflowed before wrapping", null);
+                    MutationLogFailure.SEQUENCE_EXHAUSTED,
+                    "The segment sequence would wrap or exceed its representable range",
+                    null);
         }
         long previousSequence = previous;
         byte[] header = SegmentHeader.encode(

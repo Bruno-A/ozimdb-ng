@@ -21,15 +21,28 @@ import org.ozim.db.internal.storage.seam.DurableStorage;
 public final class RecordingDurableStorage implements DurableStorage {
 
     /**
+     * The durable operations a seam can record.
+     */
+    public enum Kind {
+        WRITE,
+        TRUNCATE,
+        FORCE,
+        ATOMIC_MOVE,
+        SYNC_DIRECTORY,
+        PUBLISH_COMMIT,
+        RELEASE_LOCK
+    }
+
+    /**
      * One recorded operation.
      *
-     * @param kind the operation name
+     * @param kind the recorded operation
      * @param artifact the addressed artifact
      * @param offset the write offset, or {@code null} when the operation has none
      * @param length the write or truncation length, or {@code null}
      * @param sequence the committed sequence of a publication, or {@code null}
      */
-    public record Operation(String kind, Path artifact, Long offset, Long length, Long sequence) {
+    public record Operation(Kind kind, Path artifact, Long offset, Long length, Long sequence) {
 
         /**
          * Returns the artifact file name.
@@ -65,6 +78,16 @@ public final class RecordingDurableStorage implements DurableStorage {
     }
 
     /**
+     * Creates a recording seam that also performs the real filesystem operation.
+     *
+     * @param delegate the seam that performs the real operation
+     * @return the recording seam
+     */
+    public static RecordingDurableStorage delegatingTo(DurableStorage delegate) {
+        return new RecordingDurableStorage(Objects.requireNonNull(delegate, "Delegate cannot be null"));
+    }
+
+    /**
      * Returns the ordered operations since the last reset.
      *
      * @return the immutable operation log
@@ -83,22 +106,22 @@ public final class RecordingDurableStorage implements DurableStorage {
     }
 
     /**
-     * Returns the operation names in order.
+     * Returns the recorded operation kinds in order.
      *
-     * @return the immutable operation-name list
+     * @return the immutable kind list
      */
-    public List<String> kinds() {
+    public List<Kind> kinds() {
         return operations.stream().map(Operation::kind).toList();
     }
 
     /**
      * Returns the operations of one kind.
      *
-     * @param kind the operation name
+     * @param kind the recorded operation
      * @return the matching operations
      */
-    public List<Operation> of(String kind) {
-        return operations.stream().filter(operation -> operation.kind().equals(kind)).toList();
+    public List<Operation> of(Kind kind) {
+        return operations.stream().filter(operation -> operation.kind() == kind).toList();
     }
 
     /**
@@ -112,7 +135,7 @@ public final class RecordingDurableStorage implements DurableStorage {
     @Override
     public void write(Path artifact, byte[] content, long offset) throws IOException {
         Objects.requireNonNull(content, "Content cannot be null");
-        operations.add(new Operation("write", artifact, offset, (long) content.length, null));
+        operations.add(new Operation(Kind.WRITE, artifact, offset, (long) content.length, null));
         writtenContent.add(content.clone());
         if (delegate != null) {
             delegate.write(artifact, content, offset);
@@ -121,7 +144,7 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void truncate(Path artifact, long length) throws IOException {
-        operations.add(new Operation("truncate", artifact, null, length, null));
+        operations.add(new Operation(Kind.TRUNCATE, artifact, null, length, null));
         if (delegate != null) {
             delegate.truncate(artifact, length);
         }
@@ -129,7 +152,7 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void force(Path artifact) throws IOException {
-        operations.add(new Operation("force", artifact, null, null, null));
+        operations.add(new Operation(Kind.FORCE, artifact, null, null, null));
         if (delegate != null) {
             delegate.force(artifact);
         }
@@ -137,7 +160,7 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void atomicMove(Path source, Path target) throws IOException {
-        operations.add(new Operation("atomicMove", target, null, null, null));
+        operations.add(new Operation(Kind.ATOMIC_MOVE, target, null, null, null));
         if (delegate != null) {
             delegate.atomicMove(source, target);
         }
@@ -145,7 +168,7 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void syncDirectory(Path directory) throws IOException {
-        operations.add(new Operation("syncDirectory", directory, null, null, null));
+        operations.add(new Operation(Kind.SYNC_DIRECTORY, directory, null, null, null));
         if (delegate != null) {
             delegate.syncDirectory(directory);
         }
@@ -153,7 +176,7 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void publishCommit(Path artifact, long sequence) throws IOException {
-        operations.add(new Operation("publishCommit", artifact, null, null, sequence));
+        operations.add(new Operation(Kind.PUBLISH_COMMIT, artifact, null, null, sequence));
         if (delegate != null) {
             delegate.publishCommit(artifact, sequence);
         }
@@ -161,19 +184,9 @@ public final class RecordingDurableStorage implements DurableStorage {
 
     @Override
     public void releaseLock(Path artifact) throws IOException {
-        operations.add(new Operation("releaseLock", artifact, null, null, null));
+        operations.add(new Operation(Kind.RELEASE_LOCK, artifact, null, null, null));
         if (delegate != null) {
             delegate.releaseLock(artifact);
         }
-    }
-
-    /**
-     * Creates a recording seam that also performs the real filesystem operation.
-     *
-     * @param delegate the seam that performs the real operation
-     * @return the recording seam
-     */
-    public static RecordingDurableStorage delegatingTo(DurableStorage delegate) {
-        return new RecordingDurableStorage(Objects.requireNonNull(delegate, "Delegate cannot be null"));
     }
 }

@@ -2,7 +2,7 @@
 
 **What to build:** A consumer can explicitly register a scalar POJO, persist/get/update/delete it through the public API, commit, close, reopen, and observe the same durable state.
 
-**Blocked by:** 04 — Version-1 WAL transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 12a — Scalar schema and value codec.
+**Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 12a — Scalar schema and value codec.
 
 **Status:** ready-for-agent
 
