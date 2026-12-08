@@ -1,6 +1,6 @@
 # OZimDB MVP Implementation Handoff
 
-Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, and basic close implemented; sessions and recovery still pending).
+Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, basic close, and the scalar schema/value codec implemented; sessions and recovery still pending).
 
 This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
 
@@ -80,16 +80,16 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 
 ```text
 04 ✓
- ├─ 05 ─┐
- └─ 12a ┴─ 06  scalar graph tracer
-             └─ 07  SWMR snapshots, serialized writers, write overlay
-                 └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
-                     └─ 09  recovery, tail repair, poison, close failure
-                         └─ 10  crash matrix, subprocess lease gate
-                             └─ 11  qualified Linux gate
+ ├─ 05 ✓ ─┐
+ └─ 12a ✓ ┴─ 06  scalar graph tracer
+              └─ 07  SWMR snapshots, serialized writers, write overlay
+                  └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
+                      └─ 09  recovery, tail repair, poison, close failure
+                          └─ 10  crash matrix, subprocess lease gate
+                              └─ 11  qualified Linux gate
 ```
 
-05 and 12a start together. 05 owns the genesis instance of the checkpoint and Manifest envelopes because creation must publish them before accepting writes; 08 owns the non-genesis instance and the publication policy. 12a carries only the scalar grammar that ticket 06 needs to write and read an object body; the rest of the value grammar stays with ticket 12 in Graph/Schema.
+05 and 12a were planned together. 05 owns the genesis instance of the checkpoint and Manifest envelopes because creation must publish them before accepting writes; 08 owns the non-genesis instance and the publication policy. 12a carries only the scalar grammar that ticket 06 needs to write and read an object body; the rest of the value grammar stays with ticket 12 in Graph/Schema.
 
 ## Current gaps and next action
 
@@ -99,4 +99,6 @@ Durable Core is in progress. Ticket 04 implements the version-1 mutation log in 
 
 Non-genesis checkpoint capture and publication policy (ticket 08), recovery and crash-tail repair (ticket 09), the session and transaction API (tickets 06 and 07), and the deterministic crash matrix with subprocess lease tests (ticket 10) are not implemented yet. `Database.session()` still reports that session support belongs to the SWMR milestone.
 
-Begin with ticket **12a — Scalar schema and value codec** and then ticket 06 for the scalar graph tracer, followed by ticket 07 (SWMR snapshots, serialized writers, and the write overlay), ticket 08 (non-genesis publication), ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.
+Ticket 12a implements the scalar schema and value codec in `ozimdb.internal.schema.codec`, qualified-exported to the engine: every scalar `SchemaType` tag, every scalar `IRValue` tag with its canonical width, NaN, decimal, text, UUID, and blob forms, the `SCHEMA_DEFINE` descriptor body, and the `OBJECT_PUT` and `OBJECT_DELETE` bodies decoded against their retained descriptor. Storage keeps the framing, the payload version prefix, and the identity prefix; the codec validates the complete payload on decode. Golden payloads are pinned as literal bytes in the acceptance suites, and one scalar object round-trips through a real mutation log and the read-only scan unchanged. The temporal, container, Optional, OID-reference, opaque-adapter, catalog-binding, and migration-path grammar remains with ticket 12.
+
+Begin with ticket **06 — Scalar graph tracer**, followed by ticket 07 (SWMR snapshots, serialized writers, and the write overlay), ticket 08 (non-genesis publication), ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.

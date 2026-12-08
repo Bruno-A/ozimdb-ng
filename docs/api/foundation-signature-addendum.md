@@ -395,3 +395,25 @@ The checkpoint header (112) and manifest header (152) use the same `integrity_mo
 ### 9.2 Abort payload correction
 
 The Storage Format Contract listed the abort payload as `payload_major`, `payload_minor`, `reason u8`, `reserved u8`, `mutation_count u32`, `mutation_digest[32]`, which totals 40 bytes and yields a 60-byte frame. That contradicts two other accepted statements: the global encoding rule that "every typed payload begins with exact PV1" — payload major, payload minor, and `reserved u16` — and the Milestone Acceptance Gates' 42-byte payload and 62-byte frame cost. The `reserved u16 = 0` line of `PV1` is restored, giving `PV1 || reason u8 || reserved u8 || mutation_count u32 || mutation_digest[32]` = 42 bytes and a 62-byte frame. The Aborted Transaction ID Durability contract carries the same correction. This is the same class of defect as the 54-to-56 segment header total: the declared prose, not the implementation, was wrong.
+
+### 9.3 Scalar schema and value codec ownership
+
+Status: accepted. Date: 2026-12-08. Ticket: [12a — Scalar schema and value codec](../../.scratch/ozimdb-implementation/issues/12a-scalar-value-codec.md).
+
+Ticket 12a needs the scalar `SchemaType` and `IRValue` grammar and the `SCHEMA_DEFINE`, `OBJECT_PUT`, and `OBJECT_DELETE` bodies that ticket 04 deliberately left opaque. The codec lands in `org.ozim.db.internal.schema.codec`, qualified-exported to `ozimdb.internal.engine` only:
+
+```java
+module ozimdb.internal.schema {
+    requires ozimdb.api;
+
+    exports org.ozim.db.internal.schema.accessor to ozimdb.internal.engine;
+    exports org.ozim.db.internal.schema.codec to ozimdb.internal.engine;
+}
+```
+
+- Storage keeps owning framing, the payload version prefix, the identity prefix it orders by, lengths, and checksums, exactly as §9 records. The codec owns the body a `MutationRecord` carries and, on decode, validates the complete payload: the exact `PV1` prefix, the identity prefix, and exact consumption. A checkpoint block payload reaches the codec without another validator, so the codec cannot assume the mutation log already checked it.
+- The codec lives in `ozimdb.internal.schema` because the accepted internal module contract requires every leaf internal module to require only `ozimdb.api`. Putting it in storage would make storage interpret schema and value bodies, which §9 rules out; a new module would add a descriptor for one consumer. Ticket 12 extends this package with the remaining value grammar.
+- The strict big-endian reader and writer are a third deliberate copy under §9's duplication rule. This copy is bound to `SchemaValueCodecFailure`, so no package depends on another package's failure vocabulary.
+- The scalar grammar is a strict subset of version 1. A byte outside the version-1 tag tables is `UNKNOWN_TAG`, including the reserved deprecated targetless token `0x7F` that the parent contract always rejects in durable data. A version-1 tag this codec does not yet implement — the eleven temporal kinds, the container and Optional kinds, `ReferenceType` (`0x40`), `OidReference` (`0x0F`), opaque values, catalog bindings, and migration paths — is `OUTSIDE_SCALAR_GRAMMAR`. Ticket 12 therefore extends the grammar without changing a scalar byte.
+- Two decode rules refine the parent contract where it is silent. Width byte `4` is `INT` or `CHAR` according to the declared `SchemaType`, so `decodeValue` takes the expected type. A `FLOAT`-width value must be exactly representable as a binary32 value, and a `BIG_DECIMAL` must have a plain form that preserves its scale; both fail on encode rather than narrowing or rescaling silently. NaN is canonicalised on encode, and a non-canonical NaN payload is rejected on decode. A byte-order mark is rejected at the start of a text value only; `U+FEFF` elsewhere is an ordinary scalar and is preserved.
+- The decode failure taxonomy is closed and internal: `INVALID_PAYLOAD_VERSION`, `RESERVED_BYTES_NONZERO`, `UNKNOWN_TAG`, `OUTSIDE_SCALAR_GRAMMAR`, `INVALID_TEXT`, `INVALID_WIDTH`, `VALUE_OUT_OF_RANGE`, `NONCANONICAL_NAN`, `NONCANONICAL_DECIMAL`, `INVALID_IDENTITY`, `LENGTH_OUT_OF_RANGE`, `TRAILING_BYTES`, `VALUE_TYPE_MISMATCH`, `ENUM_NAME_UNKNOWN`, `NONCANONICAL_ORDER`, `INVALID_DESCRIPTOR`, and `DESCRIPTOR_MISMATCH`. The engine maps a decode failure to `CORRUPTION_DETECTED`; an encode failure is a catalog or programming error and belongs to the caller's category.

@@ -114,6 +114,7 @@ val logFixture = sourceSets.create("logFixture")
 
 dependencies {
     add("logFixtureImplementation", project(":ozimdb-api"))
+    add("logFixtureImplementation", project(":ozimdb-internal-schema"))
     add("logFixtureImplementation", project(":ozimdb-internal-storage"))
     add("logFixtureImplementation", project(":ozimdb-internal-crypto"))
     add("logFixtureImplementation", project(":ozimdb-test-support"))

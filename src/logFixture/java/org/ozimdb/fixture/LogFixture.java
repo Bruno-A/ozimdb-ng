@@ -59,6 +59,11 @@ public final class LogFixture {
             case "scan-corruptions" -> ScanScenarios.corruptions(directory);
             case "integrity" -> IntegrityScenarios.integrity(directory);
             case "crypto" -> IntegrityScenarios.crypto(directory);
+            case "codec-types" -> CodecScenarios.types();
+            case "codec-values" -> CodecScenarios.values();
+            case "codec-schema-define" -> CodecScenarios.schemaDefine();
+            case "codec-object" -> CodecScenarios.object();
+            case "codec-log-roundtrip" -> CodecScenarios.logRoundTrip(directory);
             case "genesis-envelopes" -> PublicationScenarios.envelopes();
             case "genesis-publication" -> PublicationScenarios.publication(directory.resolve("publication"));
             case "genesis-faults" -> PublicationScenarios.faults(directory.resolve("faults"));

@@ -63,15 +63,15 @@ fixture does exactly that.
 - `src/logFixture/java` is a real source set compiled with
   `modularity.inferModulePath`, and its descriptor declares
   `module ozimdb.internal.engine { requires ozimdb.api; requires
-  ozimdb.internal.storage; requires ozimdb.internal.crypto; requires
-  ozimdb.test.support; }`.
+  ozimdb.internal.schema; requires ozimdb.internal.storage; requires
+  ozimdb.internal.crypto; requires ozimdb.test.support; }`.
 - The acceptance test passes the compiled fixture directory plus every project
   module except `ozimdb-internal-engine`, `ozimdb`, `ozimdb-cli`, and
   `ozimdb-examples` on `--module-path`, so exactly one module owns the name.
 - The fixture reads the production seam, the version-1 log, the integrity
-  primitives, and the fault-driver vocabulary through those real qualified
-  exports. It builds the log directly, because durable creation does not exist
-  yet.
+  primitives, the scalar schema and value codec, and the fault-driver vocabulary
+  through those real qualified exports. It builds the log directly, because
+  durable creation does not exist yet.
 - The fixture prints raw `key=value` lines, including full segment hex. The
   acceptance tests decode those bytes and assert the storage contract itself, so
   no production codec is reused to produce an expected value.

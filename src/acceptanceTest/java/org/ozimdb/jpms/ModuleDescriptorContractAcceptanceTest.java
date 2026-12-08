@@ -168,11 +168,15 @@ class ModuleDescriptorContractAcceptanceTest {
         assertTrue(crypto.provides().isEmpty(), "the crypto module must not provide a service");
 
         ModuleDescriptor schema = NamedModules.descriptor("ozimdb.internal.schema");
-        List<ModuleDescriptor.Exports> exports = schema.exports().stream().toList();
-        assertEquals(1, exports.size(), "the schema module must export exactly one package");
-        assertEquals("org.ozim.db.internal.schema.accessor", exports.get(0).source());
-        assertEquals(Set.of("ozimdb.internal.engine"), exports.get(0).targets(),
+        assertEquals(2, schema.exports().size(), "the schema module must export exactly two packages");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(schema, "org.ozim.db.internal.schema.accessor"),
                 "the accessor package must be qualified-exported to the engine only");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(schema, "org.ozim.db.internal.schema.codec"),
+                "the scalar schema and value codec is composed by the engine only");
     }
 
     private static Set<String> exportTargets(ModuleDescriptor descriptor, String source) {
