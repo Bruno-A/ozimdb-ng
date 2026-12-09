@@ -58,14 +58,19 @@ final class LogReplay {
         }
     }
 
+    /**
+     * Applies one mutation of a committed transaction.
+     *
+     * @param record the mutation record
+     */
     private void apply(LogRecord record) {
         switch (record.type()) {
             case SCHEMA_DEFINE -> applySchemaDefine(record.payload());
             case OBJECT_PUT -> applyObjectPut(record.payload());
             case OBJECT_DELETE -> applyObjectDelete(record.payload());
-            case INDEX_DEFINE, INDEX_DROP -> {
-                // Index catalogs are not part of the scalar tracer.
-            }
+            case INDEX_DEFINE, INDEX_DROP -> throw new ReplayCorruption(
+                    "A committed index record is outside the scalar tracer; "
+                            + "reopen cannot reconstruct the Index Catalog");
             default -> throw new ReplayCorruption("A committed transaction carries a non-mutation record "
                     + record.type());
         }

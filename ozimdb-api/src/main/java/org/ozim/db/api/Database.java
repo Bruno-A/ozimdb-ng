@@ -7,6 +7,7 @@ import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.IntegrityException;
 import org.ozim.db.api.exception.LifecycleException;
 import org.ozim.db.api.exception.SchemaException;
+import org.ozim.db.api.exception.TransactionException;
 
 /**
  * A thread-safe handle to one open OZimDB database.
@@ -59,6 +60,8 @@ public interface Database extends AutoCloseable {
      *
      * @return a new thread-confined session
      * @throws LifecycleException with {@link ErrorCode#DATABASE_CLOSED} after the database has closed
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED} after an
+     *         ambiguous durable outcome; close and reopen the database to reconcile it
      */
     Session session();
 

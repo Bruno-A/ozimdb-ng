@@ -18,6 +18,7 @@ import org.ozim.db.api.query.Query;
 import org.ozim.db.api.TransactionId;
 import org.ozim.db.api.WriteTransaction;
 import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.exception.TransactionException;
 import org.ozim.db.api.index.IndexRegistry;
 import org.ozim.db.api.internal.ApiInternals;
@@ -25,7 +26,6 @@ import org.ozim.db.api.query.FieldAccessor;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
-import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
@@ -77,6 +77,7 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     private State state = State.ACTIVE;
     private boolean writerReleased;
+    private boolean rollbackOnly;
 
     private EngineWriteTransaction(
             EngineSession session, EngineDatabase database, DatabaseState base, LogTransaction logTransaction) {
@@ -166,6 +167,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public <T> Oid persist(T root) {
         requireActive("persist");
+        requireWritable();
         if (root == null) {
             throw new IllegalArgumentException("The root object cannot be null");
         }
@@ -181,7 +183,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         int version = currentVersion(classId);
         SchemaDescriptor descriptor = requireDescriptor(classId, version);
         ClassBinding binding = requireBinding(classId);
-        IRObject object = ScalarSchemaRuntime.capture(root, descriptor, binding);
+        IRObject object = capture(root, descriptor, binding);
         Oid oid = Oid.of(logTransaction.allocateOid());
         stagedPuts.put(oid, object);
         loaded.put(oid, root);
@@ -192,6 +194,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public void update(Oid oid, Object replacement) {
         requireActive("update");
+        requireWritable();
         if (oid == null || replacement == null) {
             throw new IllegalArgumentException("OID and replacement object cannot be null");
         }
@@ -214,7 +217,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         }
         SchemaDescriptor descriptor = requireDescriptor(existing.classId(), existing.schemaVersion());
         ClassBinding binding = requireBinding(existing.classId());
-        IRObject captured = ScalarSchemaRuntime.capture(replacement, descriptor, binding);
+        IRObject captured = capture(replacement, descriptor, binding);
         stagedPuts.put(oid, captured);
         loaded.put(oid, replacement);
         identity.put(replacement, oid);
@@ -223,6 +226,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public void delete(Oid oid) {
         requireActive("delete");
+        requireWritable();
         if (oid == null) {
             throw new IllegalArgumentException("OID cannot be null");
         }
@@ -231,9 +235,8 @@ final class EngineWriteTransaction implements WriteTransaction {
             throw EngineFailures.entityNotFound("delete", oid, null);
         }
         IRObject staged = stagedPuts.remove(oid);
-        if (staged != null && base.object(oid) == null) {
-            // A brand-new object deleted in the same transaction contributes nothing.
-        } else {
+        boolean createdInThisTransaction = staged != null && base.object(oid) == null;
+        if (!createdInThisTransaction) {
             stagedDeletes.put(oid, staged == null ? existing : staged);
         }
         loaded.remove(oid);
@@ -255,21 +258,38 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public void commit() {
         requireActive("commit");
+        if (rollbackOnly) {
+            boolean aborted = abortQuietly();
+            finish(aborted ? State.ABORTED : State.FAILED);
+            if (!aborted) {
+                database.poison();
+            }
+            throw EngineFailures.transactionRollbackOnly(id());
+        }
         List<MutationRecord> mutations;
         try {
             mutations = mutations();
         } catch (SchemaValueCodecException exception) {
-            abortQuietly();
-            finish(State.FAILED);
+            boolean aborted = abortQuietly();
+            finish(aborted ? State.ABORTED : State.FAILED);
+            if (!aborted) {
+                database.poison();
+            }
             throw EngineFailures.codecEncodeFailure(exception);
         } catch (RuntimeException exception) {
-            abortQuietly();
-            finish(State.FAILED);
+            boolean aborted = abortQuietly();
+            finish(aborted ? State.ABORTED : State.FAILED);
+            if (!aborted) {
+                database.poison();
+            }
             throw exception;
         }
         if (mutations.isEmpty()) {
-            abortQuietly();
-            finish(State.ABORTED);
+            boolean aborted = abortQuietly();
+            finish(aborted ? State.ABORTED : State.FAILED);
+            if (!aborted) {
+                database.poison();
+            }
             throw new TransactionException(
                     ErrorCode.EMPTY_TRANSACTION,
                     "commit",
@@ -297,6 +317,7 @@ final class EngineWriteTransaction implements WriteTransaction {
             database.publish(applied(next));
             finish(State.COMMITTED);
         } catch (MutationLogException exception) {
+            database.poison();
             finish(State.FAILED);
             throw EngineFailures.mapTransactionFailure(
                     exception,
@@ -314,6 +335,7 @@ final class EngineWriteTransaction implements WriteTransaction {
             logTransaction.abort(AbortReason.EXPLICIT_ROLLBACK);
             finish(State.ABORTED);
         } catch (MutationLogException exception) {
+            database.poison();
             finish(State.FAILED);
             throw EngineFailures.mapTransactionFailure(
                     exception,
@@ -334,6 +356,7 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     SchemaRegistration register(SchemaDefinition... definitions) {
         requireActive("register");
+        requireWritable();
         if (definitions == null || definitions.length == 0) {
             throw new IllegalArgumentException("A schema registration requires at least one definition");
         }
@@ -615,26 +638,24 @@ final class EngineWriteTransaction implements WriteTransaction {
         return binding;
     }
 
-    SchemaCatalog catalogView() {
-        Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
-        for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : base.descriptors().entrySet()) {
-            descriptors.put(entry.getKey(), new TreeMap<>(entry.getValue()));
+    private IRObject capture(Object root, SchemaDescriptor descriptor, ClassBinding binding) {
+        try {
+            return ScalarSchemaRuntime.capture(root, descriptor, binding);
+        } catch (SchemaException exception) {
+            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
+                rollbackOnly = true;
+            }
+            throw exception;
         }
-        for (Map.Entry<ClassId, SchemaDescriptor> entry : stagedDescriptors.entrySet()) {
-            SchemaDescriptor descriptor = entry.getValue();
-            descriptors.computeIfAbsent(entry.getKey(), key -> new TreeMap<>())
-                    .put(descriptor.schemaVersion(), descriptor);
-        }
-        Map<Class<?>, ClassId> runtimeBindings = new LinkedHashMap<>(base.runtimeBindings());
-        runtimeBindings.putAll(stagedRuntimeBindings);
-        return ApiInternals.schemaCatalog(descriptors, runtimeBindings, descriptors.keySet());
     }
 
-    private void abortQuietly() {
+    private boolean abortQuietly() {
         try {
             logTransaction.abort(AbortReason.EXPLICIT_ROLLBACK);
+            return true;
         } catch (RuntimeException ignored) {
             // The reservation may be unresolved; recovery owns it.
+            return false;
         }
     }
 
@@ -651,6 +672,12 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (state != State.ACTIVE) {
             throw EngineFailures.transactionClosed(
                     database.directory(), database.databaseUuid(), id(), state.name());
+        }
+    }
+
+    private void requireWritable() {
+        if (rollbackOnly) {
+            throw EngineFailures.transactionRollbackOnly(id());
         }
     }
 

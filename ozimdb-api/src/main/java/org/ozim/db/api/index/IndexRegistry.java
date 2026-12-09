@@ -13,6 +13,7 @@ public interface IndexRegistry {
      *
      * @param definition the non-null definition
      * @return the structural index identity
+     * @throws UnsupportedOperationException until the Query/Index milestone implements index definitions
      */
     IndexId define(IndexDefinition definition);
 
@@ -20,6 +21,7 @@ public interface IndexRegistry {
      * Drops an index in the current write transaction.
      *
      * @param indexId the non-null index identity
+     * @throws UnsupportedOperationException until the Query/Index milestone implements index definitions
      */
     void drop(IndexId indexId);
 }

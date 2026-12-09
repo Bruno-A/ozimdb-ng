@@ -1,8 +1,14 @@
 package org.ozimdb.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.ozimdb.jpms.ModulePathProcess;
@@ -97,6 +103,16 @@ class ScalarGraphTracerAcceptanceTest {
         assertEquals("ACTIVE_TRANSACTIONS", result.property("errors.databaseActive"));
         assertEquals("SCHEMA_VERSION_CONFLICT", result.property("errors.drift"),
                 "A changed declaration under a retained Class ID fails closed");
+        assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.transientKeyword"),
+                "A Java transient field cannot be persisted");
+        assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.transientAnnotation"),
+                "An @Transient field cannot be persisted");
+        assertEquals("FIELD_ACCESS_FAILED", result.property("errors.capture"),
+                "A throwing accessor is a graph-capture failure");
+        assertEquals("TRANSACTION_POISONED", result.property("errors.rollbackOnlyPersist"),
+                "A graph-capture failure makes the write transaction rollback-only");
+        assertEquals("TRANSACTION_POISONED", result.property("errors.rollbackOnlyCommit"),
+                "A rollback-only transaction cannot commit");
     }
 
     @Test
@@ -131,18 +147,42 @@ class ScalarGraphTracerAcceptanceTest {
 
     @Test
     void chainedAndSignedCommitsAdvanceAndSurviveReopen() {
-        String hash = runChained("hash", "HASH_CHAIN");
-        assertEquals("Chain2|11|5", hash);
-        String signed = runChained("signed", "SIGNED_HASH_CHAIN");
-        assertEquals("Chain2|11|5", signed);
+        ModulePathProcess.Result hash = TracerFixture.run(
+                workspace, parent("chained-hash").resolve("database"), "scenario=chained", "mode=HASH_CHAIN");
+        assertEquals("Chain|10|null", hash.property("chained.first"));
+        assertEquals("Chain2|11|5", hash.property("chained.second"));
+        assertChainHeads(hash);
+
+        ModulePathProcess.Result signed = TracerFixture.run(
+                workspace, parent("chained-signed").resolve("database"),
+                "scenario=chained", "mode=SIGNED_HASH_CHAIN");
+        assertEquals("Chain|10|null", signed.property("chained.first"));
+        assertEquals("Chain2|11|5", signed.property("chained.second"));
+        assertChainHeads(signed);
     }
 
-    private static String runChained(String name, String mode) {
-        Path database = parent("chained-" + name).resolve("database");
-        ModulePathProcess.Result result =
-                TracerFixture.run(workspace, database, "scenario=chained", "mode=" + mode);
-        assertEquals("Chain|10|null", result.property("chained.first"));
-        return result.property("chained.second");
+    private static void assertChainHeads(ModulePathProcess.Result result) {
+        int segments = Integer.parseInt(result.property("mutations.count"));
+        assertTrue(segments >= 1, "A chained commit wrote at least one segment");
+        List<byte[]> heads = new ArrayList<>();
+        for (int index = 0; index < segments; index++) {
+            byte[] content = LogBytes.unhex(result.property("mutations." + index + ".hex"));
+            SegmentView view = SegmentView.parse(content);
+            for (SegmentView.Transaction transaction : view.transactions()) {
+                if (!transaction.terminal().isCommit()) {
+                    continue;
+                }
+                byte[] payload = transaction.terminal().payload();
+                long integrityLength = LogBytes.u32(payload, 52);
+                assertTrue(integrityLength >= 70, "A chained commit carries the 70-byte chain block");
+                heads.add(LogBytes.slice(payload, 56 + 6, 32));
+                heads.add(LogBytes.slice(payload, 56 + 38, 32));
+            }
+        }
+        assertEquals(4, heads.size(), "Two committed transactions carry two chain heads");
+        assertArrayEquals(heads.get(1), heads.get(2), "The second commit chains from the first");
+        assertFalse(Arrays.equals(heads.get(0), heads.get(1)), "A commit advances the chain");
+        assertFalse(Arrays.equals(new byte[32], heads.get(1)), "A chained head is non-zero");
     }
 
     private static Path parent(String name) {

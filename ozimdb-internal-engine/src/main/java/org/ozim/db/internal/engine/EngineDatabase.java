@@ -42,6 +42,7 @@ final class EngineDatabase implements Database {
 
     private volatile DatabaseState state;
     private volatile State lifecycle = State.OPEN;
+    private volatile boolean poisoned;
 
     EngineDatabase(
             Path directory,
@@ -66,6 +67,9 @@ final class EngineDatabase implements Database {
 
     @Override
     public Session session() {
+        if (poisoned) {
+            throw EngineFailures.transactionPoisoned(directory, databaseUuid, null, "POISONED", null);
+        }
         if (lifecycle != State.OPEN) {
             throw EngineFailures.databaseClosed(directory, databaseUuid, lifecycle.name());
         }
@@ -183,6 +187,9 @@ final class EngineDatabase implements Database {
     boolean acquireTransactionSlot() {
         lifecycleLock.lock();
         try {
+            if (poisoned) {
+                throw EngineFailures.transactionPoisoned(directory, databaseUuid, null, "POISONED", null);
+            }
             if (lifecycle != State.OPEN) {
                 return false;
             }
@@ -191,6 +198,14 @@ final class EngineDatabase implements Database {
         } finally {
             lifecycleLock.unlock();
         }
+    }
+
+    void poison() {
+        poisoned = true;
+    }
+
+    boolean isPoisoned() {
+        return poisoned;
     }
 
     void transactionFinished() {

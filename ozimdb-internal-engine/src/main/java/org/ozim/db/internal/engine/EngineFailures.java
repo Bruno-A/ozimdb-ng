@@ -178,6 +178,27 @@ final class EngineFailures {
                 null);
     }
 
+    static TransactionException transactionPoisoned(
+            Path directory, UUID databaseUuid, TransactionId transactionId, String state, Throwable cause) {
+        return new TransactionException(
+                ErrorCode.TRANSACTION_POISONED,
+                "transaction",
+                new TransactionException.Context(
+                        directory, databaseUuid, null, transactionId, "OPEN", null, state,
+                        null, null, null, null),
+                "The transaction outcome is unresolved; close and reopen the database before further durable work",
+                cause);
+    }
+
+    static TransactionException transactionRollbackOnly(TransactionId transactionId) {
+        return new TransactionException(
+                ErrorCode.TRANSACTION_POISONED,
+                "transaction",
+                new TransactionException.Context(transactionId, "ROLLBACK_ONLY"),
+                "The transaction is rollback-only after a graph-capture failure; call rollback()",
+                null);
+    }
+
     static SchemaException classNotRegistered(String operation, Class<?> type) {
         return new SchemaException(
                 ErrorCode.CLASS_NOT_REGISTERED,

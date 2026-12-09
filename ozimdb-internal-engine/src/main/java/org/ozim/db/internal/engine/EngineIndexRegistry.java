@@ -13,15 +13,17 @@ import org.ozim.db.api.index.IndexRegistry;
  */
 final class EngineIndexRegistry implements IndexRegistry {
 
+    private static final String UNSUPPORTED =
+            "Index definitions arrive with the Query/Index milestone; "
+                    + "the Durable Core tracer persists scalar objects only";
+
     @Override
     public IndexId define(org.ozim.db.api.index.IndexDefinition definition) {
-        throw new UnsupportedOperationException(
-                "Index definitions arrive with the Query/Index milestone; the Durable Core tracer persists scalar objects only");
+        throw new UnsupportedOperationException(UNSUPPORTED);
     }
 
     @Override
     public void drop(IndexId indexId) {
-        throw new UnsupportedOperationException(
-                "Index definitions arrive with the Query/Index milestone; the Durable Core tracer persists scalar objects only");
+        throw new UnsupportedOperationException(UNSUPPORTED);
     }
 }

@@ -1,7 +1,9 @@
 package org.ozim.db.api;
 
+import org.ozim.db.api.exception.DurabilityException;
 import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.LifecycleException;
+import org.ozim.db.api.exception.TransactionException;
 
 /**
  * A thread-confined attachment to a database.
@@ -17,6 +19,8 @@ public interface Session extends AutoCloseable {
      * @throws LifecycleException with {@link ErrorCode#SESSION_CLOSED} after the
      *         session closed, or {@link ErrorCode#DATABASE_CLOSED} after the
      *         database closed
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen to reconcile it
      */
     ReadTransaction read();
 
@@ -29,6 +33,11 @@ public interface Session extends AutoCloseable {
      *         serialized writer slot becomes available, {@link ErrorCode#SESSION_CLOSED}
      *         after the session closed, or {@link ErrorCode#DATABASE_CLOSED} after
      *         the database closed
+     * @throws TransactionException when the durable reservation fails, with the
+     *         mapped transaction code
+     * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
+     *         when the reservation outcome is ambiguous, or with a mapped storage
+     *         code when the log cannot be read
      */
     WriteTransaction write();
 

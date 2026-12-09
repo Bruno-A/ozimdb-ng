@@ -86,14 +86,82 @@ final class TracerFixtureSources {
                 """;
     }
 
+    static String confidentialClass() {
+        return """
+                package org.ozimdb.test.tracer;
+
+                import org.ozim.db.api.schema.Transient;
+
+                public final class Confidential {
+
+                    private String visible;
+                    private transient String transientByKeyword;
+                    @Transient
+                    private String transientByAnnotation;
+
+                    public Confidential() {
+                    }
+
+                    public String getVisible() {
+                        return visible;
+                    }
+
+                    public void setVisible(String visible) {
+                        this.visible = visible;
+                    }
+
+                    public String getTransientByKeyword() {
+                        return transientByKeyword;
+                    }
+
+                    public void setTransientByKeyword(String value) {
+                        this.transientByKeyword = value;
+                    }
+
+                    public String getTransientByAnnotation() {
+                        return transientByAnnotation;
+                    }
+
+                    public void setTransientByAnnotation(String value) {
+                        this.transientByAnnotation = value;
+                    }
+                }
+                """;
+    }
+
+    static String boomClass() {
+        return """
+                package org.ozimdb.test.tracer;
+
+                public final class Boom {
+
+                    private String value;
+
+                    public Boom() {
+                    }
+
+                    public String getValue() {
+                        throw new IllegalStateException("boom");
+                    }
+
+                    public void setValue(String value) {
+                        this.value = value;
+                    }
+                }
+                """;
+    }
+
     static String mainClass() {
         return """
                 package org.ozimdb.test.tracer;
 
                 import java.lang.reflect.Field;
+                import java.nio.file.Files;
                 import java.nio.file.Path;
                 import java.util.HashMap;
+                import java.util.List;
                 import java.util.Map;
+                import java.util.stream.Stream;
                 import org.ozim.db.api.Database;
                 import org.ozim.db.api.DatabaseBuilder;
                 import org.ozim.db.api.Oid;
@@ -111,7 +179,6 @@ final class TracerFixtureSources {
                 import org.ozim.db.api.schema.SchemaRegistration;
                 import java.security.KeyPair;
                 import java.security.KeyPairGenerator;
-                import java.util.List;
 
                 public final class TracerMain {
 
@@ -345,6 +412,24 @@ final class TracerFixtureSources {
                                 tx.rollback();
                             }
                         }
+                        try (Database database = open()) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                expect("errors.transientKeyword",
+                                        () -> tx.schemas().register(confidentialByKeywordDefinition()));
+                                expect("errors.transientAnnotation",
+                                        () -> tx.schemas().register(confidentialByAnnotationDefinition()));
+                                tx.rollback();
+                            }
+                        }
+                        try (Database database = open()) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(boomDefinition());
+                                expect("errors.capture", () -> tx.persist(new Boom()));
+                                expect("errors.rollbackOnlyPersist", () -> tx.persist(new Boom()));
+                                expect("errors.rollbackOnlyCommit", tx::commit);
+                                tx.close();
+                            }
+                        }
                     }
 
                     private static void multi() {
@@ -406,6 +491,7 @@ final class TracerFixtureSources {
                                 tx.rollback();
                             }
                         }
+                        printMutations();
                     }
 
                     private static void highwater() {
@@ -440,6 +526,48 @@ final class TracerFixtureSources {
                                 tx.rollback();
                             }
                         }
+                    }
+
+                    private static void printMutations() {
+                        Path mutations = directory.resolve("mutations");
+                        List<Path> files;
+                        try (Stream<Path> entries = Files.list(mutations)) {
+                            files = entries.filter(path -> path.getFileName().toString().startsWith("segment-"))
+                                    .sorted()
+                                    .toList();
+                        } catch (Exception exception) {
+                            throw new IllegalStateException("Cannot list the mutation segments", exception);
+                        }
+                        print("mutations.count", files.size());
+                        for (int index = 0; index < files.size(); index++) {
+                            try {
+                                print("mutations." + index + ".hex", hex(Files.readAllBytes(files.get(index))));
+                            } catch (Exception exception) {
+                                throw new IllegalStateException("Cannot read a mutation segment", exception);
+                            }
+                        }
+                    }
+
+                    private static SchemaDefinition confidentialByKeywordDefinition() {
+                        return SchemaDefinition.builder(Confidential.class)
+                                .field(field(Confidential.class, "visible"), Confidential::getVisible)
+                                .field(field(Confidential.class, "transientByKeyword"),
+                                        Confidential::getTransientByKeyword)
+                                .build();
+                    }
+
+                    private static SchemaDefinition confidentialByAnnotationDefinition() {
+                        return SchemaDefinition.builder(Confidential.class)
+                                .field(field(Confidential.class, "visible"), Confidential::getVisible)
+                                .field(field(Confidential.class, "transientByAnnotation"),
+                                        Confidential::getTransientByAnnotation)
+                                .build();
+                    }
+
+                    private static SchemaDefinition boomDefinition() {
+                        return SchemaDefinition.builder(Boom.class)
+                                .field(field(Boom.class, "value"), Boom::getValue)
+                                .build();
                     }
 
                     private static SchemaDefinition personDefinition() {
@@ -510,6 +638,14 @@ final class TracerFixtureSources {
                         return builder.integrity(integrity.build());
                     }
 
+                    private static String hex(byte[] bytes) {
+                        StringBuilder text = new StringBuilder(bytes.length * 2);
+                        for (byte value : bytes) {
+                            text.append(String.format("%02x", value & 0xFF));
+                        }
+                        return text.toString();
+                    }
+
                     private static void print(String key, Object value) {
                         System.out.println(key + "=" + value);
                     }
@@ -537,6 +673,8 @@ final class TracerFixtureSources {
         return Map.of(
                 "org/ozimdb/test/tracer/Person.java", personClass(),
                 "org/ozimdb/test/tracer/Address.java", addressClass(),
+                "org/ozimdb/test/tracer/Confidential.java", confidentialClass(),
+                "org/ozimdb/test/tracer/Boom.java", boomClass(),
                 "org/ozimdb/test/tracer/TracerMain.java", mainClass());
     }
 }

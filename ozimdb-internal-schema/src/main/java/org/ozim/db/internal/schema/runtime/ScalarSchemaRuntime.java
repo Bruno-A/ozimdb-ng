@@ -25,6 +25,7 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaType;
+import org.ozim.db.api.schema.Transient;
 
 /**
  * The scalar registration, capture, and hydration rules of the Durable Core tracer.
@@ -153,7 +154,9 @@ public final class ScalarSchemaRuntime {
      * @return the captured object
      * @throws IllegalArgumentException when an argument is null
      * @throws SchemaException with {@code FIELD_ACCESS_FAILED} when an accessor
-     *     throws or returns a value that does not match the declared type
+     *     throws or returns a value that does not match the declared type, or with
+     *     {@code INVALID_SCHEMA_DEFINITION} when the runtime binding does not cover
+     *     a declared field
      */
     public static IRObject capture(Object root, SchemaDescriptor descriptor, ClassBinding binding) {
         Objects.requireNonNull(root, "The root object cannot be null");
@@ -191,8 +194,9 @@ public final class ScalarSchemaRuntime {
      * @return the hydrated instance
      * @throws IllegalArgumentException when an argument is null
      * @throws SchemaException with {@code CONSTRUCTOR_REJECTED},
-     *     {@code MODULE_NOT_OPEN}, or {@code FIELD_ACCESS_FAILED} when the shell
-     *     cannot be built or written
+     *     {@code MODULE_NOT_OPEN}, {@code FIELD_ACCESS_FAILED}, or
+     *     {@code INVALID_SCHEMA_DEFINITION} when the shell cannot be built,
+     *     written, or mapped to a declared field
      */
     public static Object hydrate(IRObject object, SchemaDescriptor descriptor, ClassBinding binding) {
         Objects.requireNonNull(object, "The intermediate object cannot be null");
@@ -207,8 +211,13 @@ public final class ScalarSchemaRuntime {
             }
             IRValue value = object.fields().get(field.fieldId());
             if (value == null) {
-                throw new IllegalStateException(
-                        "A decoded object is missing Field ID " + field.fieldId() + " of " + descriptor.classId());
+                throw new SchemaException(
+                        ErrorCode.FIELD_ACCESS_FAILED,
+                        HYDRATE,
+                        new SchemaException.Context(null, descriptor.classId(), field.fieldId()),
+                        "A decoded object is missing Field ID " + field.fieldId()
+                                + " of Class ID " + descriptor.classId(),
+                        null);
             }
             Object javaValue;
             try {
@@ -374,6 +383,11 @@ public final class ScalarSchemaRuntime {
             throw invalidDefinition(classId, selection.fieldId(),
                     "The field " + field.getName() + " is not declared by " + type.getTypeName());
         }
+        if (Modifier.isTransient(field.getModifiers()) || field.isAnnotationPresent(Transient.class)) {
+            throw invalidDefinition(classId, selection.fieldId(),
+                    "The field " + field.getName()
+                            + " is transient; a transient member cannot be persisted");
+        }
         if (Modifier.isFinal(field.getModifiers())) {
             throw new SchemaException(
                     ErrorCode.FINAL_POJO_FIELD_UNSUPPORTED,
@@ -436,10 +450,12 @@ public final class ScalarSchemaRuntime {
             return new IRValue.StringValue(require(value, String.class, field, classId));
         }
         if (type == SchemaType.SimpleType.BIG_DECIMAL) {
-            return new IRValue.DecimalValue(IRValue.DecimalKind.BIG_DECIMAL, require(value, BigDecimal.class, field, classId));
+            return new IRValue.DecimalValue(
+                    IRValue.DecimalKind.BIG_DECIMAL, require(value, BigDecimal.class, field, classId));
         }
         if (type == SchemaType.SimpleType.BIG_INTEGER) {
-            return new IRValue.DecimalValue(IRValue.DecimalKind.BIG_INTEGER, require(value, BigInteger.class, field, classId));
+            return new IRValue.DecimalValue(
+                    IRValue.DecimalKind.BIG_INTEGER, require(value, BigInteger.class, field, classId));
         }
         if (type == SchemaType.SimpleType.UUID) {
             return new IRValue.UuidValue(require(value, UUID.class, field, classId));

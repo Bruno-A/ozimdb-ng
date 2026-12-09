@@ -105,8 +105,10 @@ public interface WriteTransaction extends AutoCloseable {
     /**
      * Returns the transaction's index registry.
      *
+     * <p>The returned registry rejects definitions and drops until the
+     * Query/Index milestone implements them.</p>
+     *
      * @return the index registry
-     * @throws UnsupportedOperationException until the Query/Index milestone implements index definitions
      */
     IndexRegistry indexes();
 
@@ -116,6 +118,8 @@ public interface WriteTransaction extends AutoCloseable {
      * @throws TransactionException with {@link ErrorCode#EMPTY_TRANSACTION} when
      *         the transaction carries no net mutation, or
      *         {@link ErrorCode#COMMIT_FAILED} when the terminal cannot be written
+     * @throws SchemaException with {@link ErrorCode#FIELD_ACCESS_FAILED} when a
+     *         captured value cannot be encoded in its canonical form
      * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
      *         when the durable outcome is ambiguous
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
