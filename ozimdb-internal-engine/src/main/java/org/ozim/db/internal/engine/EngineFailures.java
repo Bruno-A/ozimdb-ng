@@ -2,14 +2,24 @@ package org.ozim.db.internal.engine;
 
 import java.nio.file.Path;
 import java.util.UUID;
+import org.ozim.db.api.Oid;
+import org.ozim.db.api.TransactionId;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.exception.ConfigurationException;
 import org.ozim.db.api.exception.DurabilityException;
+import org.ozim.db.api.exception.EntityNotFoundException;
 import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.IntegrityException;
 import org.ozim.db.api.exception.LifecycleException;
+import org.ozim.db.api.exception.SchemaException;
+import org.ozim.db.api.exception.TransactionException;
 import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozim.db.api.integrity.KeyId;
+import org.ozim.db.api.schema.ClassId;
+import org.ozim.db.api.schema.FieldId;
+import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
+import org.ozim.db.internal.storage.log.MutationLogException;
+import org.ozim.db.internal.storage.log.MutationLogFailure;
 import org.ozim.db.internal.storage.publication.PublicationException;
 
 /**
@@ -80,6 +90,189 @@ final class EngineFailures {
                 new LifecycleException.Context(directory, databaseUuid, null, null, state, null, null),
                 "The database handle is " + state + " and accepts no further work",
                 null);
+    }
+
+    static LifecycleException activeTransactions(Path directory, UUID databaseUuid, int count) {
+        return new LifecycleException(
+                ErrorCode.ACTIVE_TRANSACTIONS,
+                CLOSE,
+                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", null, null),
+                "The database still has " + count + " active transaction(s); close them before closing the database",
+                null);
+    }
+
+    static LifecycleException sessionClosed(Path directory, UUID databaseUuid) {
+        return new LifecycleException(
+                ErrorCode.SESSION_CLOSED,
+                OPEN,
+                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", "CLOSED", null),
+                "The session is closed and starts no further transaction",
+                null);
+    }
+
+    static LifecycleException sessionActiveTransactions(Path directory, UUID databaseUuid, int count) {
+        return new LifecycleException(
+                ErrorCode.ACTIVE_TRANSACTIONS,
+                CLOSE,
+                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", "OPEN", null),
+                "The session still has " + count + " active transaction(s); close them before closing the session",
+                null);
+    }
+
+    static LifecycleException transactionClosed(
+            Path directory, UUID databaseUuid, TransactionId transactionId, String state) {
+        return new LifecycleException(
+                ErrorCode.TRANSACTION_CLOSED,
+                "transaction",
+                new LifecycleException.Context(directory, databaseUuid, null, transactionId, "OPEN", null, state),
+                "The transaction is already " + state + " and accepts no further work",
+                null);
+    }
+
+    static LifecycleException writerTimeout(
+            Path directory, UUID databaseUuid, java.time.Duration timeout) {
+        return new LifecycleException(
+                ErrorCode.WRITER_TIMEOUT,
+                "write",
+                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", null, null),
+                "No serialized writer slot became available within " + timeout,
+                null);
+    }
+
+    static EntityNotFoundException entityNotFound(String operation, Oid oid, Class<?> requestedType) {
+        return new EntityNotFoundException(
+                ErrorCode.ENTITY_NOT_FOUND,
+                operation,
+                new EntityNotFoundException.Context(oid, requestedType),
+                "No managed object is visible under OID " + oid,
+                null);
+    }
+
+    static EntityNotFoundException entityTypeMismatch(String operation, Oid oid, Class<?> requestedType) {
+        return new EntityNotFoundException(
+                ErrorCode.TYPE_MISMATCH,
+                operation,
+                new EntityNotFoundException.Context(oid, requestedType),
+                "The object " + oid + " does not identify the requested type " + requestedType.getTypeName(),
+                null);
+    }
+
+    static EntityNotFoundException operationTypeMismatch(
+            String operation, Oid oid, Class<?> requestedType, ClassId expected, ClassId actual) {
+        return new EntityNotFoundException(
+                ErrorCode.TYPE_MISMATCH,
+                operation,
+                new EntityNotFoundException.Context(oid, requestedType),
+                "The replacement identifies Class ID " + actual + " but the object is Class ID " + expected,
+                null);
+    }
+
+    static TransactionException ambiguousAttachment(
+            Path directory, UUID databaseUuid, TransactionId transactionId, Oid oid) {
+        return new TransactionException(
+                ErrorCode.AMBIGUOUS_ATTACHMENT,
+                "persist",
+                new TransactionException.Context(
+                        directory, databaseUuid, null, transactionId, null, null, "ACTIVE", oid, null, null, null),
+                "The object is already attached under OID " + oid + " in this transaction",
+                null);
+    }
+
+    static SchemaException classNotRegistered(String operation, Class<?> type) {
+        return new SchemaException(
+                ErrorCode.CLASS_NOT_REGISTERED,
+                operation,
+                new SchemaException.Context(
+                        null, null, null, null, null, null, null, null, null, null, null, null, null,
+                        null, null, type, null, null, null, null, null, null),
+                "The Java type " + type.getTypeName() + " has no runtime schema binding in this database handle",
+                null);
+    }
+
+    static SchemaException invalidSchemaDefinition(
+            String operation, ClassId classId, FieldId fieldId, String message) {
+        return new SchemaException(
+                ErrorCode.INVALID_SCHEMA_DEFINITION,
+                operation,
+                new SchemaException.Context(null, classId, fieldId),
+                message,
+                null);
+    }
+
+    static SchemaException codecEncodeFailure(SchemaValueCodecException failure) {
+        return new SchemaException(
+                ErrorCode.FIELD_ACCESS_FAILED,
+                "commit",
+                new SchemaException.Context(),
+                "A captured value cannot be encoded in its canonical form: " + failure.getMessage(),
+                failure);
+    }
+
+    static DurabilityException codecCorruption(
+            SchemaValueCodecException failure, DurabilityProfile profile, Path path, String message) {
+        Long byteOffset = failure.detail() == null ? null : failure.detail().byteOffset();
+        String expected = failure.detail() == null ? null : failure.detail().expected();
+        String actual = failure.detail() == null ? null : failure.detail().actual();
+        return corruption(profile, path, byteOffset, expected, actual, message + ": " + failure.getMessage(), failure);
+    }
+
+    static DurabilityException replayCorruption(
+            LogReplay.ReplayCorruption failure, DurabilityProfile profile, Path path) {
+        return corruption(profile, path, null, null, null, failure.getMessage(), failure);
+    }
+
+    static DurabilityException mapLogFailure(
+            MutationLogException failure, DurabilityProfile profile, Path path, String message) {
+        return switch (failure.failure()) {
+            case IO_ERROR -> ioError(profile, path, message + ": " + failure.getMessage(), failure);
+            case AMBIGUOUS_DURABLE_OUTCOME -> ambiguous(profile, path, message + ": " + failure.getMessage(), failure);
+            default -> corruption(
+                    profile,
+                    path,
+                    failure.detail() == null ? null : failure.detail().byteOffset(),
+                    failure.detail() == null ? null : failure.detail().expected(),
+                    failure.detail() == null ? null : failure.detail().actual(),
+                    message + ": " + failure.getMessage(),
+                    failure);
+        };
+    }
+
+    static RuntimeException mapTransactionFailure(
+            MutationLogException failure,
+            DurabilityProfile profile,
+            Path path,
+            TransactionId transactionId,
+            String message) {
+        return switch (failure.failure()) {
+            case EMPTY_TRANSACTION -> new TransactionException(
+                    ErrorCode.EMPTY_TRANSACTION,
+                    "commit",
+                    new TransactionException.Context(transactionId, "ABORTED"),
+                    message + ": " + failure.getMessage(),
+                    failure);
+            case ROLLBACK_FAILED -> new TransactionException(
+                    ErrorCode.ROLLBACK_FAILED,
+                    "rollback",
+                    new TransactionException.Context(transactionId, "ACTIVE"),
+                    message + ": " + failure.getMessage(),
+                    failure);
+            case COMMIT_FAILED, PUBLICATION_FAILED -> new TransactionException(
+                    ErrorCode.COMMIT_FAILED,
+                    "commit",
+                    new TransactionException.Context(transactionId, "ACTIVE"),
+                    message + ": " + failure.getMessage(),
+                    failure);
+            case AMBIGUOUS_DURABLE_OUTCOME -> ambiguous(profile, path, message + ": " + failure.getMessage(), failure);
+            case IO_ERROR -> ioError(profile, path, message + ": " + failure.getMessage(), failure);
+            default -> corruption(
+                    profile,
+                    path,
+                    failure.detail() == null ? null : failure.detail().byteOffset(),
+                    failure.detail() == null ? null : failure.detail().expected(),
+                    failure.detail() == null ? null : failure.detail().actual(),
+                    message + ": " + failure.getMessage(),
+                    failure);
+        };
     }
 
     static DurabilityException ioError(

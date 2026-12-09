@@ -154,6 +154,22 @@ public final class SchemaValueCodec {
     }
 
     /**
+     * Reads the descriptor lookup key of one complete {@code OBJECT_PUT} payload.
+     *
+     * <p>The payload is only partially decoded: the version prefix and identity
+     * are validated, and the field body is left for
+     * {@link #decodeObjectPutPayload(byte[], SchemaDescriptor)}.</p>
+     *
+     * @param payload the payload bytes, including the version prefix and identity
+     * @return the Class ID, schema version, and declared field count
+     * @throws NullPointerException when {@code payload} is null
+     * @throws SchemaValueCodecException when the identity prefix is malformed
+     */
+    public static DecodedObjectIdentity decodeObjectPutIdentity(byte[] payload) {
+        return PayloadCodec.decodeObjectPutIdentity(payload);
+    }
+
+    /**
      * Decodes one complete {@code OBJECT_DELETE} payload.
      *
      * @param payload the payload bytes, including the version prefix and identity

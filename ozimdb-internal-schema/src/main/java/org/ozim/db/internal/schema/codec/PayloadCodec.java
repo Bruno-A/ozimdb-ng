@@ -162,6 +162,22 @@ final class PayloadCodec {
         return writer.toByteArray();
     }
 
+    static DecodedObjectIdentity decodeObjectPutIdentity(byte[] payload) {
+        Objects.requireNonNull(payload, "Encoded OBJECT_PUT payload cannot be null");
+        PayloadReader reader = new PayloadReader(payload);
+        requirePayloadPrefix(reader);
+        readPositiveIdentity(reader, "OID");
+        long classId = readPositiveIdentity(reader, "Class ID");
+        int schemaVersion = readPositiveVersion(reader, "schema version");
+        long countOffset = reader.position();
+        long fieldCount = reader.u32();
+        if (fieldCount > Integer.MAX_VALUE) {
+            throw CodecFailures.lengthOutOfRange(
+                    "The object field count exceeds the addressable range", countOffset);
+        }
+        return new DecodedObjectIdentity(ClassId.of(classId), schemaVersion, (int) fieldCount);
+    }
+
     static DecodedObject decodeObjectPutPayload(byte[] payload, SchemaDescriptor descriptor) {
         Objects.requireNonNull(payload, "Encoded OBJECT_PUT payload cannot be null");
         Objects.requireNonNull(descriptor, "SchemaDescriptor cannot be null");

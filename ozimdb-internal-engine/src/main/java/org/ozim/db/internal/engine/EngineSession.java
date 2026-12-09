@@ -1,0 +1,77 @@
+package org.ozim.db.internal.engine;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import org.ozim.db.api.ReadTransaction;
+import org.ozim.db.api.Session;
+import org.ozim.db.api.WriteTransaction;
+
+/**
+ * One thread-confined session of an open database.
+ *
+ * <p>A session starts read and write transactions and refuses to close while one
+ * is still active. It performs no durable work of its own.</p>
+ */
+final class EngineSession implements Session {
+
+    private final EngineDatabase database;
+    private final Set<Object> transactions = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean closed;
+
+    EngineSession(EngineDatabase database) {
+        this.database = database;
+    }
+
+    @Override
+    public ReadTransaction read() {
+        requireOpen();
+        if (!database.acquireTransactionSlot()) {
+            throw EngineFailures.databaseClosed(
+                    database.directory(), database.databaseUuid(), database.stateName());
+        }
+        try {
+            EngineReadTransaction transaction = new EngineReadTransaction(this, database, database.state());
+            transactions.add(transaction);
+            return transaction;
+        } catch (RuntimeException exception) {
+            database.transactionFinished();
+            throw exception;
+        }
+    }
+
+    @Override
+    public WriteTransaction write() {
+        requireOpen();
+        EngineWriteTransaction transaction = EngineWriteTransaction.begin(this, database);
+        transactions.add(transaction);
+        return transaction;
+    }
+
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        if (!transactions.isEmpty()) {
+            throw EngineFailures.sessionActiveTransactions(
+                    database.directory(), database.databaseUuid(), transactions.size());
+        }
+        closed = true;
+    }
+
+    void transactionFinished(Object transaction) {
+        transactions.remove(transaction);
+        database.transactionFinished();
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw EngineFailures.sessionClosed(database.directory(), database.databaseUuid());
+        }
+        if (!database.isOpen()) {
+            throw EngineFailures.databaseClosed(
+                    database.directory(), database.databaseUuid(), database.stateName());
+        }
+    }
+}

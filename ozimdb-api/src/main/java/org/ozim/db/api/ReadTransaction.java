@@ -1,5 +1,9 @@
 package org.ozim.db.api;
 
+import org.ozim.db.api.exception.EntityNotFoundException;
+import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.LifecycleException;
+import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.index.IndexCatalog;
 import org.ozim.db.api.query.Query;
 import org.ozim.db.api.schema.SchemaCatalog;
@@ -24,6 +28,13 @@ public interface ReadTransaction extends AutoCloseable {
      * @param type the requested Java type
      * @param <T> the requested type
      * @return the loaded object
+     * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
+     *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when it
+     *         does not identify the requested type
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
+     *         requested type has no Runtime Java Binding in this snapshot
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     <T> T get(Oid oid, Class<T> type);
 
@@ -33,6 +44,7 @@ public interface ReadTransaction extends AutoCloseable {
      * @param type the requested Java type
      * @param <T> the requested type
      * @return an immutable query builder
+     * @throws UnsupportedOperationException until the Query/Index milestone implements queries
      */
     <T> Query<T> query(Class<T> type);
 

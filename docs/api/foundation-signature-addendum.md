@@ -417,3 +417,27 @@ module ozimdb.internal.schema {
 - The scalar grammar is a strict subset of version 1. A byte outside the version-1 tag tables is `UNKNOWN_TAG`, including the reserved deprecated targetless token `0x7F` that the parent contract always rejects in durable data. A version-1 tag this codec does not yet implement — the eleven temporal kinds, the container and Optional kinds, `ReferenceType` (`0x40`), `OidReference` (`0x0F`), opaque values, catalog bindings, and migration paths — is `OUTSIDE_SCALAR_GRAMMAR`. Ticket 12 therefore extends the grammar without changing a scalar byte.
 - Two decode rules refine the parent contract where it is silent. Width byte `4` is `INT` or `CHAR` according to the declared `SchemaType`, so `decodeValue` takes the expected type. A `FLOAT`-width value must be exactly representable as a binary32 value, and a `BIG_DECIMAL` must have a plain form that preserves its scale; both fail on encode rather than narrowing or rescaling silently. NaN is canonicalised on encode, and a non-canonical NaN payload is rejected on decode. A byte-order mark is rejected at the start of a text value only; `U+FEFF` elsewhere is an ordinary scalar and is preserved.
 - The decode failure taxonomy is closed and internal: `INVALID_PAYLOAD_VERSION`, `RESERVED_BYTES_NONZERO`, `UNKNOWN_TAG`, `OUTSIDE_SCALAR_GRAMMAR`, `INVALID_TEXT`, `INVALID_WIDTH`, `VALUE_OUT_OF_RANGE`, `NONCANONICAL_NAN`, `NONCANONICAL_DECIMAL`, `INVALID_IDENTITY`, `LENGTH_OUT_OF_RANGE`, `TRAILING_BYTES`, `VALUE_TYPE_MISMATCH`, `ENUM_NAME_UNKNOWN`, `NONCANONICAL_ORDER`, `INVALID_DESCRIPTOR`, and `DESCRIPTOR_MISMATCH`. The engine maps a decode failure to `CORRUPTION_DETECTED`; an encode failure is a catalog or programming error and belongs to the caller's category.
+
+### 9.4 Scalar Runtime Java Binding and session execution
+
+Status: accepted. Date: 2026-12-09. Ticket: [06 — Scalar graph tracer](../../.scratch/ozimdb-implementation/issues/06-scalar-graph-tracer.md).
+
+Ticket 06 turns the accepted API into a working Durable Core vertical slice. The schema module gains one runtime package, qualified-exported to the engine only:
+
+```java
+module ozimdb.internal.schema {
+    requires ozimdb.api;
+
+    exports org.ozim.db.internal.schema.accessor to ozimdb.internal.engine;
+    exports org.ozim.db.internal.schema.codec to ozimdb.internal.engine;
+    exports org.ozim.db.internal.schema.runtime to ozimdb.internal.engine;
+}
+```
+
+- `org.ozim.db.internal.schema.runtime` owns scalar type mapping, descriptor resolution, the live `ClassBinding`/`FieldBinding`, POJO capture through registered accessors, and POJO-shell hydration. It rejects records, inherited persisted fields, references, containers, adapters, renames, and migration paths with the existing public codes, because those arrive with tickets 12, 13, 14, 15, and 16. It never declares or relies on an `opens` directive.
+- Registration is explicit and field-aware for POJOs: each persisted selection names its exact backing `Field` and accessor. A new class allocates the next positive Class ID and assigns ascending Field IDs; an identical re-registration rebinds its Runtime Java Binding idempotently, and any structural drift under the same Class ID fails with `SCHEMA_VERSION_CONFLICT`.
+- The engine owns the transaction orchestration: a session starts read and write transactions, a write transaction stages schema and object changes in a private overlay, and commit appends the canonical `SCHEMA_DEFINE` records followed by ascending-OID object records, forces the terminal, and only then swaps the immutable committed state. A rollback or close without commit aborts the reservation and discards the overlay.
+- Reopen replays only committed transactions from the version-1 log. Runtime Java Bindings are not persisted; an application reconstructs them by re-registering the identical declaration, which is the accepted `Schema Hydration Metadata` rule. The genesis checkpoint is empty in this milestone; content-bearing checkpoint generations remain with ticket 08.
+- The chain-mode commit extension is produced by `IntegrityKeys`: `NONE` carries no bytes, `HASH_CHAIN` advances the SHA-256 chain, and `SIGNED_HASH_CHAIN` signs the commit preimage. The manifest is not republished after a non-genesis commit until ticket 08, so reopen recovers the current head from the last commit extension.
+- Public signatures did not change. The only public-surface edits are javadoc: `Database.session()` no longer promises `UnsupportedOperationException`, and the still-unimplemented query, index, and index-registry operations name their milestone.
+

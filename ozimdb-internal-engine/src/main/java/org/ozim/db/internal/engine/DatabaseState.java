@@ -1,0 +1,127 @@
+package org.ozim.db.internal.engine;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.ozim.db.api.Oid;
+import org.ozim.db.api.index.IndexCatalog;
+import org.ozim.db.api.internal.ApiInternals;
+import org.ozim.db.api.schema.ClassId;
+import org.ozim.db.api.schema.IRObject;
+import org.ozim.db.api.schema.SchemaCatalog;
+import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.internal.schema.runtime.ClassBinding;
+
+/**
+ * The immutable committed state of one open database.
+ *
+ * <p>A state is captured by every read transaction and replaced atomically after
+ * a durable commit, so a reader never observes a partially applied transaction.
+ * The runtime bindings are reconstructed only by explicit registration and are
+ * never persisted; the durable descriptors and object records are replayed from
+ * the mutation log.</p>
+ */
+final class DatabaseState {
+
+    private final Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors;
+    private final Map<ClassId, ClassBinding> bindings;
+    private final Map<Class<?>, ClassId> runtimeBindings;
+    private final Map<Oid, IRObject> objects;
+    private final long lastCommittedTransactionId;
+    private final byte[] chainHead;
+
+    DatabaseState(
+            Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<ClassId, ClassBinding> bindings,
+            Map<Class<?>, ClassId> runtimeBindings,
+            Map<Oid, IRObject> objects,
+            long lastCommittedTransactionId,
+            byte[] chainHead) {
+        this.descriptors = copyDescriptors(descriptors);
+        this.bindings = Collections.unmodifiableMap(new LinkedHashMap<>(bindings));
+        this.runtimeBindings = Collections.unmodifiableMap(new LinkedHashMap<>(runtimeBindings));
+        this.objects = Collections.unmodifiableMap(new TreeMap<>(objects));
+        this.lastCommittedTransactionId = lastCommittedTransactionId;
+        this.chainHead = chainHead.clone();
+    }
+
+    static DatabaseState initial(
+            Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<Oid, IRObject> objects,
+            long lastCommittedTransactionId,
+            byte[] chainHead) {
+        return new DatabaseState(
+                descriptors, Map.of(), Map.of(), objects, lastCommittedTransactionId, chainHead);
+    }
+
+    Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors() {
+        return descriptors;
+    }
+
+    Map<ClassId, ClassBinding> bindings() {
+        return bindings;
+    }
+
+    Map<Class<?>, ClassId> runtimeBindings() {
+        return runtimeBindings;
+    }
+
+    Map<Oid, IRObject> objects() {
+        return objects;
+    }
+
+    IRObject object(Oid oid) {
+        return objects.get(oid);
+    }
+
+    SchemaDescriptor descriptor(ClassId classId, int version) {
+        Map<Integer, SchemaDescriptor> versions = descriptors.get(classId);
+        return versions == null ? null : versions.get(version);
+    }
+
+    int currentVersion(ClassId classId) {
+        Map<Integer, SchemaDescriptor> versions = descriptors.get(classId);
+        return versions == null || versions.isEmpty()
+                ? 0
+                : Collections.max(versions.keySet());
+    }
+
+    ClassId classId(Class<?> type) {
+        return runtimeBindings.get(type);
+    }
+
+    ClassBinding binding(ClassId classId) {
+        return bindings.get(classId);
+    }
+
+    long maximumClassId() {
+        return descriptors.isEmpty() ? 0 : Collections.max(descriptors.keySet()).value();
+    }
+
+    long lastCommittedTransactionId() {
+        return lastCommittedTransactionId;
+    }
+
+    byte[] chainHead() {
+        return chainHead.clone();
+    }
+
+    SchemaCatalog catalog() {
+        return ApiInternals.schemaCatalog(descriptors, runtimeBindings, descriptors.keySet());
+    }
+
+    static IndexCatalog emptyIndexCatalog() {
+        return ApiInternals.indexCatalog(List.of());
+    }
+
+    private static Map<ClassId, Map<Integer, SchemaDescriptor>> copyDescriptors(
+            Map<ClassId, Map<Integer, SchemaDescriptor>> source) {
+        Map<ClassId, Map<Integer, SchemaDescriptor>> copy = new TreeMap<>();
+        for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : source.entrySet()) {
+            copy.put(entry.getKey(), Collections.unmodifiableMap(new TreeMap<>(entry.getValue())));
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+}

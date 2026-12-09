@@ -168,7 +168,7 @@ class ModuleDescriptorContractAcceptanceTest {
         assertTrue(crypto.provides().isEmpty(), "the crypto module must not provide a service");
 
         ModuleDescriptor schema = NamedModules.descriptor("ozimdb.internal.schema");
-        assertEquals(2, schema.exports().size(), "the schema module must export exactly two packages");
+        assertEquals(3, schema.exports().size(), "the schema module must export exactly three packages");
         assertEquals(
                 Set.of("ozimdb.internal.engine"),
                 exportTargets(schema, "org.ozim.db.internal.schema.accessor"),
@@ -177,6 +177,10 @@ class ModuleDescriptorContractAcceptanceTest {
                 Set.of("ozimdb.internal.engine"),
                 exportTargets(schema, "org.ozim.db.internal.schema.codec"),
                 "the scalar schema and value codec is composed by the engine only");
+        assertEquals(
+                Set.of("ozimdb.internal.engine"),
+                exportTargets(schema, "org.ozim.db.internal.schema.runtime"),
+                "the scalar runtime binding and hydration surface is composed by the engine only");
     }
 
     private static Set<String> exportTargets(ModuleDescriptor descriptor, String source) {

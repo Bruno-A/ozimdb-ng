@@ -1,6 +1,6 @@
 # OZimDB MVP Implementation Handoff
 
-Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, basic close, and the scalar schema/value codec implemented; sessions and recovery still pending).
+Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, basic close, the scalar schema/value codec, and the scalar graph tracer with sessions and read/write transactions implemented; checkpoints, recovery, and the crash matrix still pending).
 
 This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
 
@@ -81,7 +81,7 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 ```text
 04 ✓
  ├─ 05 ✓ ─┐
- └─ 12a ✓ ┴─ 06  scalar graph tracer
+ └─ 12a ✓ ┴─ 06 ✓  scalar graph tracer
               └─ 07  SWMR snapshots, serialized writers, write overlay
                   └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
                       └─ 09  recovery, tail repair, poison, close failure
@@ -97,8 +97,10 @@ The Foundation milestone is implemented: the reproducible Gradle/Java 17/JPMS sk
 
 Durable Core is in progress. Ticket 04 implements the version-1 mutation log in `ozimdb.internal.storage.log`: the 56-byte segment header, framed records with CRC32C and the `PV1` payload prefix, forced `TRANSACTION_BEGIN` reservations, exactly one forced `COMMIT` or `ABORT`, the commit count and digest binding, canonical metadata and object ordering, empty-commit resolution, exact-fit and oversized rotation, spanning transactions, sealed-segment immutability, new-segment force and directory-sync ordering, commit-before-publication ordering, the three integrity-mode commit extensions (with the chain and Ed25519 primitives in `ozimdb.internal.crypto.integrity`), the transaction/OID/index high-water allocators, and a strictly read-only validating scan. The production durable-storage seam now lives in `ozimdb.internal.storage.seam` and is qualified-exported to the engine and to the test-side fault driver, as ADR 0014 requires; the engine injection hook is deferred to the crash-matrix ticket.
 
-Non-genesis checkpoint capture and publication policy (ticket 08), recovery and crash-tail repair (ticket 09), the session and transaction API (tickets 06 and 07), and the deterministic crash matrix with subprocess lease tests (ticket 10) are not implemented yet. `Database.session()` still reports that session support belongs to the SWMR milestone.
-
 Ticket 12a implements the scalar schema and value codec in `ozimdb.internal.schema.codec`, qualified-exported to the engine: every scalar `SchemaType` tag, every scalar `IRValue` tag with its canonical width, NaN, decimal, text, UUID, and blob forms, the `SCHEMA_DEFINE` descriptor body, and the `OBJECT_PUT` and `OBJECT_DELETE` bodies decoded against their retained descriptor. Storage keeps the framing, the payload version prefix, and the identity prefix; the codec validates the complete payload on decode. Golden payloads are pinned as literal bytes in the acceptance suites, and one scalar object round-trips through a real mutation log and the read-only scan unchanged. The temporal, container, Optional, OID-reference, opaque-adapter, catalog-binding, and migration-path grammar remains with ticket 12.
 
-Begin with ticket **06 — Scalar graph tracer**, followed by ticket 07 (SWMR snapshots, serialized writers, and the write overlay), ticket 08 (non-genesis publication), ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.
+Ticket 06 implements the scalar graph tracer. `org.ozim.db.internal.schema.runtime` is the schema module's third qualified export: it maps scalar Java types, resolves and retains descriptors, holds the live `ClassBinding`/`FieldBinding`, captures a POJO through its registered accessors, and hydrates a POJO shell through its no-arg constructor. The engine now implements `Session`, `ReadTransaction`, and `WriteTransaction`: a read transaction captures one immutable committed state; a write transaction stages schema and object changes in a private overlay, serializes writers with `writerTimeout`, appends canonical `SCHEMA_DEFINE` and ascending-OID object records through the scalar codec, advances the mode-correct integrity chain, forces the terminal, and only then publishes the new state. Rollback and close without commit abort the reservation and discard the overlay. Reopen replays only committed transactions and reconstructs the retained descriptors and objects; Runtime Java Bindings are reconstructed by explicit idempotent re-registration. The tracer deliberately rejects records, inheritance, references, containers, adapters, renames, and migration paths; queries and index definitions remain explicit `UnsupportedOperationException` boundaries.
+
+Non-genesis checkpoint capture and publication policy (ticket 08), recovery and crash-tail repair (ticket 09), SWMR snapshot breadth and the public poison state (ticket 07/09), and the deterministic crash matrix with subprocess lease tests (ticket 10) are not implemented yet.
+
+Begin with ticket **07 — SWMR snapshots, serialized writers, and the write overlay**, followed by ticket 08 (non-genesis publication), ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.

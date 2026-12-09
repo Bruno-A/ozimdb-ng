@@ -3,6 +3,7 @@ package org.ozim.db.api.internal;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collection;
@@ -39,11 +40,15 @@ import org.ozim.db.api.integrity.VerificationIssue;
 import org.ozim.db.api.integrity.VerificationKeyProvider;
 import org.ozim.db.api.integrity.VerificationReport;
 import org.ozim.db.api.integrity.VerificationStatus;
+import org.ozim.db.api.query.FieldAccessor;
 import org.ozim.db.api.schema.ClassId;
+import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaBindings;
 import org.ozim.db.api.schema.SchemaCatalog;
+import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.api.schema.SchemaRegistration;
 import org.ozim.db.api.schema.Upcaster;
 
 /**
@@ -434,6 +439,140 @@ public final class ApiInternals {
                         VerificationReport.class),
                 sourceDatabaseUuid, requestedTarget, resolvedTarget, sourceIntegrityMode,
                 targetIntegrityMode, destination, counts, oidHighWater, verificationReport);
+    }
+
+    /**
+     * Creates a schema registration result owned by the engine.
+     *
+     * @param bindings the registered Java classes by their assigned Class ID
+     * @return the immutable registration result
+     */
+    public static SchemaRegistration schemaRegistration(Map<Class<?>, ClassId> bindings) {
+        return construct(SchemaRegistration.class,
+                MethodType.methodType(void.class, Map.class),
+                bindings);
+    }
+
+    /**
+     * Returns the Java type of one schema definition.
+     *
+     * @param definition the definition
+     * @return the declared Java type
+     */
+    public static Class<?> schemaDefinitionType(SchemaDefinition definition) {
+        return (Class<?>) call(SchemaDefinition.class, definition, "type", Class.class);
+    }
+
+    /**
+     * Returns the explicitly requested Class ID of one schema definition.
+     *
+     * @param definition the definition
+     * @return the requested Class ID, or {@code null}
+     */
+    public static ClassId schemaDefinitionClassId(SchemaDefinition definition) {
+        return (ClassId) call(SchemaDefinition.class, definition, "classId", ClassId.class);
+    }
+
+    /**
+     * Returns the persisted-field selection count of one schema definition.
+     *
+     * @param definition the definition
+     * @return the selection count
+     */
+    public static int schemaDefinitionFieldCount(SchemaDefinition definition) {
+        return schemaDefinitionElements(definition, "fields").size();
+    }
+
+    /**
+     * Returns the requested Field ID of one persisted-field selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the requested Field ID, or {@code null}
+     */
+    public static FieldId schemaDefinitionFieldId(SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "fields").get(index);
+        return (FieldId) call(selection.getClass(), selection, "fieldId", FieldId.class);
+    }
+
+    /**
+     * Returns the backing field of one persisted-field selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the backing field, or {@code null} for an accessor-only selection
+     */
+    public static Field schemaDefinitionField(SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "fields").get(index);
+        return (Field) call(selection.getClass(), selection, "field", Field.class);
+    }
+
+    /**
+     * Returns the accessor of one persisted-field selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the field accessor
+     */
+    public static FieldAccessor<?, ?> schemaDefinitionAccessor(SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "fields").get(index);
+        return (FieldAccessor<?, ?>) call(selection.getClass(), selection, "accessor", FieldAccessor.class);
+    }
+
+    /**
+     * Returns the explicit-omission selection count of one schema definition.
+     *
+     * @param definition the definition
+     * @return the transient selection count
+     */
+    public static int schemaDefinitionTransientCount(SchemaDefinition definition) {
+        return schemaDefinitionElements(definition, "transientFields").size();
+    }
+
+    /**
+     * Returns the backing field of one explicit-omission selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the backing field, or {@code null} for an accessor-only selection
+     */
+    public static Field schemaDefinitionTransientField(SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "transientFields").get(index);
+        return (Field) call(selection.getClass(), selection, "field", Field.class);
+    }
+
+    /**
+     * Returns the adapter selection count of one schema definition.
+     *
+     * @param definition the definition
+     * @return the adapter selection count
+     */
+    public static int schemaDefinitionAdapterCount(SchemaDefinition definition) {
+        return schemaDefinitionElements(definition, "adapters").size();
+    }
+
+    /**
+     * Returns the rename selection count of one schema definition.
+     *
+     * @param definition the definition
+     * @return the rename selection count
+     */
+    public static int schemaDefinitionRenameCount(SchemaDefinition definition) {
+        return schemaDefinitionElements(definition, "renames").size();
+    }
+
+    /**
+     * Returns the migration-path count of one schema definition.
+     *
+     * @param definition the definition
+     * @return the migration-path count
+     */
+    public static int schemaDefinitionMigrationCount(SchemaDefinition definition) {
+        return schemaDefinitionElements(definition, "migrations").size();
+    }
+
+    private static List<?> schemaDefinitionElements(SchemaDefinition definition, String member) {
+        return (List<?>) call(SchemaDefinition.class, definition, member, List.class);
     }
 
     private static Object read(Class<?> owner, Object target, String fieldName, Class<?> fieldType) {

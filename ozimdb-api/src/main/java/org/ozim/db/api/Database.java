@@ -59,7 +59,6 @@ public interface Database extends AutoCloseable {
      *
      * @return a new thread-confined session
      * @throws LifecycleException with {@link ErrorCode#DATABASE_CLOSED} after the database has closed
-     * @throws UnsupportedOperationException until the session milestone implements session support
      */
     Session session();
 

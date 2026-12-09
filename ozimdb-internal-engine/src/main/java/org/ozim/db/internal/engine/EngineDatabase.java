@@ -1,22 +1,23 @@
 package org.ozim.db.internal.engine;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.Session;
+import org.ozim.db.api.config.DurabilityProfile;
+import org.ozim.db.internal.storage.log.MutationLog;
 import org.ozim.db.internal.storage.seam.DurableStorage;
 
 /**
- * The engine-owned database handle.
+ * The database handle of the Durable Core tracer.
  *
- * <p>It owns the validated durable identity, the Directory Lease, and the
- * lifecycle fence. Close is idempotent, uses one shared cleaner, releases the OS
- * lease before the in-process fair lock, retains {@code LOCK}, and reports
- * {@code CLOSE_FAILED} until cleanup is proven. Session support and the
- * active-transaction close gate arrive with the SWMR milestone; because the
- * closed taxonomy has no CLOSING code, work attempted while a failed close is
- * still retrying reports {@code DATABASE_CLOSED}, which ticket 09 may refine.</p>
+ * <p>It owns the mutation log, the immutable committed state, and the single
+ * serialized writer slot. A reader captures one committed state and never sees a
+ * partial transaction; a writer stages its work privately and publishes the new
+ * state only after the durable commit record.</p>
  */
 final class EngineDatabase implements Database {
 
@@ -30,41 +31,80 @@ final class EngineDatabase implements Database {
     private final UUID databaseUuid;
     private final DurableStorage storage;
     private final DirectoryLease lease;
+    private final MutationLog log;
+    private final IntegrityKeys integrityKeys;
+    private final DurabilityProfile durabilityProfile;
+    private final Duration writerTimeout;
+    private final ReentrantLock writerLock = new ReentrantLock(true);
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+    private final AtomicInteger activeTransactions = new AtomicInteger();
     private final ReentrantLock closeLock = new ReentrantLock();
-    private volatile State state = State.OPEN;
 
-    EngineDatabase(Path directory, UUID databaseUuid, DurableStorage storage, DirectoryLease lease) {
+    private volatile DatabaseState state;
+    private volatile State lifecycle = State.OPEN;
+
+    EngineDatabase(
+            Path directory,
+            UUID databaseUuid,
+            DurableStorage storage,
+            DirectoryLease lease,
+            MutationLog log,
+            DatabaseState state,
+            IntegrityKeys integrityKeys,
+            DurabilityProfile durabilityProfile,
+            Duration writerTimeout) {
         this.directory = directory;
         this.databaseUuid = databaseUuid;
         this.storage = storage;
         this.lease = lease;
+        this.log = log;
+        this.state = state;
+        this.integrityKeys = integrityKeys;
+        this.durabilityProfile = durabilityProfile;
+        this.writerTimeout = writerTimeout;
     }
 
     @Override
     public Session session() {
-        State current = state;
-        if (current != State.OPEN) {
-            throw EngineFailures.databaseClosed(directory, databaseUuid, current.name());
+        if (lifecycle != State.OPEN) {
+            throw EngineFailures.databaseClosed(directory, databaseUuid, lifecycle.name());
         }
-        throw new UnsupportedOperationException(
-                "Session and transaction support arrives with the SWMR milestone");
+        return new EngineSession(this);
     }
 
     @Override
     public void close() {
         closeLock.lock();
         try {
-            if (state == State.CLOSED) {
+            if (lifecycle == State.CLOSED) {
                 return;
             }
-            if (state == State.OPEN) {
-                state = State.CLOSING;
+            if (lifecycle == State.OPEN) {
+                lifecycleLock.lock();
+                try {
+                    if (lifecycle == State.CLOSED) {
+                        return;
+                    }
+                    int active = activeTransactions.get();
+                    if (active > 0) {
+                        throw EngineFailures.activeTransactions(directory, databaseUuid, active);
+                    }
+                    lifecycle = State.CLOSING;
+                } finally {
+                    lifecycleLock.unlock();
+                }
             }
-            java.io.IOException failure = null;
+            RuntimeException logFailure = null;
+            try {
+                log.close();
+            } catch (RuntimeException exception) {
+                logFailure = exception;
+            }
+            java.io.IOException releaseFailure = null;
             try {
                 storage.releaseLock(lease.lockPath());
             } catch (java.io.IOException exception) {
-                failure = exception;
+                releaseFailure = exception;
             }
             if (!lease.isReleased()) {
                 throw EngineFailures.closeFailed(
@@ -72,15 +112,88 @@ final class EngineDatabase implements Database {
                         databaseUuid,
                         "The Directory Lease release could not be proved complete",
                         lease.observations(),
-                        failure);
+                        releaseFailure);
             }
-            state = State.CLOSED;
+            if (logFailure != null) {
+                throw EngineFailures.closeFailed(
+                        directory,
+                        databaseUuid,
+                        "The mutation log could not be released cleanly",
+                        "log close reported " + logFailure.getMessage(),
+                        logFailure);
+            }
+            lifecycle = State.CLOSED;
         } finally {
             closeLock.unlock();
         }
     }
 
-    State state() {
+    Path directory() {
+        return directory;
+    }
+
+    UUID databaseUuid() {
+        return databaseUuid;
+    }
+
+    DurabilityProfile durabilityProfile() {
+        return durabilityProfile;
+    }
+
+    Duration writerTimeout() {
+        return writerTimeout;
+    }
+
+    IntegrityKeys integrityKeys() {
+        return integrityKeys;
+    }
+
+    MutationLog log() {
+        return log;
+    }
+
+    DatabaseState state() {
         return state;
+    }
+
+    void publish(DatabaseState next) {
+        state = next;
+    }
+
+    boolean isOpen() {
+        return lifecycle == State.OPEN;
+    }
+
+    String stateName() {
+        return lifecycle.name();
+    }
+
+    boolean tryAcquireWriter() throws InterruptedException {
+        long millis = writerTimeout.toMillis();
+        if (millis <= 0) {
+            return writerLock.tryLock();
+        }
+        return writerLock.tryLock(millis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    void releaseWriter() {
+        writerLock.unlock();
+    }
+
+    boolean acquireTransactionSlot() {
+        lifecycleLock.lock();
+        try {
+            if (lifecycle != State.OPEN) {
+                return false;
+            }
+            activeTransactions.incrementAndGet();
+            return true;
+        } finally {
+            lifecycleLock.unlock();
+        }
+    }
+
+    void transactionFinished() {
+        activeTransactions.decrementAndGet();
     }
 }

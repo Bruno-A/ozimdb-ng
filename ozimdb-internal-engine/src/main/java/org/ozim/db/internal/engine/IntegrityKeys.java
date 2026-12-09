@@ -14,6 +14,8 @@ import org.ozim.db.api.integrity.SigningKeyProvider;
 import org.ozim.db.api.integrity.VerificationKey;
 import org.ozim.db.api.integrity.VerificationKeyProvider;
 import org.ozim.db.internal.crypto.integrity.CheckpointSignaturePreimage;
+import org.ozim.db.internal.crypto.integrity.CommitIntegrityExtension;
+import org.ozim.db.internal.crypto.integrity.CommitSignaturePreimage;
 import org.ozim.db.internal.crypto.integrity.CryptoException;
 import org.ozim.db.internal.crypto.integrity.Ed25519;
 import org.ozim.db.internal.crypto.integrity.HashChain;
@@ -80,6 +82,65 @@ final class IntegrityKeys {
             return HashChain.noneHead();
         }
         return HashChain.genesis(databaseUuid);
+    }
+
+    IntegrityMode mode() {
+        return mode;
+    }
+
+    /**
+     * Advances the commit chain by one transaction.
+     *
+     * @param previous the chain head before the commit
+     * @param databaseUuid the database identity
+     * @param transactionId the committed transaction identity
+     * @param epochSeconds the commit timestamp epoch seconds
+     * @param nanoseconds the commit timestamp nanoseconds
+     * @param mutationCount the committed net mutation count
+     * @param mutationDigest the committed mutation digest
+     * @return the chain head after the commit
+     */
+    byte[] advance(
+            byte[] previous,
+            UUID databaseUuid,
+            long transactionId,
+            long epochSeconds,
+            int nanoseconds,
+            int mutationCount,
+            byte[] mutationDigest) {
+        if (mode == IntegrityMode.NONE) {
+            return HashChain.noneHead();
+        }
+        return HashChain.advance(
+                previous, databaseUuid, 1, 0, transactionId, epochSeconds, nanoseconds, mutationCount, mutationDigest);
+    }
+
+    /**
+     * Builds the mode-correct commit integrity extension.
+     *
+     * @param previous the chain head before the commit
+     * @param next the chain head after the commit
+     * @param databaseUuid the database identity
+     * @param transactionId the committed transaction identity
+     * @return the extension bytes
+     */
+    byte[] commitExtension(byte[] previous, byte[] next, UUID databaseUuid, long transactionId) {
+        if (mode == IntegrityMode.NONE) {
+            return CommitIntegrityExtension.none();
+        }
+        if (mode == IntegrityMode.HASH_CHAIN) {
+            return CommitIntegrityExtension.chained(previous, next);
+        }
+        try {
+            byte[] preimage = CommitSignaturePreimage.build(
+                    databaseUuid, transactionId, next, signingKey.id(), signingFingerprint);
+            byte[] signature = Ed25519.sign(signingKey.privateKey(), preimage);
+            return CommitIntegrityExtension.signed(
+                    previous, next, SignatureEnvelope.of(signingKey.id(), signingFingerprint, signature));
+        } catch (CryptoException exception) {
+            throw EngineFailures.signingFailed(
+                    signingKey.id(), "commit", "The commit integrity extension could not be signed", exception);
+        }
     }
 
     Checkpoint.Signer checkpointSigner() {

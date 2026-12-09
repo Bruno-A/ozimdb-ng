@@ -1,5 +1,11 @@
 package org.ozim.db.api;
 
+import org.ozim.db.api.exception.DurabilityException;
+import org.ozim.db.api.exception.EntityNotFoundException;
+import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.LifecycleException;
+import org.ozim.db.api.exception.SchemaException;
+import org.ozim.db.api.exception.TransactionException;
 import org.ozim.db.api.index.IndexRegistry;
 import org.ozim.db.api.query.Query;
 import org.ozim.db.api.schema.SchemaRegistry;
@@ -25,6 +31,13 @@ public interface WriteTransaction extends AutoCloseable {
      * @param type the requested Java type
      * @param <T> the requested type
      * @return the loaded object
+     * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
+     *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when it
+     *         does not identify the requested type
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
+     *         requested type has no Runtime Java Binding
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     <T> T get(Oid oid, Class<T> type);
 
@@ -34,6 +47,7 @@ public interface WriteTransaction extends AutoCloseable {
      * @param type the requested Java type
      * @param <T> the requested type
      * @return an immutable query builder
+     * @throws UnsupportedOperationException until the Query/Index milestone implements queries
      */
     <T> Query<T> query(Class<T> type);
 
@@ -43,6 +57,11 @@ public interface WriteTransaction extends AutoCloseable {
      * @param root the graph root
      * @param <T> the root type
      * @return the root OID
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
+     *         root type has no Runtime Java Binding, or {@link ErrorCode#FIELD_ACCESS_FAILED}
+     *         when an accessor fails or returns an incompatible value
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     <T> Oid persist(T root);
 
@@ -51,6 +70,15 @@ public interface WriteTransaction extends AutoCloseable {
      *
      * @param oid the object identity
      * @param replacement the complete replacement graph
+     * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
+     *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when the
+     *         replacement identifies another type
+     * @throws TransactionException with {@link ErrorCode#AMBIGUOUS_ATTACHMENT}
+     *         when the replacement is attached elsewhere
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} or
+     *         {@link ErrorCode#FIELD_ACCESS_FAILED} during capture
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     void update(Oid oid, Object replacement);
 
@@ -58,6 +86,10 @@ public interface WriteTransaction extends AutoCloseable {
      * Deletes one attached object without cascading to referenced objects.
      *
      * @param oid the object identity
+     * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
+     *         the OID is not visible
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     void delete(Oid oid);
 
@@ -65,6 +97,8 @@ public interface WriteTransaction extends AutoCloseable {
      * Returns the transaction's schema registry.
      *
      * @return the schema registry
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     SchemaRegistry schemas();
 
@@ -72,21 +106,38 @@ public interface WriteTransaction extends AutoCloseable {
      * Returns the transaction's index registry.
      *
      * @return the index registry
+     * @throws UnsupportedOperationException until the Query/Index milestone implements index definitions
      */
     IndexRegistry indexes();
 
     /**
      * Commits this transaction's final overlay.
+     *
+     * @throws TransactionException with {@link ErrorCode#EMPTY_TRANSACTION} when
+     *         the transaction carries no net mutation, or
+     *         {@link ErrorCode#COMMIT_FAILED} when the terminal cannot be written
+     * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
+     *         when the durable outcome is ambiguous
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     void commit();
 
     /**
      * Discards this transaction's overlay and durably aborts its reservation.
+     *
+     * @throws TransactionException with {@link ErrorCode#ROLLBACK_FAILED} when the
+     *         abort cannot be made durable
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      */
     void rollback();
 
     /**
      * Closes this transaction, aborting it if it has not committed.
+     *
+     * @throws TransactionException with {@link ErrorCode#ROLLBACK_FAILED} when an
+     *         uncommitted abort cannot be made durable
      */
     @Override
     void close();

@@ -10,6 +10,14 @@ import java.util.UUID;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.integrity.IntegrityMode;
+import org.ozim.db.internal.crypto.integrity.CommitIntegrityExtension;
+import org.ozim.db.internal.crypto.integrity.CryptoException;
+import org.ozim.db.internal.crypto.integrity.HashChain;
+import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
+import org.ozim.db.internal.storage.log.LogScan;
+import org.ozim.db.internal.storage.log.MutationLog;
+import org.ozim.db.internal.storage.log.MutationLogConfig;
+import org.ozim.db.internal.storage.log.MutationLogException;
 import org.ozim.db.internal.storage.publication.Checkpoint;
 import org.ozim.db.internal.storage.publication.CheckpointPublication;
 import org.ozim.db.internal.storage.publication.Manifest;
@@ -49,7 +57,7 @@ final class DatabaseOpen {
             if (classification.outcome() == DirectoryClassifier.Outcome.REOPEN) {
                 PublishedAuthority authority = loadReopen(
                         directory, configuration.integrityMode(), keys, classification.hasSegments(), profile);
-                return new EngineDatabase(directory, authority.databaseUuid(), storage, lease);
+                return attach(directory, authority, configuration, keys, storage, lease);
             }
             return create(directory, configuration, keys, storage, lease, profile);
         } catch (RuntimeException failure) {
@@ -88,7 +96,7 @@ final class DatabaseOpen {
         }
         PublishedAuthority authority = loadReopen(directory, mode, keys, false, profile);
         authority.confirm(storage, profile);
-        return new EngineDatabase(directory, databaseUuid, storage, lease);
+        return attach(directory, authority, configuration, keys, storage, lease);
     }
 
     private static PublishedAuthority loadReopen(
@@ -105,6 +113,81 @@ final class DatabaseOpen {
             }
             throw EngineFailures.creationIncomplete(
                     directory, "The genesis pair is partial or invalid: " + failure.getMessage(), failure);
+        }
+    }
+
+    private static Database attach(
+            Path directory,
+            PublishedAuthority authority,
+            EngineConfiguration configuration,
+            IntegrityKeys keys,
+            DurableStorage storage,
+            DirectoryLease lease) {
+        DurabilityProfile profile = configuration.durabilityProfile();
+        MutationLogConfig logConfig = MutationLogConfig.builder(
+                        directory.resolve(PublicationNames.MUTATIONS),
+                        authority.databaseUuid(),
+                        authority.integrityMode(),
+                        storage)
+                .build();
+        LogScan scan;
+        try {
+            scan = MutationLog.inspect(logConfig);
+        } catch (MutationLogException exception) {
+            throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be read");
+        }
+        LogReplay.ReplayResult replay;
+        try {
+            replay = LogReplay.replay(scan);
+        } catch (SchemaValueCodecException exception) {
+            throw EngineFailures.codecCorruption(
+                    exception, profile, directory, "A committed schema or object payload is malformed");
+        } catch (LogReplay.ReplayCorruption exception) {
+            throw EngineFailures.replayCorruption(exception, profile, directory);
+        }
+        DatabaseState state = DatabaseState.initial(
+                replay.descriptors(),
+                replay.objects(),
+                replay.lastCommittedTransactionId(),
+                chainHead(authority, scan, profile, directory));
+        MutationLog log;
+        try {
+            log = MutationLog.open(logConfig);
+        } catch (MutationLogException exception) {
+            throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be opened");
+        }
+        return new EngineDatabase(
+                directory,
+                authority.databaseUuid(),
+                storage,
+                lease,
+                log,
+                state,
+                keys,
+                profile,
+                configuration.writerTimeout());
+    }
+
+    private static byte[] chainHead(
+            PublishedAuthority authority, LogScan scan, DurabilityProfile profile, Path directory) {
+        if (authority.integrityMode() == IntegrityMode.NONE) {
+            return HashChain.noneHead();
+        }
+        byte[] extension = scan.lastCommitIntegrity();
+        if (extension == null) {
+            return authority.manifest().chainHead();
+        }
+        try {
+            return CommitIntegrityExtension.decode(authority.integrityMode(), extension).chainHead();
+        } catch (CryptoException exception) {
+            throw EngineFailures.corruption(
+                    profile,
+                    directory,
+                    null,
+                    "a valid commit integrity extension",
+                    "a malformed extension",
+                    "The last committed integrity extension could not be decoded",
+                    exception);
         }
     }
 
