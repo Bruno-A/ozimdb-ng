@@ -22,7 +22,7 @@ final class ByteReader {
         if (bytes == null) {
             throw new CryptoException(CryptoFailure.MALFORMED_ENVELOPE, "Encoded bytes cannot be null");
         }
-        if (offset < 0 || length < 0 || offset + length > bytes.length) {
+        if (offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset) {
             throw new CryptoException(CryptoFailure.MALFORMED_ENVELOPE, "Encoded bounds are outside the input");
         }
         this.bytes = bytes;
@@ -85,7 +85,7 @@ final class ByteReader {
     }
 
     private void require(int length) {
-        if (position + length > limit) {
+        if (length < 0 || length > limit - position) {
             throw new CryptoException(
                     CryptoFailure.MALFORMED_ENVELOPE,
                     "Encoded structure ends at byte " + position + " but needs " + length + " more bytes");

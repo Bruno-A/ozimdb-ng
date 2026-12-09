@@ -2,16 +2,21 @@ package org.ozimdb.buildsupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class JavaSourceLayoutAcceptanceTest {
+
+    private static final int MAXIMUM_PRODUCTION_SOURCE_LINES = 700;
 
     private static final Pattern PACKAGE_DECLARATION =
             Pattern.compile("(?m)^\\s*package\\s+([A-Za-z0-9_.$]+)\\s*;");
@@ -77,5 +82,37 @@ class JavaSourceLayoutAcceptanceTest {
 
     private static Path repositoryDirectory() {
         return Path.of(System.getProperty("ozimdb.repositoryDirectory", "."));
+    }
+
+    @Test
+    void noProductionSourceExceedsTheSizeCeiling() throws IOException {
+        Path repository = repositoryDirectory();
+        List<String> oversized = new ArrayList<>();
+        try (var modules = Files.list(repository)) {
+            for (Path module : modules.filter(Files::isDirectory).toList()) {
+                Path sourceRoot = module.resolve("src/main/java");
+                if (!Files.isDirectory(sourceRoot)) {
+                    continue;
+                }
+                try (var files = Files.walk(sourceRoot)) {
+                    for (Path file : files.filter(JavaSourceLayoutAcceptanceTest::isJavaSource).toList()) {
+                        int lines = Files.readAllLines(file).size();
+                        if (lines > MAXIMUM_PRODUCTION_SOURCE_LINES) {
+                            oversized.add(repository.relativize(file) + " (" + lines + " lines)");
+                        }
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+                oversized.isEmpty(),
+                "A production source over " + MAXIMUM_PRODUCTION_SOURCE_LINES
+                        + " lines usually mixes responsibilities; extract a collaborator:\n"
+                        + String.join("\n", oversized));
+    }
+
+    private static boolean isJavaSource(Path file) {
+        return file.getFileName().toString().endsWith(".java");
     }
 }

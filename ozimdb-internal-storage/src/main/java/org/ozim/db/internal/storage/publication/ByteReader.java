@@ -26,7 +26,7 @@ final class ByteReader {
                     "Encoded bytes cannot be null",
                     new PublicationDetail(artifact, null, null, null, null));
         }
-        if (offset < 0 || length < 0 || offset + length > bytes.length) {
+        if (offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset) {
             throw new PublicationException(
                     PublicationFailure.INVALID_FIELD,
                     "Encoded bounds are outside the input",
@@ -105,7 +105,7 @@ final class ByteReader {
     }
 
     private void require(int length) {
-        if (position + length > limit) {
+        if (length < 0 || length > limit - position) {
             throw new PublicationException(
                     PublicationFailure.INVALID_FIELD,
                     "The artifact ends at byte " + limit + " but a structure at " + position

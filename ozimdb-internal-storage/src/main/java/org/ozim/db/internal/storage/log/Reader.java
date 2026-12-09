@@ -23,7 +23,7 @@ final class Reader {
         if (bytes == null) {
             throw new MutationLogException(MutationLogFailure.INVALID_FRAME, "Encoded bytes cannot be null", null);
         }
-        if (offset < 0 || length < 0 || offset + length > bytes.length) {
+        if (offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset) {
             throw new MutationLogException(MutationLogFailure.INVALID_FRAME, "Encoded bounds are outside the input", null);
         }
         this.bytes = bytes;
@@ -99,7 +99,7 @@ final class Reader {
     }
 
     private void require(int length) {
-        if (position + length > limit) {
+        if (length < 0 || length > limit - position) {
             throw new MutationLogException(
                     MutationLogFailure.INVALID_FRAME,
                     "Encoded structure ends at byte " + position + " but needs " + length + " more bytes",

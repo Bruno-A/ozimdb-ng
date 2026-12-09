@@ -61,6 +61,9 @@ The named check owns each of these; do not re-review them by eye.
 
 - Banned JVM workarounds (`Unsafe`, `jdk.internal`, `sun.reflect`,
   `--add-opens`): `BuildSkeletonAcceptanceTest`.
+- Overflow-shaped bounds comparisons (`position + length > limit`):
+  `BoundsArithmeticAcceptanceTest`.
+- Production sources over 700 lines: `JavaSourceLayoutAcceptanceTest`.
 - API additions and removals, closed enums: `checkApiCompatibility` and
   `ApiManifestAcceptanceTest`.
 - Descriptor shapes, exports, uses/provides, unintended `opens`:
