@@ -21,6 +21,9 @@ public interface WriteTransaction extends AutoCloseable {
      * Returns the transaction ID reserved by its durable begin.
      *
      * @return the transaction ID
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     TransactionId id();
 
@@ -38,6 +41,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         requested type has no Runtime Java Binding
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     <T> T get(Oid oid, Class<T> type);
 
@@ -48,6 +54,9 @@ public interface WriteTransaction extends AutoCloseable {
      * @param <T> the requested type
      * @return an immutable query builder
      * @throws UnsupportedOperationException until the Query/Index milestone implements queries
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     <T> Query<T> query(Class<T> type);
 
@@ -62,6 +71,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         when an accessor fails or returns an incompatible value
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     <T> Oid persist(T root);
 
@@ -79,6 +91,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         {@link ErrorCode#FIELD_ACCESS_FAILED} during capture
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     void update(Oid oid, Object replacement);
 
@@ -90,6 +105,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         the OID is not visible
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     void delete(Oid oid);
 
@@ -99,6 +117,9 @@ public interface WriteTransaction extends AutoCloseable {
      * @return the schema registry
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     SchemaRegistry schemas();
 
@@ -109,6 +130,9 @@ public interface WriteTransaction extends AutoCloseable {
      * Query/Index milestone implements them.</p>
      *
      * @return the index registry
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     IndexRegistry indexes();
 
@@ -124,6 +148,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         when the durable outcome is ambiguous
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     void commit();
 
@@ -134,6 +161,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         abort cannot be made durable
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     void rollback();
 
@@ -142,6 +172,9 @@ public interface WriteTransaction extends AutoCloseable {
      *
      * @throws TransactionException with {@link ErrorCode#ROLLBACK_FAILED} when an
      *         uncommitted abort cannot be made durable
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     @Override
     void close();

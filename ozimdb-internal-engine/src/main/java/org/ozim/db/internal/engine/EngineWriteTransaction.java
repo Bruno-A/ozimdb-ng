@@ -65,6 +65,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final EngineDatabase database;
     private final DatabaseState base;
     private final LogTransaction logTransaction;
+    private final Thread owner;
 
     private final Map<ClassId, SchemaDescriptor> stagedDescriptors = new TreeMap<>();
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
@@ -73,7 +74,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final Map<Oid, IRObject> stagedDeletes = new TreeMap<>();
     private final IdentityHashMap<Object, Oid> identity = new IdentityHashMap<>();
     private final Map<Oid, Object> loaded = new HashMap<>();
-    private final EngineIndexRegistry indexRegistry = new EngineIndexRegistry();
+    private final EngineIndexRegistry indexRegistry = new EngineIndexRegistry(this);
 
     private State state = State.ACTIVE;
     private boolean writerReleased;
@@ -85,6 +86,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         this.database = database;
         this.base = base;
         this.logTransaction = logTransaction;
+        this.owner = Thread.currentThread();
     }
 
     static EngineWriteTransaction begin(EngineSession session, EngineDatabase database) {
@@ -94,6 +96,10 @@ final class EngineWriteTransaction implements WriteTransaction {
         }
         boolean writerAcquired = false;
         try {
+            if (database.writerIsOwnedByCurrentThread()) {
+                throw EngineFailures.writerReentered(
+                        database.directory(), database.databaseUuid(), database.writerTimeout());
+            }
             try {
                 if (!database.tryAcquireWriter()) {
                     throw EngineFailures.writerTimeout(
@@ -126,6 +132,7 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     @Override
     public TransactionId id() {
+        ThreadConfinement.require(owner, database, null, "write transaction", "id");
         return TransactionId.of(logTransaction.transactionId());
     }
 
@@ -348,6 +355,7 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     @Override
     public void close() {
+        ThreadConfinement.require(owner, database, null, "write transaction", "close");
         if (state != State.ACTIVE) {
             return;
         }
@@ -668,7 +676,8 @@ final class EngineWriteTransaction implements WriteTransaction {
         session.transactionFinished(this);
     }
 
-    private void requireActive(String operation) {
+    void requireActive(String operation) {
+        ThreadConfinement.require(owner, database, null, "write transaction", operation);
         if (state != State.ACTIVE) {
             throw EngineFailures.transactionClosed(
                     database.directory(), database.databaseUuid(), id(), state.name());

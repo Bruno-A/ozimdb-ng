@@ -68,6 +68,8 @@ Build-cache output reuse is disabled so `clean acceptance` rebuilds from source.
    genesis checkpoint and initial `MANIFEST` before returning a handle.
 
 A consumer requires the `ozimdb` aggregate module and never an internal
-implementation module. `Database.session()` reports that session support belongs
-to the SWMR milestone; safe creation, reopen of a valid database, and close are
-implemented.
+implementation module. Sessions and their read/write transactions are
+implemented: a read transaction pins one immutable committed snapshot, writers
+serialize fairly behind `writerTimeout`, a write transaction keeps a private
+overlay, and sessions and transactions are thread-confined. Safe creation,
+reopen of a valid database, and close are implemented.

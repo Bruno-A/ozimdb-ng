@@ -18,6 +18,11 @@ public interface ReadTransaction extends AutoCloseable {
      * Returns the transaction ID identifying this transaction's snapshot.
      *
      * @return the snapshot transaction ID
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     TransactionId snapshotTransactionId();
 
@@ -35,6 +40,9 @@ public interface ReadTransaction extends AutoCloseable {
      *         requested type has no Runtime Java Binding in this snapshot
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     <T> T get(Oid oid, Class<T> type);
 
@@ -45,6 +53,9 @@ public interface ReadTransaction extends AutoCloseable {
      * @param <T> the requested type
      * @return an immutable query builder
      * @throws UnsupportedOperationException until the Query/Index milestone implements queries
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     <T> Query<T> query(Class<T> type);
 
@@ -52,6 +63,9 @@ public interface ReadTransaction extends AutoCloseable {
      * Returns the schema catalog captured for this snapshot.
      *
      * @return the immutable schema catalog
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     SchemaCatalog schemas();
 
@@ -59,11 +73,18 @@ public interface ReadTransaction extends AutoCloseable {
      * Returns the index catalog captured for this snapshot.
      *
      * @return the immutable index catalog
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     IndexCatalog indexes();
 
     /**
      * Closes this read transaction and releases its snapshot.
+     *
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that started this
+     *         transaction
      */
     @Override
     void close();

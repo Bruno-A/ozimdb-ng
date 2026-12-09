@@ -17,13 +17,21 @@ final class EngineIndexRegistry implements IndexRegistry {
             "Index definitions arrive with the Query/Index milestone; "
                     + "the Durable Core tracer persists scalar objects only";
 
+    private final EngineWriteTransaction transaction;
+
+    EngineIndexRegistry(EngineWriteTransaction transaction) {
+        this.transaction = transaction;
+    }
+
     @Override
     public IndexId define(org.ozim.db.api.index.IndexDefinition definition) {
+        transaction.requireActive("define");
         throw new UnsupportedOperationException(UNSUPPORTED);
     }
 
     @Override
     public void drop(IndexId indexId) {
+        transaction.requireActive("drop");
         throw new UnsupportedOperationException(UNSUPPORTED);
     }
 }

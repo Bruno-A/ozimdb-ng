@@ -16,15 +16,18 @@ import org.ozim.db.api.WriteTransaction;
 final class EngineSession implements Session {
 
     private final EngineDatabase database;
+    private final Thread owner;
     private final Set<Object> transactions = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean closed;
 
     EngineSession(EngineDatabase database) {
         this.database = database;
+        this.owner = Thread.currentThread();
     }
 
     @Override
     public ReadTransaction read() {
+        requireOwner("read");
         requireOpen();
         if (!database.acquireTransactionSlot()) {
             throw EngineFailures.databaseClosed(
@@ -42,6 +45,7 @@ final class EngineSession implements Session {
 
     @Override
     public WriteTransaction write() {
+        requireOwner("write");
         requireOpen();
         EngineWriteTransaction transaction = EngineWriteTransaction.begin(this, database);
         transactions.add(transaction);
@@ -50,6 +54,7 @@ final class EngineSession implements Session {
 
     @Override
     public void close() {
+        requireOwner("close");
         if (closed) {
             return;
         }
@@ -63,6 +68,10 @@ final class EngineSession implements Session {
     void transactionFinished(Object transaction) {
         transactions.remove(transaction);
         database.transactionFinished();
+    }
+
+    private void requireOwner(String operation) {
+        ThreadConfinement.require(owner, database, null, "session", operation);
     }
 
     private void requireOpen() {

@@ -19,6 +19,8 @@ public interface Session extends AutoCloseable {
      * @throws LifecycleException with {@link ErrorCode#SESSION_CLOSED} after the
      *         session closed, or {@link ErrorCode#DATABASE_CLOSED} after the
      *         database closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that created this session
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
      *         after an ambiguous durable outcome; close and reopen to reconcile it
      */
@@ -33,6 +35,8 @@ public interface Session extends AutoCloseable {
      *         serialized writer slot becomes available, {@link ErrorCode#SESSION_CLOSED}
      *         after the session closed, or {@link ErrorCode#DATABASE_CLOSED} after
      *         the database closed
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that created this session
      * @throws TransactionException when the durable reservation fails, with the
      *         mapped transaction code
      * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
@@ -46,6 +50,8 @@ public interface Session extends AutoCloseable {
      *
      * @throws LifecycleException with {@link ErrorCode#ACTIVE_TRANSACTIONS} while
      *         a transaction is still active
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
+     *         when called from a thread other than the one that created this session
      */
     @Override
     void close();

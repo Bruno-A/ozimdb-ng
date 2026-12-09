@@ -8,8 +8,18 @@
 
 **Milestone:** Durable Core
 
-- [ ] Concurrent readers retain one pinned snapshot and never observe partial or mixed commits.
-- [ ] Writers serialize fairly, honor `writerTimeout`, and fail with `WRITER_TIMEOUT` on bounded contention.
-- [ ] A write transaction sees its private staged mutations; other sessions and readers do not.
-- [ ] Rollback discards the complete overlay; successful commit publishes only after durable terminal records.
-- [ ] Sessions/transactions are thread-confined, `Database` remains thread-safe, and closing reads releases snapshot resources.
+- [x] Concurrent readers retain one pinned snapshot and never observe partial or mixed commits.
+- [x] Writers serialize fairly, honor `writerTimeout`, and fail with `WRITER_TIMEOUT` on bounded contention.
+- [x] A write transaction sees its private staged mutations; other sessions and readers do not.
+- [x] Rollback discards the complete overlay; successful commit publishes only after durable terminal records.
+- [x] Sessions/transactions are thread-confined, `Database` remains thread-safe, and closing reads releases snapshot resources.
+
+## Comments
+
+- 2026-12-10: Implemented the SWMR contract on top of the ticket-06 engine. `EngineSession`, `EngineReadTransaction`, and `EngineWriteTransaction` now record their owner thread and reject every foreign call through `ThreadConfinement` with `LifecycleException` / `THREAD_CONFINEMENT_VIOLATION` before any state is read, any slot is acquired, or any snapshot is released; `id()` and both `close()` methods are guarded as well, and the index registry reuses the transaction guard. Public javadoc names the failure on `Session`, `ReadTransaction`, `WriteTransaction`, and the two registries; no signature, module, or baseline change was needed.
+
+- 2026-12-10: The writer position is now a fair `Semaphore` with explicit owner tracking instead of the reentrant lock. A reentrant lock let one thread hold two live write transactions at once; the second transaction captured its base state before the first published, so its commit would have published a state built from the stale base and silently dropped the first commit. A same-thread reentry now fails immediately with `WRITER_TIMEOUT`, while queued writers are still granted FIFO and honor the configured `writerTimeout`.
+
+- 2026-12-10: Acceptance evidence is `SwmrAcceptanceTest` driving the real engine in child JVMs on a real module path through a class-path application fixture. Five cases prove a pinned snapshot across three commits with a fresh reader seeing the whole new state; read-your-writes, other-session invisibility, and complete-overlay rollback for updates, puts, deletes, and schema registrations; four concurrent readers against thirty committing generations with no mixed pair and one reader pinned across the whole run; `WRITER_TIMEOUT` after the configured bound, FIFO acquisition order, and immediate same-thread rejection with the original transaction still committing once; and all nineteen confined entry points rejected from foreign threads followed by owner-side success, including that a rejected close invalidates and releases nothing. `CommitBindingAcceptanceTest` remains the durable-terminal-before-publication evidence. `./gradlew acceptanceTest`, `./gradlew checkApiCompatibility` (additions `[]`), and `./gradlew qualifiedAcceptance` pass.
+
+- 2026-12-10: Retained scope. Pinned read snapshots stay valid without a reference count because committed states are immutable and shared; only checkpoint-generation retention can add a release mechanism (ticket 08). Read-only inspection of a poisoned handle stays with ticket 09, and durable fault ordering with ticket 10.

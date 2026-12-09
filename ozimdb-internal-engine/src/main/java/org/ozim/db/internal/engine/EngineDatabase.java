@@ -3,6 +3,8 @@ package org.ozim.db.internal.engine;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.ozim.db.api.Database;
@@ -35,13 +37,14 @@ final class EngineDatabase implements Database {
     private final IntegrityKeys integrityKeys;
     private final DurabilityProfile durabilityProfile;
     private final Duration writerTimeout;
-    private final ReentrantLock writerLock = new ReentrantLock(true);
     private final ReentrantLock lifecycleLock = new ReentrantLock();
+    private final Semaphore writerGate = new Semaphore(1, true);
     private final AtomicInteger activeTransactions = new AtomicInteger();
     private final ReentrantLock closeLock = new ReentrantLock();
 
     private volatile DatabaseState state;
     private volatile State lifecycle = State.OPEN;
+    private volatile Thread writerOwner;
     private volatile boolean poisoned;
 
     EngineDatabase(
@@ -174,14 +177,22 @@ final class EngineDatabase implements Database {
 
     boolean tryAcquireWriter() throws InterruptedException {
         long millis = writerTimeout.toMillis();
-        if (millis <= 0) {
-            return writerLock.tryLock();
+        boolean acquired = millis <= 0
+                ? writerGate.tryAcquire()
+                : writerGate.tryAcquire(millis, TimeUnit.MILLISECONDS);
+        if (acquired) {
+            writerOwner = Thread.currentThread();
         }
-        return writerLock.tryLock(millis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        return acquired;
+    }
+
+    boolean writerIsOwnedByCurrentThread() {
+        return writerOwner == Thread.currentThread();
     }
 
     void releaseWriter() {
-        writerLock.unlock();
+        writerOwner = null;
+        writerGate.release();
     }
 
     boolean acquireTransactionSlot() {

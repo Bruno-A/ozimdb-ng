@@ -1,6 +1,6 @@
 # OZimDB MVP Implementation Handoff
 
-Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, basic close, the scalar schema/value codec, and the scalar graph tracer with sessions and read/write transactions implemented; checkpoints, recovery, and the crash matrix still pending).
+Status: Foundation milestone implemented; Durable Core in progress (version-1 mutation log, safe creation, genesis publication, Directory Lease, basic close, the scalar schema/value codec, the scalar graph tracer with sessions and read/write transactions, and SWMR snapshot/serialized-writer behavior implemented; checkpoints, recovery, and the crash matrix still pending).
 
 This document is a pointer-based entry point. The authoritative decisions live in the linked specification, contracts, ADRs, glossary, and resolved tickets; this index does not duplicate them.
 
@@ -82,7 +82,7 @@ The approved blockers-first vertical-slice graph is published under [`.scratch/o
 04 ✓
  ├─ 05 ✓ ─┐
  └─ 12a ✓ ┴─ 06 ✓  scalar graph tracer
-              └─ 07  SWMR snapshots, serialized writers, write overlay
+              └─ 07 ✓  SWMR snapshots, serialized writers, write overlay
                   └─ 08  non-genesis checkpoint capture, publication policy, signed anchors
                       └─ 09  recovery, tail repair, poison, close failure
                           └─ 10  crash matrix, subprocess lease gate
@@ -101,6 +101,8 @@ Ticket 12a implements the scalar schema and value codec in `ozimdb.internal.sche
 
 Ticket 06 implements the scalar graph tracer. `org.ozim.db.internal.schema.runtime` is the schema module's third qualified export: it maps scalar Java types, resolves and retains descriptors, holds the live `ClassBinding`/`FieldBinding`, captures a POJO through its registered accessors, and hydrates a POJO shell through its no-arg constructor. The engine now implements `Session`, `ReadTransaction`, and `WriteTransaction`: a read transaction captures one immutable committed state; a write transaction stages schema and object changes in a private overlay, serializes writers with `writerTimeout`, appends canonical `SCHEMA_DEFINE` and ascending-OID object records through the scalar codec, advances the mode-correct integrity chain, forces the terminal, and only then publishes the new state. Rollback and close without commit abort the reservation and discard the overlay; a graph-capture failure marks the transaction rollback-only, and an unprovable terminal poisons the handle for new sessions. Reopen replays only committed transactions and reconstructs the retained descriptors and objects; Runtime Java Bindings are reconstructed by explicit idempotent re-registration, so a read transaction hydrates only after that rebind (startup re-registration remains with ticket 13). The tracer deliberately rejects records, inheritance, references, containers, adapters, renames, and migration paths; queries and index definitions remain explicit `UnsupportedOperationException` boundaries, and replay rejects committed index records rather than silently dropping them.
 
-Non-genesis checkpoint capture and publication policy (ticket 08), recovery and crash-tail repair (ticket 09), SWMR snapshot breadth and the public poison state (ticket 07/09), and the deterministic crash matrix with subprocess lease tests (ticket 10) are not implemented yet.
+Ticket 07 implements SWMR snapshots, serialized writers, and thread confinement on top of the ticket-06 engine. `EngineSession`, `EngineReadTransaction`, and `EngineWriteTransaction` record their owner thread and reject foreign calls with `THREAD_CONFINEMENT_VIOLATION` before any state is touched; public javadoc names that failure. The writer position is a fair `Semaphore` with explicit owner tracking, so queued writers are granted FIFO within `writerTimeout`, and a second write transaction opened by the writer's own thread fails immediately with `WRITER_TIMEOUT` instead of publishing a state built from a stale base. `SwmrAcceptanceTest` proves pinned snapshots across commits, private overlays, overlay rollback, concurrent readers with no mixed pairs, writer fairness and timeout, and every confined entry point rejecting foreign threads.
 
-Begin with ticket **07 — SWMR snapshots, serialized writers, and the write overlay**, followed by ticket 08 (non-genesis publication), ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.
+Non-genesis checkpoint capture and publication policy (ticket 08), recovery and crash-tail repair (ticket 09), poisoned-handle read-only inspection (ticket 09), and the deterministic crash matrix with subprocess lease tests (ticket 10) are not implemented yet.
+
+Begin with ticket **08 — non-genesis checkpoint capture, publication policy, and signed anchors**, followed by ticket 09 (recovery), and ticket 10 (the crash matrix and subprocess lease gate). Do not claim the Durable Core gate until ticket 10's crash matrix and ticket 11's qualified evidence are complete.

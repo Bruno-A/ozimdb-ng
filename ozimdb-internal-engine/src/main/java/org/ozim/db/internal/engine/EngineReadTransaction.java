@@ -24,24 +24,26 @@ final class EngineReadTransaction implements ReadTransaction {
     private final EngineSession session;
     private final EngineDatabase database;
     private final DatabaseState snapshot;
+    private final Thread owner;
     private boolean closed;
 
     EngineReadTransaction(EngineSession session, EngineDatabase database, DatabaseState snapshot) {
         this.session = session;
         this.database = database;
         this.snapshot = snapshot;
+        this.owner = Thread.currentThread();
     }
 
     @Override
     public TransactionId snapshotTransactionId() {
-        requireOpen();
+        requireOpen("snapshotTransactionId");
         long transactionId = snapshot.lastCommittedTransactionId();
         return transactionId == 0 ? TransactionId.genesis() : TransactionId.of(transactionId);
     }
 
     @Override
     public <T> T get(Oid oid, Class<T> type) {
-        requireOpen();
+        requireOpen("get");
         if (type == null) {
             throw new IllegalArgumentException("Requested Java type cannot be null");
         }
@@ -70,25 +72,26 @@ final class EngineReadTransaction implements ReadTransaction {
 
     @Override
     public <T> Query<T> query(Class<T> type) {
-        requireOpen();
+        requireOpen("query");
         throw new UnsupportedOperationException(
                 "Query support arrives with the Query/Index milestone; the Durable Core tracer loads by OID only");
     }
 
     @Override
     public SchemaCatalog schemas() {
-        requireOpen();
+        requireOpen("schemas");
         return snapshot.catalog();
     }
 
     @Override
     public IndexCatalog indexes() {
-        requireOpen();
+        requireOpen("indexes");
         return DatabaseState.emptyIndexCatalog();
     }
 
     @Override
     public void close() {
+        ThreadConfinement.require(owner, database, null, "read transaction", "close");
         if (closed) {
             return;
         }
@@ -96,7 +99,8 @@ final class EngineReadTransaction implements ReadTransaction {
         session.transactionFinished(this);
     }
 
-    private void requireOpen() {
+    private void requireOpen(String operation) {
+        ThreadConfinement.require(owner, database, null, "read transaction", operation);
         if (closed) {
             throw EngineFailures.transactionClosed(
                     database.directory(), database.databaseUuid(), null, "CLOSED");
