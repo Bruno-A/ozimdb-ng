@@ -1,6 +1,7 @@
 import groovy.json.JsonOutput
 import java.util.Properties
 import org.gradle.api.artifacts.dsl.LockMode
+import org.gradle.process.JavaForkOptions
 import org.ozimdb.buildsupport.CheckApiCompatibility
 import org.ozimdb.buildsupport.RunJmhBenchmark
 import org.ozimdb.buildsupport.UpdateApiBaseline
@@ -435,6 +436,17 @@ val benchmarkFull = tasks.register("benchmarkFull") {
     dependsOn(benchmarkFullRun, writeBenchmarkFullEvidence)
 }
 
+// The acceptance suite and the fixture runner resolve the project modules the
+// same way, so the mapping lives in one place.
+fun moduleSystemProperties(task: JavaForkOptions) {
+    task.systemProperty("ozimdb.javaExecutable", buildJavaLauncher.get().executablePath.asFile.absolutePath)
+    moduleProjects.forEach { (projectName, moduleName) ->
+        val artifact = project(":$projectName").tasks.named<Jar>("jar").get().archiveFile.get().asFile
+        task.systemProperty("ozimdb.module.$projectName", artifact.absolutePath)
+        task.systemProperty("ozimdb.moduleName.$projectName", moduleName)
+    }
+}
+
 val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     description = "Runs black-box acceptance checks against the built module artifacts."
     group = "verification"
@@ -450,16 +462,39 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
-    systemProperty("ozimdb.javaExecutable", buildJavaLauncher.get().executablePath.asFile.absolutePath)
     systemProperty(
         "ozimdb.logFixtureClasses",
         logFixture.java.destinationDirectory.get().asFile.absolutePath,
     )
+    moduleSystemProperties(this)
+}
 
-    moduleProjects.forEach { (projectName, moduleName) ->
-        val artifact = project(":$projectName").tasks.named<Jar>("jar").get().archiveFile.get().asFile
-        systemProperty("ozimdb.module.$projectName", artifact.absolutePath)
-        systemProperty("ozimdb.moduleName.$projectName", moduleName)
+// The fixture runner compiles one inline fixture and runs it in a child JVM on
+// the real module path, outside the test suite. The fixture sources live inside
+// the acceptance suite as inline text blocks, so this is the fast way to
+// exercise one scenario while building it.
+val runFixture = tasks.register<JavaExec>("runFixture") {
+    group = "verification"
+    description = "Runs one acceptance fixture scenario: -Pfixture=name -Pargs=arguments."
+
+    dependsOn(":compileAcceptanceTestJava", moduleJarTasks)
+    classpath = acceptanceTest.runtimeClasspath
+    mainClass.set("org.ozimdb.storage.FixtureLauncher")
+    moduleSystemProperties(this)
+
+    val fixtureProperties = providers
+    val fixtureDirectory = layout.buildDirectory.dir("fixture-run")
+    doFirst {
+        val fixture = fixtureProperties.gradleProperty("fixture").orNull
+        if (fixture.isNullOrBlank()) {
+            throw GradleException("runFixture needs -Pfixture=<name>")
+        }
+        val arguments = fixtureProperties.gradleProperty("args").orElse("").get()
+            .split(" ")
+            .filter { it.isNotBlank() }
+        val directory = fixtureDirectory.get().asFile
+        directory.deleteRecursively()
+        setArgs(listOf(fixture, directory.absolutePath) + arguments)
     }
 }
 

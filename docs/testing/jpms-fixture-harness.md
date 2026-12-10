@@ -24,6 +24,23 @@ consumer reads an unqualified exported package, but a package that is
 qualified-exported to the engine and to test support — the durable-storage seam
 among them — stays invisible to it and fails with `IllegalAccessError`.
 
+## Running one fixture outside the suite
+
+The fixture sources are inline text blocks inside the acceptance suite, so a
+scenario can otherwise only be reached through a JUnit run. The `runFixture`
+task compiles one inline fixture and runs it in a child JVM on the real module
+path, which is the fast way to exercise a scenario while building it:
+
+```bash
+./gradlew runFixture -Pfixture=crash -Pargs="NONE tx-begin-force-before run"
+```
+
+The fixture names are `checkpoint`, `creation`, `crash`, `lease`, `recovery`,
+`swmr`, and `tracer`. The workspace directory becomes the fixture's first
+argument, exactly as in a test, and the task clears it before every run. The
+task prints the fixture's `key=value` output and fails on a nonzero exit code
+or a missing `scenario.ok=true` marker.
+
 ## Technique
 
 - Compile each fixture module at test time with

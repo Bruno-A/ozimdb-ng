@@ -21,7 +21,7 @@ import org.ozimdb.jpms.ModulePathProcess;
  */
 final class CrashMatrixFixture {
 
-    private static final String MAIN = "org.ozimdb.test.crash.CrashMain";
+    static final String MAIN = "org.ozimdb.test.crash.CrashMain";
     private static final Map<Path, Path> COMPILED = new ConcurrentHashMap<>();
 
     private CrashMatrixFixture() {

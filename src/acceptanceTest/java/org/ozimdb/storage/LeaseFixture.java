@@ -19,7 +19,7 @@ import org.ozimdb.jpms.ModulePathProcess;
  */
 final class LeaseFixture {
 
-    private static final String MAIN = "org.ozimdb.test.lease.LeaseMain";
+    static final String MAIN = "org.ozimdb.test.lease.LeaseMain";
     private static final Map<Path, Path> COMPILED = new ConcurrentHashMap<>();
 
     private LeaseFixture() {
