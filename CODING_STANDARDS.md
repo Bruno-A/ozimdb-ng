@@ -8,8 +8,10 @@ spend itself re-checking by eye.
 
 An accepted contract outranks the code. When an implementation must diverge, the
 same change amends the contract (or the addendum that refines it) and says why.
-Name the clause a descriptor or signature implements when the link is not
-obvious.
+A change to the public error taxonomy amends
+`docs/api/public-api-contract.md` in that same change: a ticket comment records
+the divergence, it does not amend the contract. Name the clause a descriptor or
+signature implements when the link is not obvious.
 
 ## Public API
 

@@ -8,6 +8,22 @@ The acceptance suite runs on the class path, because it reaches package-private
 members with `setAccessible` and shares packages with the API. Real module-path
 behaviour is therefore proven in child JVMs, not in the suite's own process.
 
+## The engine provider needs a module path
+
+No module ships a `META-INF/services` descriptor for `EngineProvider`, so the
+service is resolved by the module system alone. A **class-path consumer cannot
+open a database**: `ServiceLoader` finds no provider and the open fails with
+`INVALID_CONFIGURATION`. Every consumer of the public API therefore runs on a
+real module path — the acceptance fixtures, the class-path application
+fixtures, and the JMH benchmarks alike. The benchmark task puts the project
+jars on the module path and keeps only the benchmark classes and JMH itself on
+the class path.
+
+The same module path also carries the **qualified exports**: a class-path
+consumer reads an unqualified exported package, but a package that is
+qualified-exported to the engine and to test support — the durable-storage seam
+among them — stays invisible to it and fails with `IllegalAccessError`.
+
 ## Technique
 
 - Compile each fixture module at test time with

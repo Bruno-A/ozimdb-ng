@@ -344,7 +344,7 @@ fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<
         // The project modules stay on the real module path, so the engine
         // provider is resolved by the module system exactly as an application
         // resolves it. Only the benchmark classes and JMH itself are on the
-        // class path.
+        // class path. See docs/testing/jpms-fixture-harness.md.
         classpath = benchmarkSourceSet.runtimeClasspath.minus(files(benchmarkModulePath))
         jvmArgs("--module-path", benchmarkModulePath.joinToString(File.pathSeparator))
         jvmArgs("--add-modules", "ALL-MODULE-PATH")

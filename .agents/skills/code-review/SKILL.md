@@ -75,6 +75,13 @@ If a reviewer cannot start — the provider is unavailable, the model is rate-li
 - The path or fetched contents of the spec.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 
+**Bound the spec read.** Name at most three spec files, and prefer the ticket's own
+`**Governed by:**` pointer over a hand-picked list: read the ticket, then the
+decisions it names, and stop there. An unbounded fan-out spends the sub-agent's
+whole context on reading and can kill the axis outright. When the ticket names
+more decisions than the budget allows, say which ones were left unread in the
+prompt so the report can qualify its coverage.
+
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
 ### 5. Aggregate
