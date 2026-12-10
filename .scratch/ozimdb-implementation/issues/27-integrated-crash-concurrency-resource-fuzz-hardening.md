@@ -4,6 +4,8 @@
 
 **Blocked by:** 26 — CLI, Windows offline posture, and History/Audit gate.
 
+**Governed by:** [Crash Test Matrix](../../ozimdb-mvp/issues/11-crash-test-matrix.md), [Unknown Outcome and Recovery Protocol](../../ozimdb-mvp/issues/22-unknown-outcome-recovery-protocol.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Hardening

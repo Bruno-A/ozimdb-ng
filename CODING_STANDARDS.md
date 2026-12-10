@@ -24,6 +24,22 @@ obvious.
 - A diagnostic a user must act on carries the action, not only the failure name:
   `opens <package> to ozimdb.api`, `require the ozimdb aggregate`.
 
+## Durability outcomes
+
+- A durable operation reports a definitive failure only when the failure
+  happened before the bytes that make the outcome observable were written. Once
+  those bytes are written, the outcome is ambiguous whatever the later force,
+  rename, or sync did, so the operation reports the ambiguous code and poisons
+  the handle. The force sites around one append are separate outcomes: the
+  failure of a force before the terminal bytes are written leaves the terminal
+  absent, and the failure of a force after them leaves the terminal present but
+  unproved.
+- A failure that provably had no effect is definitive; a failure whose effect
+  cannot be proved is ambiguous. The two never share a code.
+- A handle that failed definitively re-reports that same definitive cause and
+  never reports the code reserved for a closed handle; a poisoned handle keeps
+  the original failure as the cause of every later blocked operation.
+
 ## Modules
 
 - A descriptor changes only with the contract clause that authorises the change.
@@ -74,3 +90,7 @@ The named check owns each of these; do not re-review them by eye.
 - Deterministic manifests: `ModuleManifestAcceptanceTest` and
   `ApiManifestAcceptanceTest`.
 - Evidence retention: `verifyAcceptanceEvidence`.
+- A `MutationLogFailure` constant nothing throws, and an engine branch over a
+  constant nothing throws: `MutationLogFailureTaxonomyAcceptanceTest`.
+- An implementation ticket that names no governing decision, or a governing
+  decision that does not exist: `TicketEvidenceAcceptanceTest`.

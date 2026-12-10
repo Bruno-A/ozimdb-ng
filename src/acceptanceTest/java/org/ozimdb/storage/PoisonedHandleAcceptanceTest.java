@@ -16,6 +16,20 @@ class PoisonedHandleAcceptanceTest {
     static Path workspace;
 
     @Test
+    void aCommitThatProvablyWroteNothingReportsADefinitiveFailureAndNoPoison() throws Exception {
+        ModulePathProcess.Result result = RecoveryFixture.run(
+                workspace, database("definitive-commit"), "scenario=definitive-commit");
+
+        assertEquals("COMMIT_FAILED", result.property("commit.code"),
+                "A commit whose record provably had no effect is a definitive failure");
+        assertEquals("COMMIT_FAILED", result.property("newSession.code"),
+                "A definitively failed handle re-reports its cause instead of poisoning");
+        assertEquals("1", result.property("reopen.aborts"), "Reopen resolves the reservation once");
+        assertEquals("3", result.property("reopen.nextTransaction"), "The consumed identity is never reused");
+        assertEquals("A|1", result.property("reopen.state"), "The uncommitted change never becomes visible");
+    }
+
+    @Test
     void aDurableCommitWithFailedPublicationKeepsPinnedReadsUsableAndReopenAppliesTheTerminal() throws Exception {
         ModulePathProcess.Result result = RecoveryFixture.run(
                 workspace, database("commit"), "scenario=ambiguous-commit");

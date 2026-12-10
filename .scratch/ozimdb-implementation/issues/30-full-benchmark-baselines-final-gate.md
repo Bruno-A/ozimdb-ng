@@ -4,6 +4,8 @@
 
 **Blocked by:** 27 — Integrated crash, concurrency, resource, and fuzz hardening; 28 — Compatibility, documentation, examples, and release packaging; 29 — Qualified platform evidence and Windows CI posture.
 
+**Governed by:** [Benchmark Workloads](../../ozimdb-mvp/issues/13-benchmark-workloads.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Offline History Contract](../../ozimdb-mvp/issues/10-offline-history-contract.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Hardening

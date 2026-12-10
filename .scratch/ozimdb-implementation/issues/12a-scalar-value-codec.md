@@ -4,6 +4,8 @@
 
 **Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions.
 
+**Governed by:** [Schema Value Binary Codec and Adapter Metadata](../../ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md), [Storage Format Contract](../../ozimdb-mvp/issues/04-storage-format-contract.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

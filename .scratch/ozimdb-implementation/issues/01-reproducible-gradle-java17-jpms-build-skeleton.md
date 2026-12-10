@@ -4,6 +4,8 @@
 
 **Blocked by:** None (can start immediately).
 
+**Governed by:** [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Public API and Modules](../../ozimdb-mvp/issues/12-public-api-and-modules.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Foundation

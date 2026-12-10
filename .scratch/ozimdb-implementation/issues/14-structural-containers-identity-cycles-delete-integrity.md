@@ -4,6 +4,8 @@
 
 **Blocked by:** 12 — Durable schema descriptors, bindings, and canonical value codec; 13 — Record/POJO hydration and API-mediated JPMS opening.
 
+**Governed by:** [Graph Traversal and Container Semantics](../../ozimdb-mvp/issues/25-graph-traversal-container-semantics.md), [Record-Only Cycle Policy](../../ozimdb-mvp/issues/16-record-only-cycle-policy.md), [Schema Hydration Metadata](../../ozimdb-mvp/issues/26-schema-hydration-metadata.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

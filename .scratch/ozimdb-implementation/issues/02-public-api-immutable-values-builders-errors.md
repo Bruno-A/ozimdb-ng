@@ -4,6 +4,8 @@
 
 **Blocked by:** 01 — Reproducible Gradle/Java 17/JPMS build skeleton.
 
+**Governed by:** [Public API and Modules](../../ozimdb-mvp/issues/12-public-api-and-modules.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Foundation

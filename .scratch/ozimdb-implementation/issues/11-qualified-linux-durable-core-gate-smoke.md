@@ -4,6 +4,8 @@
 
 **Blocked by:** 10 — Durable Core deterministic crash matrix and subprocess lease gate.
 
+**Governed by:** [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Java 17 Durability Semantics](../../ozimdb-mvp/issues/01-java17-durability-semantics.md), [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md), [Benchmark Workloads](../../ozimdb-mvp/issues/13-benchmark-workloads.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

@@ -4,6 +4,8 @@
 
 **Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Non-genesis checkpoint capture, publication policy, and signed anchors.
 
+**Governed by:** [Unknown Outcome and Recovery Protocol](../../ozimdb-mvp/issues/22-unknown-outcome-recovery-protocol.md), [Aborted Transaction ID Durability](../../ozimdb-mvp/issues/21-aborted-transaction-id-durability.md), [Database Creation and Close Failure Semantics](../../ozimdb-mvp/issues/24-creation-and-close-failure-semantics.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core
@@ -35,7 +37,9 @@
 
 - 2026-12-10: Spec review corrections. The abort path separates its two force sites: a mutation-data force that fails before the terminal is written stays definitive, while a terminal force that fails after the abort bytes are written is ambiguous, because only the next open can resolve whether that terminal exists. The commit path now reports `UNKNOWN_PUBLICATION_OUTCOME` when the commit record is durable but its current-state publication fails, because `COMMIT_FAILED` is reserved for a definitive commit failure with no ambiguous durable effect. A handle that failed definitively re-reports that same definitive cause on every later operation and never reports `DATABASE_CLOSED`, which the lifecycle contract reserves for a known successful close. The accepted abort rule in *Aborted Transaction ID Durability* is amended in this same change to match the taxonomy and close lifecycle that own it, and the public API contract records the same code split. The ticket comment above no longer claims that a second open performs no durable operation; a second open of the repaired log performs no repair operation, while the engine still runs its full confirmation pass on every open.
 
-- 2026-12-10: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (345 acceptance tests).
+- 2026-12-10: Retro corrections. The implementation tree now names the decisions that govern each ticket in a `**Governed by:**` pointer, so an implementer reads the accepted contract rather than only this summary; the pointer is required and resolved by `TicketEvidenceAcceptanceTest`. `AGENTS.md` points at the public API contract, which owns the error taxonomy. `CODING_STANDARDS.md` gains a durability-outcomes rule: a failure is definitive only before the bytes that make the outcome observable are written, and a definitive failure and an ambiguous one never share a code. `MutationLogFailureTaxonomyAcceptanceTest` proves no failure constant is dead, which exposed that `COMMIT_FAILED` was never thrown: the commit path now separates its force sites the same way the abort path does, so a commit whose record provably had no effect reports `COMMIT_FAILED` and fails the handle, while a commit whose bytes are written but unproved reports `UNKNOWN_PUBLICATION_OUTCOME` and poisons it.
+
+- 2026-12-10: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (349 acceptance tests).
 
 - 2026-12-10: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
 

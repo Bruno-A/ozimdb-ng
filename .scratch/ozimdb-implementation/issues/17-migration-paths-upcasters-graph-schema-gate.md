@@ -4,6 +4,8 @@
 
 **Blocked by:** 14 — Structural containers, managed identity, cycles, and delete integrity; 15 — Omission, final-field, constructor, and adapter fidelity; 16 — Compatible schema evolution, renames, and enum changes.
 
+**Governed by:** [Schema Compatibility Matrix](../../ozimdb-mvp/issues/05-schema-compatibility-matrix.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Benchmark Workloads](../../ozimdb-mvp/issues/13-benchmark-workloads.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

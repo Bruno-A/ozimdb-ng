@@ -4,6 +4,8 @@
 
 **Blocked by:** 22 — Index evolution, recovery rebuild, and Query/Index gate; 23 — Full-history integrity verification and key trust; 24 — Offline targets, reconstruction, export, and materialization.
 
+**Governed by:** [Offline History Contract](../../ozimdb-mvp/issues/10-offline-history-contract.md), [Schema Compatibility Matrix](../../ozimdb-mvp/issues/05-schema-compatibility-matrix.md), [Database Creation and Close Failure Semantics](../../ozimdb-mvp/issues/24-creation-and-close-failure-semantics.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** History/Audit

@@ -4,6 +4,8 @@
 
 **Blocked by:** 12 — Durable schema descriptors, bindings, and canonical value codec.
 
+**Governed by:** [JPMS Reflection Hydration](../../ozimdb-mvp/issues/02-jpms-reflection-hydration.md), [Hydration Spike](../../ozimdb-mvp/issues/06-hydration-spike.md), [Schema Hydration Metadata](../../ozimdb-mvp/issues/26-schema-hydration-metadata.md), [Named-Module Accessor Extraction](../../ozimdb-mvp/issues/29-named-module-accessor-extraction.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

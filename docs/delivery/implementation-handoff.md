@@ -76,6 +76,8 @@ These branches are local evidence, not production code:
 
 The approved blockers-first vertical-slice graph is published under [`.scratch/ozimdb-implementation/issues/`](../../.scratch/ozimdb-implementation/issues/). It contains 31 ready-for-agent tickets across the six milestones. Gate tickets are 03, 11, 17, 22, 26, and 30.
 
+Every implementation ticket names the decisions that govern it in a `**Governed by:**` pointer to the decision tree, so an implementer reads the accepted contract that owns the behaviour rather than only the implementation summary. `TicketEvidenceAcceptanceTest` requires the pointer and resolves every decision it names.
+
 ### Durable Core order
 
 ```text

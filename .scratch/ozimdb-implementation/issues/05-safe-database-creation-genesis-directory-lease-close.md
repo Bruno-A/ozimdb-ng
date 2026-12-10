@@ -4,6 +4,8 @@
 
 **Blocked by:** 03 — Foundation bootstrap, module policy, and acceptance baseline; 04 — Version-1 mutation log transactions, segments, and integrity extensions.
 
+**Governed by:** [Database Creation and Close Failure Semantics](../../ozimdb-mvp/issues/24-creation-and-close-failure-semantics.md), [Storage Format Contract](../../ozimdb-mvp/issues/04-storage-format-contract.md), [Java 17 Durability Semantics](../../ozimdb-mvp/issues/01-java17-durability-semantics.md), [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

@@ -4,6 +4,8 @@
 
 **Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 12a — Scalar schema and value codec.
 
+**Governed by:** [Public API and Modules](../../ozimdb-mvp/issues/12-public-api-and-modules.md), [Graph Traversal and Container Semantics](../../ozimdb-mvp/issues/25-graph-traversal-container-semantics.md), [Schema Value Binary Codec and Adapter Metadata](../../ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

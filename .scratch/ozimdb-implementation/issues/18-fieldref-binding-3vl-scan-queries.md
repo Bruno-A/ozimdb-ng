@@ -4,6 +4,8 @@
 
 **Blocked by:** 17 — Migration paths, Upcasters, and Graph/Schema gate.
 
+**Governed by:** [Field Reference Binding](../../ozimdb-mvp/issues/19-field-reference-binding.md), [Null Predicate Semantics](../../ozimdb-mvp/issues/20-null-predicate-semantics.md), [Query Planner Contract](../../ozimdb-mvp/issues/08-query-planner-contract.md), [Named-Module Accessor Extraction](../../ozimdb-mvp/issues/29-named-module-accessor-extraction.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Query/Index

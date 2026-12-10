@@ -4,6 +4,8 @@
 
 **Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 06 — Scalar graph tracer: register, persist, get, commit, reopen; 07 — SWMR snapshots, serialized writers, and write overlay; 08 — Non-genesis checkpoint capture, publication policy, and signed anchors; 09 — Recovery, crash-tail repair, poison, and close failure semantics.
 
+**Governed by:** [Crash Test Matrix](../../ozimdb-mvp/issues/11-crash-test-matrix.md), [Unknown Outcome and Recovery Protocol](../../ozimdb-mvp/issues/22-unknown-outcome-recovery-protocol.md), [Database Creation and Close Failure Semantics](../../ozimdb-mvp/issues/24-creation-and-close-failure-semantics.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

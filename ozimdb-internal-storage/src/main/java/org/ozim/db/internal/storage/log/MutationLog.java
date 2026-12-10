@@ -345,18 +345,49 @@ public final class MutationLog implements Closeable {
         transaction.markTerminalStarted();
         byte[] payload = encodeCommit(request, transaction.mutationCount(), transaction.mutationDigest());
         byte[] frame = Frame.encode(RecordType.COMMIT, 0, transaction.transactionId(), payload);
-        long commitSegment;
         try {
             for (long sequence : transaction.touchedSegments()) {
                 storage.force(segmentFile(sequence));
             }
+        } catch (IOException exception) {
+            // No terminal was written, so the commit definitively did not happen
+            // and the next open aborts the reservation.
+            if (!hasKnownNoEffect(exception)) {
+                poisoned = true;
+                throw new MutationLogException(
+                        MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                        "The mutation data could not be proved durable before the commit",
+                        null,
+                        exception);
+            }
+            throw new MutationLogException(
+                    MutationLogFailure.COMMIT_FAILED,
+                    "The mutation data could not be forced before the commit",
+                    null,
+                    exception);
+        }
+        long commitSegment;
+        try {
             commitSegment = appendFrame(frame);
+        } catch (MutationLogException exception) {
+            if (exception.failure() == MutationLogFailure.IO_ERROR) {
+                throw new MutationLogException(
+                        MutationLogFailure.COMMIT_FAILED,
+                        "The commit record provably had no effect",
+                        null,
+                        exception);
+            }
+            throw exception;
+        }
+        try {
             storage.force(segmentFile(commitSegment));
         } catch (IOException exception) {
+            // The commit bytes are written but not proved durable, so only the
+            // next open can resolve whether the terminal exists.
             poisoned = true;
             throw new MutationLogException(
                     MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
-                    "The commit record could not be forced",
+                    "The commit record could not be proved durable",
                     null,
                     exception);
         }

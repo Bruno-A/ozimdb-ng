@@ -4,6 +4,8 @@
 
 **Blocked by:** 11 — Qualified Linux Durable Core gate and Smoke evidence.
 
+**Governed by:** [Schema Value Binary Codec and Adapter Metadata](../../ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md), [Schema Hydration Metadata](../../ozimdb-mvp/issues/26-schema-hydration-metadata.md), [Schema Compatibility Matrix](../../ozimdb-mvp/issues/05-schema-compatibility-matrix.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

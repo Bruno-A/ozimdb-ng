@@ -4,6 +4,8 @@
 
 **Blocked by:** 25 — OID-preserving State Restore.
 
+**Governed by:** [Offline History Contract](../../ozimdb-mvp/issues/10-offline-history-contract.md), [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** History/Audit

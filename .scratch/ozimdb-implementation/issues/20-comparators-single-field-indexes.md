@@ -4,6 +4,8 @@
 
 **Blocked by:** 18 — FieldRef binding and snapshot-bound 3VL scan queries; 19 — Deterministic sort, pagination, and page-only hydration.
 
+**Governed by:** [Index Key Type and Comparator Contract](../../ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md), [Query Planner Contract](../../ozimdb-mvp/issues/08-query-planner-contract.md), [Field Reference Binding](../../ozimdb-mvp/issues/19-field-reference-binding.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Query/Index

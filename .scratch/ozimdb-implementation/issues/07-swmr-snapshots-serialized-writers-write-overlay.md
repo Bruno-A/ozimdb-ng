@@ -4,6 +4,8 @@
 
 **Blocked by:** 06 — Scalar graph tracer: register, persist, get, commit, reopen.
 
+**Governed by:** [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Aborted Transaction ID Durability](../../ozimdb-mvp/issues/21-aborted-transaction-id-durability.md), [Graph Traversal and Container Semantics](../../ozimdb-mvp/issues/25-graph-traversal-container-semantics.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

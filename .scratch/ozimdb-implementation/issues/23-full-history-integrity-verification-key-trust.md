@@ -4,6 +4,8 @@
 
 **Blocked by:** 22 — Index evolution, recovery rebuild, and Query/Index gate.
 
+**Governed by:** [Integrity Format and Keys](../../ozimdb-mvp/issues/09-integrity-format-and-keys.md), [Offline History Contract](../../ozimdb-mvp/issues/10-offline-history-contract.md), [JDK Crypto Primitives](../../ozimdb-mvp/issues/03-jdk-crypto-primitives.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** History/Audit

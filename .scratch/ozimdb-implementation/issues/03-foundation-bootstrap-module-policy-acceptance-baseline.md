@@ -4,6 +4,8 @@
 
 **Blocked by:** 02 — Exact public API, immutable values, builders, and errors.
 
+**Governed by:** [Public API and Modules](../../ozimdb-mvp/issues/12-public-api-and-modules.md), [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Foundation

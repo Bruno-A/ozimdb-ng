@@ -4,6 +4,8 @@
 
 **Blocked by:** 16 — Compatible schema evolution, renames, and enum changes; 21 — Composite/full-text indexes and deterministic planner.
 
+**Governed by:** [Index Evolution Under Field Removal or Rename](../../ozimdb-mvp/issues/28-index-evolution-field-removal-rename.md), [Unknown Outcome and Recovery Protocol](../../ozimdb-mvp/issues/22-unknown-outcome-recovery-protocol.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Query/Index

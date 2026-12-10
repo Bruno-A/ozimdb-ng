@@ -4,6 +4,8 @@
 
 **Blocked by:** 17 — Migration paths, Upcasters, and Graph/Schema gate; 23 — Full-history integrity verification and key trust.
 
+**Governed by:** [Offline History Contract](../../ozimdb-mvp/issues/10-offline-history-contract.md), [Integrity Format and Keys](../../ozimdb-mvp/issues/09-integrity-format-and-keys.md), [Schema Hydration Metadata](../../ozimdb-mvp/issues/26-schema-hydration-metadata.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** History/Audit

@@ -4,6 +4,8 @@
 
 **Blocked by:** 26 — CLI, Windows offline posture, and History/Audit gate.
 
+**Governed by:** [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md), [Java 17 Durability Semantics](../../ozimdb-mvp/issues/01-java17-durability-semantics.md), [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Hardening

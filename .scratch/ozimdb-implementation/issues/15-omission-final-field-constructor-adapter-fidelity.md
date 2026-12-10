@@ -4,6 +4,8 @@
 
 **Blocked by:** 12 — Durable schema descriptors, bindings, and canonical value codec; 13 — Record/POJO hydration and API-mediated JPMS opening.
 
+**Governed by:** [Transient Annotation and Record Omission](../../ozimdb-mvp/issues/27-transient-annotation-record-omission.md), [Final POJO Field Policy](../../ozimdb-mvp/issues/17-final-pojo-field-policy.md), [Constructor Invariant Policy](../../ozimdb-mvp/issues/18-constructor-invariant-policy.md), [Schema Value Binary Codec and Adapter Metadata](../../ozimdb-mvp/issues/30-schema-value-binary-codec-and-adapter-metadata.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

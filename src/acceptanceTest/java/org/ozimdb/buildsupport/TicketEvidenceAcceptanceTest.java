@@ -50,6 +50,41 @@ class TicketEvidenceAcceptanceTest {
     }
 
     @Test
+    void everyImplementationTicketNamesTheDecisionsThatGovernIt() throws IOException {
+        Path issues = issuesDirectory();
+        List<String> findings = new ArrayList<>();
+        for (Path ticket : sortedTickets(issues)) {
+            List<String> lines = Files.readAllLines(ticket);
+            String pointer = lines.stream()
+                    .filter(line -> line.startsWith("**Governed by:**"))
+                    .findFirst()
+                    .orElse(null);
+            if (pointer == null) {
+                findings.add(ticket.getFileName() + ": names no governing decision ticket");
+                continue;
+            }
+            Matcher matcher = Pattern.compile("\\]\\(([^)]+)\\)").matcher(pointer);
+            boolean any = false;
+            while (matcher.find()) {
+                any = true;
+                Path target = ticket.getParent().resolve(matcher.group(1)).normalize();
+                if (!Files.isRegularFile(target)) {
+                    findings.add(ticket.getFileName() + ": the governing decision " + matcher.group(1)
+                            + " does not exist");
+                }
+            }
+            if (!any) {
+                findings.add(ticket.getFileName() + ": the governing pointer names no decision ticket");
+            }
+        }
+
+        assertTrue(
+                findings.isEmpty(),
+                "Every implementation ticket must name the accepted decisions that govern it, and every "
+                        + "named decision must exist:\n" + String.join("\n", findings));
+    }
+
+    @Test
     void theGuardRecognisesItsOwnEvidenceShapes() {
         assertTrue(TICKED_BOX.matcher("- [x] A requirement.").matches());
         assertTrue(TABLE_HEADER.matcher("| Requirement | Evidence |").matches());

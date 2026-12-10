@@ -118,6 +118,7 @@ final class RecoveryFixtureSources {
                                 case "failed-open-cleanup" -> failedOpenCleanup();
                                 case "reopen-after-failed-open" -> reopenAfterFailedOpen();
                                 case "ambiguous-commit" -> ambiguousCommit();
+                                case "definitive-commit" -> definitiveCommit();
                                 case "definitive-close-abort" -> definitiveCloseAbort();
                                 case "ambiguous-close-abort" -> ambiguousCloseAbort();
                                 case "ambiguous-close-abort-force" -> ambiguousCloseAbortForce();
@@ -233,6 +234,38 @@ final class RecoveryFixtureSources {
                     private static void reopenAfterFailedOpen() throws Exception {
                         try (Database database = open()) {
                             print("reopen.state", read(database, lastOid()));
+                        }
+                    }
+
+                    private static void definitiveCommit() throws Exception {
+                        SeamTrace trace = EngineSeamInjection.record();
+                        Oid person;
+                        try (Database database = open()) {
+                            person = commitPerson(database, "A", 1);
+                            try (Session failing = database.session(); WriteTransaction transaction = failing.write()) {
+                                transaction.update(person, new Person("B", 2));
+                                trace.failBeforeNext("FORCE", ".log", 1);
+                                try {
+                                    transaction.commit();
+                                    print("commit.code", "none");
+                                } catch (OzimdbException exception) {
+                                    print("commit.code", exception.code());
+                                }
+                                print("newSession.code", errorCode(() -> database.session().close()));
+                                int beforeClose = trace.size();
+                                database.close();
+                                printOperationsSince(trace, "failedClose", beforeClose);
+                            }
+                        } finally {
+                            EngineSeamInjection.clear();
+                        }
+                        try (Database database = open()) {
+                            print("reopen.aborts", countFrames(6));
+                            try (Session session = database.session(); WriteTransaction transaction = session.write()) {
+                                print("reopen.nextTransaction", transaction.id().value());
+                                transaction.rollback();
+                            }
+                            print("reopen.state", read(database, person));
                         }
                     }
 

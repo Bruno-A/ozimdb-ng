@@ -4,6 +4,8 @@
 
 **Blocked by:** 18 — FieldRef binding and snapshot-bound 3VL scan queries.
 
+**Governed by:** [Query Planner Contract](../../ozimdb-mvp/issues/08-query-planner-contract.md), [Index Key Type and Comparator Contract](../../ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md), [Null Predicate Semantics](../../ozimdb-mvp/issues/20-null-predicate-semantics.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Query/Index

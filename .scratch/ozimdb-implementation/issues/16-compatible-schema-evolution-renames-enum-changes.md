@@ -4,6 +4,8 @@
 
 **Blocked by:** 12 — Durable schema descriptors, bindings, and canonical value codec; 13 — Record/POJO hydration and API-mediated JPMS opening; 14 — Structural containers, managed identity, cycles, and delete integrity; 15 — Omission, final-field, constructor, and adapter fidelity.
 
+**Governed by:** [Schema Compatibility Matrix](../../ozimdb-mvp/issues/05-schema-compatibility-matrix.md), [Index Evolution Under Field Removal or Rename](../../ozimdb-mvp/issues/28-index-evolution-field-removal-rename.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Graph/Schema

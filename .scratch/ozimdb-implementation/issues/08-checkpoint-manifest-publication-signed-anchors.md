@@ -4,6 +4,8 @@
 
 **Blocked by:** 04 — Version-1 mutation log transactions, segments, and integrity extensions; 05 — Safe database creation, genesis, directory lease, and basic close; 07 — SWMR snapshots, serialized writers, and write overlay.
 
+**Governed by:** [Checkpoint Publication Concurrency and Retry](../../ozimdb-mvp/issues/23-checkpoint-concurrency-and-retry.md), [Storage Format Contract](../../ozimdb-mvp/issues/04-storage-format-contract.md), [Integrity Format and Keys](../../ozimdb-mvp/issues/09-integrity-format-and-keys.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core

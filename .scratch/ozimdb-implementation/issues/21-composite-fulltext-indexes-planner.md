@@ -4,6 +4,8 @@
 
 **Blocked by:** 20 — Fixed comparators and transactional single-field indexes.
 
+**Governed by:** [Query Planner Contract](../../ozimdb-mvp/issues/08-query-planner-contract.md), [Index Key Type and Comparator Contract](../../ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md), [Query API Spike](../../ozimdb-mvp/issues/07-query-api-spike.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Query/Index

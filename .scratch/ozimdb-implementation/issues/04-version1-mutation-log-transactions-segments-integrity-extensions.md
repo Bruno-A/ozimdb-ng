@@ -4,6 +4,8 @@
 
 **Blocked by:** 03 — Foundation bootstrap, module policy, and acceptance baseline.
 
+**Governed by:** [Storage Format Contract](../../ozimdb-mvp/issues/04-storage-format-contract.md), [Aborted Transaction ID Durability](../../ozimdb-mvp/issues/21-aborted-transaction-id-durability.md), [Integrity Format and Keys](../../ozimdb-mvp/issues/09-integrity-format-and-keys.md).
+
 **Status:** ready-for-agent
 
 **Milestone:** Durable Core
