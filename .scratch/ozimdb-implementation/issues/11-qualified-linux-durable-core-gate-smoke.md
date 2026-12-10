@@ -2,7 +2,7 @@
 
 **What to build:** An operator can make the initial strict-local durability claim for one explicitly named Linux x86-64 runtime/filesystem/device profile.
 
-**Blocked by:** 10 — Durable Core deterministic crash matrix and subprocess lease gate.
+**Blocked by:** 10 — Durable Core deterministic crash matrix and subprocess lease gate; 10a, 10b, 10c, 10d — the crash-matrix coverage slices that complete it.
 
 **Governed by:** [Milestone Acceptance Gates](../../ozimdb-mvp/issues/14-milestone-acceptance-gates.md), [Java 17 Durability Semantics](../../ozimdb-mvp/issues/01-java17-durability-semantics.md), [Windows Directory Durability Posture](../../ozimdb-mvp/issues/15-windows-directory-durability.md), [Benchmark Workloads](../../ozimdb-mvp/issues/13-benchmark-workloads.md).
 
