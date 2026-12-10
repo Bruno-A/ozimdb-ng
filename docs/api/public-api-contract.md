@@ -218,6 +218,8 @@ public interface ReadTransaction extends AutoCloseable {
 
 `ReadTransaction` is thread-confined. `close()` is idempotent and releases its pinned Read Snapshot. `get` throws `EntityNotFoundException` with `ENTITY_NOT_FOUND`, or `TYPE_MISMATCH` when the OID does not identify the requested type. Queries are pinned to this transaction's snapshot.
 
+Runtime Java Bindings are not persisted. A reopened handle starts with no binding, so a write transaction registers the identical declaration (an idempotent rebind) before it hydrates or persists, and a read transaction can hydrate only classes bound in the snapshot it pinned; startup rebinding for read-only sessions arrives with ticket 13.
+
 ### 3.4 Write transaction
 
 ```java

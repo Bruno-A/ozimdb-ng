@@ -2,6 +2,15 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+## Layout
+
+Two trees share this tracker, and ticket numbers are per-tree:
+
+- `.scratch/ozimdb-mvp/` is the decision tree: `map.md`, the consolidated `spec.md`, and the resolved decision tickets.
+- `.scratch/ozimdb-implementation/` is the executable tree: one ticket per file under `issues/`, and no `spec.md`. Read the consolidated spec from the decision tree.
+
+`/implement` takes a path from the implementation tree. A bare issue number is ambiguous until its tree is named.
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`

@@ -42,6 +42,8 @@ obvious.
 
 - A test asserts behaviour at a public or JPMS seam, never at internals. A JPMS
   fixture is a real named module on a real module path.
+- Every checked ticket requirement has a named assertion in the acceptance suite;
+  a checkbox without one is unproven.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
 - Retained evidence stays byte-for-byte reproducible: no timestamps, absolute
