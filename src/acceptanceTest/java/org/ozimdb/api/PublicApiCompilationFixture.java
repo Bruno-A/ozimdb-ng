@@ -129,6 +129,10 @@ final class PublicApiCompilationFixture {
         write.close();
     }
 
+    // A generic varargs parameter makes every call site allocate an unchecked
+    // array, and the index builder returns its raw type. Both are the accepted
+    // public shape, so the fixture proves they compile rather than changing them.
+    @SuppressWarnings("unchecked")
     static void querySignatures(FieldAccessor<Model, String> accessor) {
         FieldRef<Model, String> field = FieldRef.field(accessor);
         Predicate<Model> predicate = field.eq("x")
@@ -181,6 +185,7 @@ final class PublicApiCompilationFixture {
                 new IRValue.OpaqueValue(AdapterId.of("adapter"), 1, new byte[0]));
     }
 
+    @SuppressWarnings("unchecked")
     static void indexSignatures(FieldAccessor<Model, String> accessor, Tokenizer tokenizer) {
         IndexDefinition<Model> definition = IndexDefinition.builder(Model.class)
                 .fullText(accessor, tokenizer)

@@ -70,6 +70,12 @@ tasks.withType<JavaCompile>().configureEach {
 val junitVersion = providers.gradleProperty("junitVersion").get()
 val jmhVersion = providers.gradleProperty("jmhVersion").get()
 
+// The test, fixture, and benchmark source sets carry no shipped API, so every
+// compiler warning in them is a defect the gate can refuse. The production
+// modules keep their own warning profile, because the qualified exports make
+// javac report module-path warnings there.
+val strictLint = listOf("-Xlint:all", "-Werror")
+
 val acceptanceTest = sourceSets.create("acceptanceTest")
 
 val buildSupportToolSources = rootProject.file("buildSrc/src/main/java/org/ozimdb/buildsupport")
@@ -89,6 +95,7 @@ acceptanceTest.java.srcDir(stagedBuildSupportToolSources)
 tasks.named<JavaCompile>("compileAcceptanceTestJava") {
     dependsOn(stageBuildSupportToolSources)
     modularity.inferModulePath.set(false)
+    options.compilerArgs.addAll(strictLint)
 }
 
 configurations.named("acceptanceTestImplementation") {
@@ -122,6 +129,7 @@ dependencies {
 
 tasks.named<JavaCompile>("compileLogFixtureJava") {
     modularity.inferModulePath.set(true)
+    options.compilerArgs.addAll(strictLint)
 }
 
 project(":ozimdb-internal-schema") {
@@ -211,6 +219,9 @@ benchmarksProject.dependencies {
     add("benchmarkImplementation", project(":ozimdb-test-support"))
     add("benchmarkImplementation", "org.openjdk.jmh:jmh-core:$jmhVersion")
     add("benchmarkAnnotationProcessor", "org.openjdk.jmh:jmh-generator-annprocess:$jmhVersion")
+}
+benchmarksProject.tasks.named<JavaCompile>("compileBenchmarkJava") {
+    options.compilerArgs.addAll(strictLint)
 }
 
 val moduleProjects = mapOf(

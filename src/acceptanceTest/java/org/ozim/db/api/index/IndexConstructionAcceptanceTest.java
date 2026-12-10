@@ -70,6 +70,12 @@ class IndexConstructionAcceptanceTest {
         assertThrows(UnsupportedOperationException.class, () -> definition.fields().clear());
     }
 
+    /** Creates an accessor array of the given size. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static FieldAccessor<Model, ?>[] accessors(int size) {
+        return (FieldAccessor<Model, ?>[]) new FieldAccessor[size];
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void compositeDefinitionValidatesOnlyArityAndNulls() {
@@ -81,12 +87,12 @@ class IndexConstructionAcceptanceTest {
                 () -> IndexDefinition.builder(Model.class)
                         .composite(NAME, (FieldAccessor<Model, ?>) null));
 
-        FieldAccessor<Model, ?>[] tooMany = new FieldAccessor[33];
+        FieldAccessor<Model, ?>[] tooMany = accessors(33);
         Arrays.fill(tooMany, NAME);
         assertThrows(IllegalArgumentException.class,
                 () -> IndexDefinition.builder(Model.class).composite(tooMany));
 
-        FieldAccessor<Model, ?>[] maximum = new FieldAccessor[32];
+        FieldAccessor<Model, ?>[] maximum = accessors(32);
         Arrays.fill(maximum, NAME);
         assertEquals(32, IndexDefinition.builder(Model.class).composite(maximum).build().fields().size());
         assertEquals(2, IndexDefinition.builder(Model.class).composite(NAME, NAME).build().fields().size());
