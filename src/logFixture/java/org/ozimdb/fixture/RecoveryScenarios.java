@@ -28,28 +28,28 @@ final class RecoveryScenarios {
     private RecoveryScenarios() {
     }
 
-    static void repair(Path directory) throws IOException {
-        repairCase(directory, "short-commit", false, false);
-        repairCase(directory, "partial-begin", false, true);
-        repairCase(directory, "unterminated", true, false);
-        repairCase(directory, "spanning", true, false, NARROW_SEGMENT_SIZE);
-        partialAbort(directory);
+    static void repair(Path directory, IntegrityMode mode) throws IOException {
+        repairCase(directory, "short-commit", false, false, SEGMENT_SIZE, mode);
+        repairCase(directory, "partial-begin", false, true, SEGMENT_SIZE, mode);
+        repairCase(directory, "unterminated", true, false, SEGMENT_SIZE, mode);
+        repairCase(directory, "spanning", true, false, NARROW_SEGMENT_SIZE, mode);
+        partialAbort(directory, mode);
     }
 
-    static void fatal(Path directory) throws IOException {
-        fatalCase(directory, "bad-crc", MutationLogFailure.CRC_MISMATCH);
-        fatalCase(directory, "interior", MutationLogFailure.CORRUPTION);
-        fatalCase(directory, "interior-unterminated", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR);
-        fatalCase(directory, "gap", MutationLogFailure.CORRUPTION);
-        fatalCase(directory, "duplicate", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR);
-        fatalCase(directory, "duplicate-terminal", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR);
-        fatalCase(directory, "link", MutationLogFailure.CORRUPTION);
+    static void fatal(Path directory, IntegrityMode mode) throws IOException {
+        fatalCase(directory, "bad-crc", MutationLogFailure.CRC_MISMATCH, mode);
+        fatalCase(directory, "interior", MutationLogFailure.CORRUPTION, mode);
+        fatalCase(directory, "interior-unterminated", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR, mode);
+        fatalCase(directory, "gap", MutationLogFailure.CORRUPTION, mode);
+        fatalCase(directory, "duplicate", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR, mode);
+        fatalCase(directory, "duplicate-terminal", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR, mode);
+        fatalCase(directory, "link", MutationLogFailure.CORRUPTION, mode);
     }
 
-    static void highWater(Path directory) throws IOException {
+    static void highWater(Path directory, IntegrityMode mode) throws IOException {
         Path scanned = directory.resolve("scanned");
-        seedHighWater(scanned);
-        MutationLog scannedLog = MutationLog.openRecovering(config(scanned, new NioDurableStorage()), null);
+        seedHighWater(scanned, mode);
+        MutationLog scannedLog = MutationLog.openRecovering(config(scanned, new NioDurableStorage(), mode), null);
         printMarks("scanned", scannedLog.highWaterMarks());
         LogTransaction scannedNext = scannedLog.begin();
         LogFixture.print("scanned.nextTransaction", scannedNext.transactionId());
@@ -59,9 +59,9 @@ final class RecoveryScenarios {
         scannedLog.close();
 
         Path anchored = directory.resolve("anchored");
-        seedHighWater(anchored);
+        seedHighWater(anchored, mode);
         HighWaterMarks checkpoint = new HighWaterMarks(10, 1, 5, 4);
-        MutationLog anchoredLog = MutationLog.openRecovering(config(anchored, new NioDurableStorage()), checkpoint);
+        MutationLog anchoredLog = MutationLog.openRecovering(config(anchored, new NioDurableStorage(), mode), checkpoint);
         printMarks("anchored", anchoredLog.highWaterMarks());
         LogTransaction anchoredNext = anchoredLog.begin();
         LogFixture.print("anchored.nextTransaction", anchoredNext.transactionId());
@@ -71,39 +71,40 @@ final class RecoveryScenarios {
         anchoredLog.close();
     }
 
-    private static void repairCase(Path directory, String name, boolean unresolved, boolean partialBegin)
-            throws IOException {
-        repairCase(directory, name, unresolved, partialBegin, SEGMENT_SIZE);
-    }
-
     private static void repairCase(
-            Path directory, String name, boolean unresolved, boolean partialBegin, long segmentSize) throws IOException {
+            Path directory,
+            String name,
+            boolean unresolved,
+            boolean partialBegin,
+            long segmentSize,
+            IntegrityMode mode)
+            throws IOException {
         Path target = directory.resolve(name);
         if (unresolved) {
-            MutationLog log = LogFixture.open(target, IntegrityMode.NONE, new NioDurableStorage(), segmentSize);
+            MutationLog log = LogFixture.open(target, mode, new NioDurableStorage(), segmentSize);
             LogTransaction transaction = log.begin();
             transaction.append(LogFixture.put(1, new byte[10]));
             transaction.append(LogFixture.delete(2));
         } else {
-            seed(target, segmentSize);
+            seed(target, segmentSize, mode);
             if (partialBegin) {
                 appendPartialBegin(target, 3);
             } else {
                 truncateLast(target, 10);
             }
         }
-        LogFixture.print(name + ".before", tail(target));
+        LogFixture.print(name + ".before", tail(target, mode));
         List<byte[]> before = snapshotBytes(target);
         RecordingDurableStorage recorder = RecordingDurableStorage.delegatingTo(new NioDurableStorage());
-        MutationLog recovered = MutationLog.openRecovering(config(target, recorder, segmentSize), null);
-        LogFixture.print(name + ".after", tail(target));
+        MutationLog recovered = MutationLog.openRecovering(config(target, recorder, segmentSize, mode), null);
+        LogFixture.print(name + ".after", tail(target, mode));
         LogFixture.print(name + ".prefixUnchanged", prefixUnchanged(before, snapshotBytes(target)));
         printMarks(name, recovered.highWaterMarks());
         printOperations(name, recorder, target);
         LogFixture.printSegments(name, target);
 
         RecordingDurableStorage second = RecordingDurableStorage.delegatingTo(new NioDurableStorage());
-        MutationLog reopened = MutationLog.openRecovering(config(target, second, segmentSize), null);
+        MutationLog reopened = MutationLog.openRecovering(config(target, second, segmentSize, mode), null);
         LogFixture.print(name + ".secondOperations", second.operations().size());
         LogTransaction next = reopened.begin();
         LogFixture.print(name + ".nextTransaction", next.transactionId());
@@ -112,19 +113,19 @@ final class RecoveryScenarios {
         recovered.close();
     }
 
-    private static void partialAbort(Path directory) throws IOException {
+    private static void partialAbort(Path directory, IntegrityMode mode) throws IOException {
         Path target = directory.resolve("partial-abort");
-        try (MutationLog log = LogFixture.open(target, IntegrityMode.NONE, new NioDurableStorage(), SEGMENT_SIZE)) {
+        try (MutationLog log = LogFixture.open(target, mode, new NioDurableStorage(), SEGMENT_SIZE)) {
             LogTransaction transaction = log.begin();
             transaction.append(LogFixture.put(1, (byte) 1));
             transaction.abort(AbortReason.EXPLICIT_ROLLBACK);
         }
         truncateLast(target, 10);
-        LogFixture.print("partial-abort.before", tail(target));
+        LogFixture.print("partial-abort.before", tail(target, mode));
         List<byte[]> before = snapshotBytes(target);
         RecordingDurableStorage recorder = RecordingDurableStorage.delegatingTo(new NioDurableStorage());
-        MutationLog recovered = MutationLog.openRecovering(config(target, recorder), null);
-        LogFixture.print("partial-abort.after", tail(target));
+        MutationLog recovered = MutationLog.openRecovering(config(target, recorder, mode), null);
+        LogFixture.print("partial-abort.after", tail(target, mode));
         LogFixture.print("partial-abort.prefixUnchanged", prefixUnchanged(before, snapshotBytes(target)));
         printOperations("partial-abort", recorder, target);
         LogFixture.printSegments("partial-abort", target);
@@ -134,11 +135,12 @@ final class RecoveryScenarios {
         recovered.close();
     }
 
-    private static void fatalCase(Path directory, String name, MutationLogFailure expected) throws IOException {
+    private static void fatalCase(
+            Path directory, String name, MutationLogFailure expected, IntegrityMode mode) throws IOException {
         Path target = directory.resolve(name);
         switch (name) {
             case "bad-crc" -> {
-                seed(target, SEGMENT_SIZE);
+                seed(target, SEGMENT_SIZE, mode);
                 List<Path> files = Segments.files(SegmentLayout.directory(target));
                 Path last = files.get(files.size() - 1);
                 byte[] bytes = Segments.read(last);
@@ -146,13 +148,13 @@ final class RecoveryScenarios {
                 Segments.write(last, bytes);
             }
             case "interior" -> {
-                seed(target, NARROW_SEGMENT_SIZE);
+                seed(target, NARROW_SEGMENT_SIZE, mode);
                 List<Path> files = Segments.files(SegmentLayout.directory(target));
                 byte[] bytes = Segments.read(files.get(0));
                 Segments.write(files.get(0), Segments.slice(bytes, 0, bytes.length - 10));
             }
             case "interior-unterminated" -> {
-                seed(target, SEGMENT_SIZE);
+                seed(target, SEGMENT_SIZE, mode);
                 Path first = SegmentLayout.fileFor(SegmentLayout.directory(target), 1);
                 byte[] bytes = Segments.read(first);
                 byte[] header = Segments.slice(bytes, 0, 56);
@@ -175,15 +177,15 @@ final class RecoveryScenarios {
                         Segments.concat(secondHeader, secondBegin));
             }
             case "gap" -> {
-                seed(target, NARROW_SEGMENT_SIZE);
+                seed(target, NARROW_SEGMENT_SIZE, mode);
                 Files.delete(SegmentLayout.fileFor(SegmentLayout.directory(target), 2));
             }
             case "duplicate" -> {
-                seed(target, SEGMENT_SIZE);
+                seed(target, SEGMENT_SIZE, mode);
                 insertDuplicateBegin(target);
             }
             case "duplicate-terminal" -> {
-                seed(target, SEGMENT_SIZE);
+                seed(target, SEGMENT_SIZE, mode);
                 Path segment = SegmentLayout.fileFor(SegmentLayout.directory(target), 1);
                 byte[] bytes = Segments.read(segment);
                 List<Integer> offsets = Segments.frameOffsets(bytes);
@@ -192,7 +194,7 @@ final class RecoveryScenarios {
                 Segments.write(segment, Segments.concat(bytes, Segments.slice(bytes, terminal, length)));
             }
             case "link" -> {
-                seed(target, NARROW_SEGMENT_SIZE);
+                seed(target, NARROW_SEGMENT_SIZE, mode);
                 Path second = SegmentLayout.fileFor(SegmentLayout.directory(target), 2);
                 byte[] bytes = Segments.read(second);
                 Segments.setU64(bytes, 44, 0);
@@ -204,7 +206,7 @@ final class RecoveryScenarios {
         String before = snapshot(target);
         String outcome;
         try {
-            MutationLog log = MutationLog.openRecovering(config(target, new NioDurableStorage()), null);
+            MutationLog log = MutationLog.openRecovering(config(target, new NioDurableStorage(), mode), null);
             log.close();
             outcome = "CLEAN";
         } catch (MutationLogException exception) {
@@ -215,14 +217,15 @@ final class RecoveryScenarios {
         LogFixture.print(name + ".unchanged", before.equals(snapshot(target)));
     }
 
-    private static void seedHighWater(Path directory) throws IOException {
-        MutationLog log = LogFixture.open(directory, IntegrityMode.NONE, new NioDurableStorage(), SEGMENT_SIZE);
+    private static void seedHighWater(Path directory, IntegrityMode mode) throws IOException {
+        IntegrityContext context = IntegrityContext.of(mode);
+        MutationLog log = LogFixture.open(directory, mode, new NioDurableStorage(), SEGMENT_SIZE);
         LogTransaction committed = log.begin();
         long oid = committed.allocateOid();
         long index = committed.allocateIndexId();
         committed.append(new MutationRecord.IndexDefine(index, new byte[] {0, 0, 0, 1}));
         committed.append(LogFixture.put(oid, (byte) 1));
-        committed.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
+        context.commit(committed, 1_700_000_000L);
 
         LogTransaction aborted = log.begin();
         aborted.allocateOid();
@@ -238,14 +241,15 @@ final class RecoveryScenarios {
         unresolved.append(LogFixture.put(2, (byte) 3));
     }
 
-    private static void seed(Path directory, long segmentSize) throws IOException {
-        try (MutationLog log = LogFixture.open(directory, IntegrityMode.NONE, new NioDurableStorage(), segmentSize)) {
+    private static void seed(Path directory, long segmentSize, IntegrityMode mode) throws IOException {
+        IntegrityContext context = IntegrityContext.of(mode);
+        try (MutationLog log = LogFixture.open(directory, mode, new NioDurableStorage(), segmentSize)) {
             LogTransaction first = log.begin();
             first.append(LogFixture.put(1, (byte) 0x01));
-            first.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
+            context.commit(first, 1_700_000_000L);
             LogTransaction second = log.begin();
             second.append(LogFixture.delete(2));
-            second.commit(new CommitRequest(1_700_000_001L, 0, new byte[0]));
+            context.commit(second, 1_700_000_001L);
         }
     }
 
@@ -268,27 +272,28 @@ final class RecoveryScenarios {
                 Segments.slice(content, 0, 80), begin, Segments.slice(content, 80, content.length - 80)));
     }
 
-    private static MutationLogConfig config(Path directory, RecordingDurableStorage storage) {
-        return config(directory, storage, SEGMENT_SIZE);
+    private static MutationLogConfig config(Path directory, RecordingDurableStorage storage, IntegrityMode mode) {
+        return config(directory, storage, SEGMENT_SIZE, mode);
     }
 
-    private static MutationLogConfig config(Path directory, RecordingDurableStorage storage, long segmentSize) {
+    private static MutationLogConfig config(
+            Path directory, RecordingDurableStorage storage, long segmentSize, IntegrityMode mode) {
         return MutationLogConfig.builder(
-                        SegmentLayout.directory(directory), LogFixture.DATABASE_UUID, IntegrityMode.NONE, storage)
+                        SegmentLayout.directory(directory), LogFixture.DATABASE_UUID, mode, storage)
                 .segmentSizeBytes(segmentSize)
                 .build();
     }
 
-    private static MutationLogConfig config(Path directory, NioDurableStorage storage) {
+    private static MutationLogConfig config(Path directory, NioDurableStorage storage, IntegrityMode mode) {
         return MutationLogConfig.builder(
-                        SegmentLayout.directory(directory), LogFixture.DATABASE_UUID, IntegrityMode.NONE, storage)
+                        SegmentLayout.directory(directory), LogFixture.DATABASE_UUID, mode, storage)
                 .segmentSizeBytes(SEGMENT_SIZE)
                 .build();
     }
 
-    private static String tail(Path directory) {
+    private static String tail(Path directory, IntegrityMode mode) {
         try {
-            return MutationLog.inspect(config(directory, new NioDurableStorage())).tailState().name();
+            return MutationLog.inspect(config(directory, new NioDurableStorage(), mode)).tailState().name();
         } catch (MutationLogException exception) {
             return exception.failure().name();
         }

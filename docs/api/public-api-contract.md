@@ -172,6 +172,8 @@ Every builder method returns a new immutable builder. Negative durations and nul
 
 `Database.open` requires an existing real parent and creates only a missing final directory, synchronizing the parent before genesis publication. Existing empty directories initialize; valid databases reopen. Final-path symlinks, non-directories, and unrelated non-OZimDB files fail with `INVALID_DATABASE_DIRECTORY`. Partial genesis fails with `CREATION_INCOMPLETE`; retry is allowed only when no authoritative genesis artifact exists and only empty or recognized probe/`LOCK` residue remains.
 
+The capability probe runs under the Directory Lease before the genesis pair. A probe write, force, move, or directory synchronization that fails before its effect is proved reports `IO_ERROR`; a probe that completes but cannot be verified afterwards reports `PUBLICATION_FAILED`. Both outcomes fail closed and leave only recognized probe/`LOCK` residue.
+
 #### Platform support
 
 `DurabilityProfile` exposes only `strictLocal()` in the MVP. It has no public constructor and no Windows, administrative, or best-effort variant.

@@ -1,6 +1,7 @@
 package org.ozim.db.test.support.storage;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import org.ozim.db.internal.storage.seam.DurableStorage;
 import org.ozim.db.internal.storage.seam.DurableStorageInjection;
@@ -61,17 +62,45 @@ public final class EngineSeamInjection {
     }
 
     /**
-     * Installs a deterministic fault driver.
+     * Installs a deterministic fault driver that also records the ordering.
      *
      * @param plan the fault plan
      * @param recorder the fault recorder
+     * @return the trace of the durable operations the engine performs
      * @throws IllegalArgumentException when an argument is null
      * @throws IllegalStateException when a decorator is already installed
      */
-    public static void fault(FaultPlan plan, FaultRecorder recorder) {
+    public static SeamTrace fault(FaultPlan plan, FaultRecorder recorder) {
+        return fault(plan, recorder, () -> {
+        });
+    }
+
+    /**
+     * Installs a deterministic fault driver that also records the ordering.
+     *
+     * <p>The crash action ends the process at a crash boundary without running
+     * any cleanup path, which is what the crash matrix requires of a
+     * process-crash injection.</p>
+     *
+     * @param plan the fault plan
+     * @param recorder the fault recorder
+     * @param crashAction the action that ends the process at a crash boundary
+     * @return the trace of the durable operations the engine performs
+     * @throws IllegalArgumentException when an argument is null
+     * @throws IllegalStateException when a decorator is already installed
+     */
+    public static SeamTrace fault(FaultPlan plan, FaultRecorder recorder, Runnable crashAction) {
         Objects.requireNonNull(plan, "A fault plan is required");
         Objects.requireNonNull(recorder, "A fault recorder is required");
-        install(seam -> new DurableStorageFaultDriver(seam, plan, recorder));
+        Objects.requireNonNull(crashAction, "A crash action is required");
+        AtomicReference<RecordingDurableStorage> trace = new AtomicReference<>();
+        install(seam -> {
+            DurableStorageFaultDriver driver = new DurableStorageFaultDriver(seam, plan, recorder, crashAction);
+            RecordingDurableStorage recording = new RecordingDurableStorage(driver);
+            trace.set(recording);
+            return recording;
+        });
+        return new SeamTrace(trace);
     }
 
     private static void install(UnaryOperator<DurableStorage> decorator) {

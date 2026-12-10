@@ -3,6 +3,7 @@ package org.ozimdb.buildsupport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -43,6 +44,9 @@ public abstract class VerifyAcceptanceEvidence extends DefaultTask {
     @InputFile
     public abstract RegularFileProperty getBenchmarkRawOutput();
 
+    @InputFile
+    public abstract RegularFileProperty getCrashMatrixLedger();
+
     @InputDirectory
     public abstract DirectoryProperty getTestResultsDirectory();
 
@@ -56,6 +60,7 @@ public abstract class VerifyAcceptanceEvidence extends DefaultTask {
         requireNonEmptyJson(getBenchmarkEvidence().get().getAsFile().toPath());
         requireNonEmptyJson(getBenchmarkResults().get().getAsFile().toPath());
         requireNonEmptyFile(getBenchmarkRawOutput().get().getAsFile().toPath(), "JMH raw output");
+        requireCompleteCrashMatrix(getCrashMatrixLedger().get().getAsFile().toPath());
 
         long xmlReports;
         try (var files = Files.walk(getTestResultsDirectory().get().getAsFile().toPath())) {
@@ -92,6 +97,49 @@ public abstract class VerifyAcceptanceEvidence extends DefaultTask {
     private static void requireNonEmptyFile(java.nio.file.Path path, String description) throws IOException {
         if (!Files.isRegularFile(path) || Files.size(path) == 0) {
             throw new GradleException("Missing or empty " + description + ": " + path);
+        }
+    }
+
+    private static void requireCompleteCrashMatrix(java.nio.file.Path path) throws IOException {
+        requireNonEmptyFile(path, "crash coverage ledger");
+        Map<String, Object> ledger = JsonSupport.readObject(path);
+        if (!"executed".equals(ledger.get("status"))) {
+            throw new GradleException("The crash coverage ledger did not execute every cell: " + path);
+        }
+        List<String> modes = JsonSupport.stringList(ledger.get("integrityModes"), "integrity modes");
+        if (modes.size() != 3) {
+            throw new GradleException("The crash coverage ledger must name the three Integrity Modes: " + path);
+        }
+        List<Map<String, Object>> rows = JsonSupport.objectList(ledger.get("rows"), "crash matrix rows");
+        if (rows.isEmpty()) {
+            throw new GradleException("The crash coverage ledger retains no crash-matrix row: " + path);
+        }
+        int cases = 0;
+        for (Map<String, Object> row : rows) {
+            List<Map<String, Object>> rowCases = JsonSupport.objectList(row.get("cases"), "row cases");
+            if (rowCases.isEmpty()) {
+                throw new GradleException("A crash-matrix row retains no case: " + path);
+            }
+            for (Map<String, Object> rowCase : rowCases) {
+                cases++;
+                List<String> executed = JsonSupport.stringList(rowCase.get("modes"), "case modes");
+                if (executed.size() != modes.size() || !executed.containsAll(modes)) {
+                    throw new GradleException("The crash-matrix case " + rowCase.get("case")
+                            + " did not run in every Integrity Mode: " + path);
+                }
+            }
+        }
+        List<Map<String, Object>> cells = JsonSupport.objectList(ledger.get("cells"), "crash matrix cells");
+        if (cells.size() != cases * modes.size()) {
+            throw new GradleException("The crash coverage ledger holds " + cells.size()
+                    + " cells for " + cases + " cases and " + modes.size()
+                    + " Integrity Modes; every case must run in every mode: " + path);
+        }
+        for (Map<String, Object> cell : cells) {
+            if (cell.get("row") == null || cell.get("case") == null || cell.get("integrityMode") == null) {
+                throw new GradleException("The crash coverage ledger holds a cell without a row, case, or mode: "
+                        + path);
+            }
         }
     }
 }

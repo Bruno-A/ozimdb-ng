@@ -141,6 +141,139 @@ public final class ModulePathProcess {
         return execute(command, "modular fixture " + module);
     }
 
+    /**
+     * Starts a class-path main class and keeps it running.
+     *
+     * <p>The subprocess lease layer needs a child that holds a lease while the
+     * parent observes it, so the child is started in the background and its
+     * output is read line by line.</p>
+     *
+     * @param modulePath the modules placed on the module path, possibly empty
+     * @param classPath the class path entries
+     * @param mainClass the main class
+     * @param programArguments the program arguments
+     * @param jvmArguments the JVM arguments
+     * @return the running child
+     * @throws IOException if the process cannot be started
+     */
+    public static Running runClassPathAsync(
+            List<Path> modulePath,
+            List<Path> classPath,
+            String mainClass,
+            List<String> programArguments,
+            List<String> jvmArguments)
+            throws IOException {
+        List<String> command = new ArrayList<>();
+        command.add(javaExecutable().toString());
+        command.addAll(jvmArguments);
+        if (!modulePath.isEmpty()) {
+            command.add("--module-path");
+            command.add(ModulePaths.join(modulePath));
+            command.add("--add-modules");
+            command.add("ALL-MODULE-PATH");
+        }
+        command.add("--class-path");
+        command.add(ModulePaths.join(classPath));
+        command.add(mainClass);
+        command.addAll(programArguments);
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .start();
+        return new Running(process);
+    }
+
+    /**
+     * A fixture child that is still running.
+     *
+     * <p>Its output is captured line by line, so a test can wait for a reported
+     * property and then end the process without running any cleanup path.</p>
+     */
+    public static final class Running implements AutoCloseable {
+
+        private final Process process;
+        private final List<String> lines = new ArrayList<>();
+        private final Object monitor = new Object();
+
+        private Running(Process process) {
+            this.process = process;
+            Thread drain = new Thread(this::drain, "fixture-output-running");
+            drain.setDaemon(true);
+            drain.start();
+        }
+
+        private void drain() {
+            try (var input = process.getInputStream();
+                    var reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(input, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    synchronized (monitor) {
+                        lines.add(line);
+                        monitor.notifyAll();
+                    }
+                }
+            } catch (IOException ignored) {
+                // The child ended; the captured lines stay available.
+            }
+        }
+
+        /**
+         * Waits until the child prints a line that starts with the given prefix.
+         *
+         * @param prefix the expected line prefix
+         * @param timeoutMillis how long to wait
+         * @return {@code true} when the line appeared in time
+         * @throws InterruptedException if the waiting thread is interrupted
+         */
+        public boolean awaitLine(String prefix, long timeoutMillis) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+            synchronized (monitor) {
+                while (true) {
+                    for (String line : lines) {
+                        if (line.startsWith(prefix)) {
+                            return true;
+                        }
+                    }
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        return false;
+                    }
+                    TimeUnit.NANOSECONDS.timedWait(monitor, remaining);
+                }
+            }
+        }
+
+        /**
+         * Returns every captured line.
+         *
+         * @return the captured output
+         */
+        public String output() {
+            synchronized (monitor) {
+                return String.join("\n", lines);
+            }
+        }
+
+        /**
+         * Ends the child without running any cleanup path.
+         *
+         * @return the exit code of the killed child
+         * @throws InterruptedException if the waiting thread is interrupted
+         */
+        public int kill() throws InterruptedException {
+            process.destroyForcibly();
+            process.waitFor(KILL_GRACE_SECONDS, TimeUnit.SECONDS);
+            return process.exitValue();
+        }
+
+        @Override
+        public void close() {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+        }
+    }
+
     private static Result execute(List<String> command, String description)
             throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command)

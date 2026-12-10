@@ -21,6 +21,15 @@ public final class SeamTrace {
     }
 
     /**
+     * Tells whether the trace is attached to an engine open.
+     *
+     * @return {@code true} once the engine built its seam
+     */
+    public boolean isAttached() {
+        return recorder.get() != null;
+    }
+
+    /**
      * Returns the recorded operation count.
      *
      * @return the operation count

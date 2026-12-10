@@ -27,7 +27,7 @@ import org.ozim.db.test.support.storage.RecordingDurableStorage;
  * the observable outcomes; the acceptance tests parse those bytes and assert the
  * storage contract independently.</p>
  *
- * <p>Usage: {@code LogFixture <scenario> <directory>}.</p>
+ * <p>Usage: {@code LogFixture <scenario> <directory> [integrity-mode]}.</p>
  */
 public final class LogFixture {
 
@@ -48,6 +48,7 @@ public final class LogFixture {
         }
         Path directory = Path.of(args[1]);
         Files.createDirectories(directory);
+        IntegrityMode mode = args.length > 2 ? IntegrityMode.valueOf(args[2]) : IntegrityMode.NONE;
         switch (args[0]) {
             case "header" -> header(directory);
             case "frames" -> frames(directory);
@@ -57,9 +58,9 @@ public final class LogFixture {
             case "scan" -> ScanScenarios.scan(directory);
             case "scan-tail" -> ScanScenarios.tail(directory);
             case "scan-corruptions" -> ScanScenarios.corruptions(directory);
-            case "repair" -> RecoveryScenarios.repair(directory);
-            case "repair-fatal" -> RecoveryScenarios.fatal(directory);
-            case "repair-highwater" -> RecoveryScenarios.highWater(directory);
+            case "repair" -> RecoveryScenarios.repair(directory, mode);
+            case "repair-fatal" -> RecoveryScenarios.fatal(directory, mode);
+            case "repair-highwater" -> RecoveryScenarios.highWater(directory, mode);
             case "integrity" -> IntegrityScenarios.integrity(directory);
             case "crypto" -> IntegrityScenarios.crypto(directory);
             case "codec-types" -> CodecScenarios.types();

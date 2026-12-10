@@ -74,13 +74,35 @@ final class SegmentView {
 
     private final byte[] content;
     private final List<Frame> frames;
+    private final boolean partialTail;
 
-    private SegmentView(byte[] content, List<Frame> frames) {
+    private SegmentView(byte[] content, List<Frame> frames, boolean partialTail) {
         this.content = content;
         this.frames = frames;
+        this.partialTail = partialTail;
     }
 
     static SegmentView parse(byte[] content) {
+        SegmentView view = parseFrames(content, false);
+        assertFalse(view.partialTail, "A complete segment holds no incomplete frame");
+        return view;
+    }
+
+    /**
+     * Decodes a segment that may end with an incomplete frame.
+     *
+     * <p>The crash matrix needs the exact frame boundary of a segment whose last
+     * frame was cut short, so this parse stops at the incomplete frame instead
+     * of failing on it and reports the cut.</p>
+     *
+     * @param content the segment bytes
+     * @return the decoded view
+     */
+    static SegmentView parseLenient(byte[] content) {
+        return parseFrames(content, true);
+    }
+
+    private static SegmentView parseFrames(byte[] content, boolean lenient) {
         assertTrue(content.length >= HEADER_LENGTH, "A segment is at least its header");
         assertArrayEquals(MAGIC, LogBytes.slice(content, 0, 8), "A segment starts with the version-1 magic");
         assertEquals(HEADER_LENGTH, (int) LogBytes.u32(content, 12), "The declared header length is 56");
@@ -90,16 +112,24 @@ final class SegmentView {
                 "The segment header CRC covers every preceding header byte");
 
         List<Frame> frames = new ArrayList<>();
+        boolean partialTail = false;
         int position = HEADER_LENGTH;
         while (position < content.length) {
-            assertTrue(position + MIN_FRAME_LENGTH <= content.length, "A frame fits inside its segment");
+            if (position + MIN_FRAME_LENGTH > content.length) {
+                partialTail = true;
+                break;
+            }
             int length = (int) LogBytes.u32(content, position);
-            assertTrue(length >= MIN_FRAME_LENGTH, "A frame is at least the minimum frame length");
-            assertTrue(position + length <= content.length, "A frame is never split across segments");
-            assertEquals(
-                    LogBytes.crc32c(content, position, length - 4),
-                    (int) LogBytes.u32(content, position + length - 4),
-                    "A frame CRC covers its length field through its payload");
+            if (length < MIN_FRAME_LENGTH || position + length > content.length) {
+                partialTail = true;
+                break;
+            }
+            if (!lenient) {
+                assertEquals(
+                        LogBytes.crc32c(content, position, length - 4),
+                        (int) LogBytes.u32(content, position + length - 4),
+                        "a frame CRC covers its length field through its payload");
+            }
             frames.add(new Frame(
                     position,
                     length,
@@ -110,7 +140,16 @@ final class SegmentView {
                     LogBytes.slice(content, position, length)));
             position += length;
         }
-        return new SegmentView(content, List.copyOf(frames));
+        return new SegmentView(content, List.copyOf(frames), partialTail);
+    }
+
+    /**
+     * Tells whether the segment ends with an incomplete frame.
+     *
+     * @return {@code true} when the last frame was cut short
+     */
+    boolean partialTail() {
+        return partialTail;
     }
 
     byte[] content() {

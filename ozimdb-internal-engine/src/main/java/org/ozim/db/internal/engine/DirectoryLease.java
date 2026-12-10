@@ -108,6 +108,58 @@ final class DirectoryLease {
         return lockPath;
     }
 
+    /**
+     * Tells whether the given artifact is the lock artifact this lease owns.
+     *
+     * <p>The lock artifact is touched only through the dedicated lock channel,
+     * because a POSIX advisory lock is dropped when the process closes any
+     * other descriptor of the same file. A second descriptor would silently
+     * release the lease while the database keeps using it.</p>
+     *
+     * @param artifact the addressed artifact
+     * @return {@code true} when the artifact is the lock artifact
+     */
+    boolean owns(Path artifact) {
+        if (artifact == null) {
+            return false;
+        }
+        return lockPath.toAbsolutePath().normalize().equals(artifact.toAbsolutePath().normalize());
+    }
+
+    /**
+     * Writes the lock metadata through the dedicated lock channel.
+     *
+     * @param content the bytes to write
+     * @param offset the byte offset
+     * @throws IOException when the write fails
+     */
+    void write(byte[] content, long offset) throws IOException {
+        channel.position(offset);
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(content);
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+    }
+
+    /**
+     * Truncates the lock artifact through the dedicated lock channel.
+     *
+     * @param length the retained length
+     * @throws IOException when the truncation fails
+     */
+    void truncate(long length) throws IOException {
+        channel.truncate(length);
+    }
+
+    /**
+     * Forces the lock artifact through the dedicated lock channel.
+     *
+     * @throws IOException when the force fails
+     */
+    void force() throws IOException {
+        channel.force(true);
+    }
+
     boolean isReleased() {
         return released;
     }

@@ -206,6 +206,9 @@ benchmarksProject.configurations.named("benchmarkRuntimeOnly") {
 }
 benchmarksProject.dependencies {
     add("benchmarkImplementation", project(":ozimdb"))
+    // The deterministic checkpoint trigger and the durable-storage seam are the
+    // narrow benchmark controls the benchmark decision allows.
+    add("benchmarkImplementation", project(":ozimdb-test-support"))
     add("benchmarkImplementation", "org.openjdk.jmh:jmh-core:$jmhVersion")
     add("benchmarkAnnotationProcessor", "org.openjdk.jmh:jmh-generator-annprocess:$jmhVersion")
 }
@@ -278,6 +281,8 @@ val writeApiManifest = tasks.register<WriteApiManifest>("writeApiManifest") {
 }
 
 val moduleJarTasks = moduleProjects.keys.map { project(":$it").tasks.named<Jar>("jar") }
+val benchmarkModulePath = moduleProjects.keys
+    .map { project(":$it").tasks.named<Jar>("jar").get().archiveFile.get().asFile.absolutePath }
 val writeModuleManifest = tasks.register<WriteModuleManifest>("writeModuleManifest") {
     group = "verification"
     description = "Writes deterministic ModuleDescriptor evidence for all eleven named modules."
@@ -324,8 +329,14 @@ fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<
         group = "benchmark"
         description = "Runs the JMH ${profile.mode} benchmark workload."
 
-        dependsOn(":ozimdb-benchmarks:benchmarkClasses", writeEnvironmentManifest)
-        classpath = benchmarkSourceSet.runtimeClasspath
+        dependsOn(":ozimdb-benchmarks:benchmarkClasses", writeEnvironmentManifest, moduleJarTasks)
+        // The project modules stay on the real module path, so the engine
+        // provider is resolved by the module system exactly as an application
+        // resolves it. Only the benchmark classes and JMH itself are on the
+        // class path.
+        classpath = benchmarkSourceSet.runtimeClasspath.minus(files(benchmarkModulePath))
+        jvmArgs("--module-path", benchmarkModulePath.joinToString(File.pathSeparator))
+        jvmArgs("--add-modules", "ALL-MODULE-PATH")
         javaLauncher.set(buildJavaLauncher)
         mainClass.set("org.openjdk.jmh.Main")
         val jmhArguments = mutableListOf(
@@ -343,7 +354,7 @@ fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<
             listOf(
                 "-rf", "json",
                 "-rff", resultFile.absolutePath,
-                "org.ozimdb.benchmarks.BuildSkeletonBenchmark",
+                "org.ozimdb.benchmarks",
             ),
         )
         args(jmhArguments)
@@ -474,6 +485,7 @@ val verifyAcceptanceEvidence = tasks.register<VerifyAcceptanceEvidence>("verifyA
     benchmarkEvidence.set(evidenceDirectory.map { it.file("benchmark-smoke-evidence.json") })
     benchmarkResults.set(evidenceDirectory.map { it.file("benchmark-smoke.json") })
     benchmarkRawOutput.set(evidenceDirectory.map { it.file("benchmark-smoke.txt") })
+    crashMatrixLedger.set(evidenceDirectory.map { it.file("crash-matrix-ledger.json") })
     testResultsDirectory.set(evidenceDirectory.map { it.dir("test-results") })
 }
 
@@ -488,6 +500,7 @@ val acceptanceSummary = linkedMapOf<String, Any>(
         "build/evidence/module-manifest.json",
         "build/evidence/api-compatibility.json",
         "build/evidence/test-results",
+        "build/evidence/crash-matrix-ledger.json",
         "build/evidence/benchmark-smoke-evidence.json",
         "build/evidence/benchmark-smoke.txt",
     ),

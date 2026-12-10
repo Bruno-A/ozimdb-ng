@@ -12,6 +12,12 @@ import org.ozim.db.internal.storage.seam.NioDurableStorage;
  * before the lease is decorated and observable too, and attaches the acquired
  * lease afterwards. Every operation except the lease release delegates to the
  * plain local seam.</p>
+ *
+ * <p>The lock artifact is the exception: it is written, truncated, and forced
+ * through the lease's own dedicated channel, because a POSIX advisory lock is
+ * dropped when the process closes any other descriptor of the same file. A
+ * second descriptor on the lock artifact would silently release the lease
+ * while the database still believes it owns the directory.</p>
  */
 final class LeaseAwareStorage implements DurableStorage {
 
@@ -24,16 +30,31 @@ final class LeaseAwareStorage implements DurableStorage {
 
     @Override
     public void write(Path artifact, byte[] content, long offset) throws IOException {
+        DirectoryLease current = lease;
+        if (current != null && current.owns(artifact)) {
+            current.write(content, offset);
+            return;
+        }
         delegate.write(artifact, content, offset);
     }
 
     @Override
     public void truncate(Path artifact, long length) throws IOException {
+        DirectoryLease current = lease;
+        if (current != null && current.owns(artifact)) {
+            current.truncate(length);
+            return;
+        }
         delegate.truncate(artifact, length);
     }
 
     @Override
     public void force(Path artifact) throws IOException {
+        DirectoryLease current = lease;
+        if (current != null && current.owns(artifact)) {
+            current.force();
+            return;
+        }
         delegate.force(artifact);
     }
 
