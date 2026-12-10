@@ -65,7 +65,8 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final EngineDatabase database;
     private final DatabaseState base;
     private final LogTransaction logTransaction;
-    private final Thread owner;
+    private final ThreadConfinement confinement;
+    private final TransactionId transactionId;
 
     private final Map<ClassId, SchemaDescriptor> stagedDescriptors = new TreeMap<>();
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
@@ -86,7 +87,8 @@ final class EngineWriteTransaction implements WriteTransaction {
         this.database = database;
         this.base = base;
         this.logTransaction = logTransaction;
-        this.owner = Thread.currentThread();
+        this.confinement = new ThreadConfinement(database, "write transaction");
+        this.transactionId = TransactionId.of(logTransaction.transactionId());
     }
 
     static EngineWriteTransaction begin(EngineSession session, EngineDatabase database) {
@@ -97,8 +99,8 @@ final class EngineWriteTransaction implements WriteTransaction {
         boolean writerAcquired = false;
         try {
             if (database.writerIsOwnedByCurrentThread()) {
-                throw EngineFailures.writerReentered(
-                        database.directory(), database.databaseUuid(), database.writerTimeout());
+                throw new IllegalStateException("The current thread already holds the serialized writer position; "
+                        + "commit, roll back, or close the open write transaction before starting another");
             }
             try {
                 if (!database.tryAcquireWriter()) {
@@ -132,8 +134,8 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     @Override
     public TransactionId id() {
-        ThreadConfinement.require(owner, database, null, "write transaction", "id");
-        return TransactionId.of(logTransaction.transactionId());
+        confinement.require("id", transactionId);
+        return transactionId;
     }
 
     @Override
@@ -355,7 +357,7 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     @Override
     public void close() {
-        ThreadConfinement.require(owner, database, null, "write transaction", "close");
+        confinement.require("close", transactionId);
         if (state != State.ACTIVE) {
             return;
         }
@@ -677,10 +679,10 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     void requireActive(String operation) {
-        ThreadConfinement.require(owner, database, null, "write transaction", operation);
+        confinement.require(operation, transactionId);
         if (state != State.ACTIVE) {
             throw EngineFailures.transactionClosed(
-                    database.directory(), database.databaseUuid(), id(), state.name());
+                    database.directory(), database.databaseUuid(), transactionId, state.name());
         }
     }
 

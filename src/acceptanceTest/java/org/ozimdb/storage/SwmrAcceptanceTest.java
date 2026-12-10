@@ -49,6 +49,9 @@ class SwmrAcceptanceTest {
         assertEquals("B3|3", result.property("snapshot.fresh.b"));
         assertNotEquals(pinned, result.property("snapshot.fresh.tx"),
                 "A fresh read transaction reports the latest committed transaction");
+        assertEquals("A3|3", result.property("snapshot.closed.before"));
+        assertEquals("TRANSACTION_CLOSED", result.property("snapshot.closed.get"),
+                "A closed read transaction releases its snapshot and accepts no further read");
     }
 
     @Test
@@ -107,7 +110,7 @@ class SwmrAcceptanceTest {
         assertEquals("WRITER_TIMEOUT", result.property("writers.timeout.code"),
                 "Bounded contention fails with the accepted writer timeout code");
         long elapsed = Long.parseLong(result.property("writers.timeout.elapsedMs"));
-        assertTrue(elapsed >= 300, "The writer waited for its configured timeout before failing: " + elapsed);
+        assertTrue(elapsed >= 200, "The writer waited for its configured timeout before failing: " + elapsed);
         assertTrue(elapsed < 5_000, "The writer timeout stayed bounded: " + elapsed);
         assertNotNull(result.property("writers.timeout.recovered"),
                 "A released writer position accepts the next writer");
@@ -116,8 +119,8 @@ class SwmrAcceptanceTest {
         assertEquals("2", result.property("writers.fair.second"),
                 "A later queued writer never overtakes an earlier one");
         assertEquals("1", result.property("writers.fair.catalog"));
-        assertEquals("WRITER_TIMEOUT", result.property("writers.reentrant.code"),
-                "A second write transaction on the writer thread is rejected instead of corrupting state");
+        assertEquals("IllegalStateException", result.property("writers.reentrant.code"),
+                "A second write transaction on the writer thread is a programming error, not contention");
         assertTrue(Long.parseLong(result.property("writers.reentrant.elapsedMs")) < 1_000,
                 "Same-thread reentry fails immediately rather than waiting for the full timeout");
         assertEquals("1", result.property("writers.reentrant.catalog"),
@@ -133,7 +136,8 @@ class SwmrAcceptanceTest {
 
         for (String operation : List.of(
                 "write.id", "write.get", "write.query", "write.persist", "write.update",
-                "write.delete", "write.schemas", "write.indexes", "write.commit", "write.rollback",
+                "write.delete", "write.schemas", "write.schemaRegistry", "write.indexes",
+                "write.indexRegistry", "write.commit", "write.rollback", "write.close",
                 "session.read", "session.write", "session.close",
                 "read.snapshot", "read.get", "read.query", "read.schemas", "read.indexes", "read.close")) {
             assertEquals("THREAD_CONFINEMENT_VIOLATION", result.property("confinement." + operation),

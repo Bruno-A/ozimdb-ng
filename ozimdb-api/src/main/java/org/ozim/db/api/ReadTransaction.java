@@ -11,7 +11,10 @@ import org.ozim.db.api.schema.SchemaCatalog;
 /**
  * A thread-confined read transaction pinned to one immutable database snapshot.
  *
- * <p>Closing a read transaction is idempotent and releases its pinned snapshot.</p>
+ * <p>Closing a read transaction is idempotent and releases its pinned snapshot.
+ * Thread confinement is checked before lifecycle state, so a call from any thread
+ * other than the owner fails with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION},
+ * including after the transaction closed.</p>
  */
 public interface ReadTransaction extends AutoCloseable {
     /**

@@ -14,7 +14,10 @@ import org.ozim.db.api.schema.SchemaRegistry;
  * A thread-confined write transaction with a private mutation overlay.
  *
  * <p>Closing an uncommitted transaction aborts it. Explicit commit and rollback
- * outcomes are durable transaction boundaries.</p>
+ * outcomes are durable transaction boundaries. Thread confinement is checked
+ * before lifecycle state, so a call from any thread other than the owner fails
+ * with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}, including after the
+ * transaction closed.</p>
  */
 public interface WriteTransaction extends AutoCloseable {
     /**

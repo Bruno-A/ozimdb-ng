@@ -198,7 +198,7 @@ public interface Session extends AutoCloseable {
 }
 ```
 
-`Session` is thread-confined. `write()` may perform durable I/O: it appends and forces `TRANSACTION_BEGIN` before returning a `WriteTransaction`, so the returned ID and provisional OIDs are crash-durable. `close()` is idempotent, refuses while any transaction is active, and releases attachment ownership only after transactions close. There are no public attach/detach methods; object ownership is tracked by the engine.
+`Session` is thread-confined. `write()` may perform durable I/O: it appends and forces `TRANSACTION_BEGIN` before returning a `WriteTransaction`, so the returned ID and provisional OIDs are crash-durable. `close()` is idempotent, refuses while any transaction is active, and releases attachment ownership only after transactions close. There are no public attach/detach methods; object ownership is tracked by the engine. `write()` is non-reentrant: a thread that already holds the serialized writer position and starts another write transaction fails immediately with `IllegalStateException`, which is a programming error rather than bounded contention. Thread confinement is checked before lifecycle state, so a call from a thread other than the owner fails with `THREAD_CONFINEMENT_VIOLATION` even after the session or transaction closed.
 
 ### 3.3 Read transaction
 

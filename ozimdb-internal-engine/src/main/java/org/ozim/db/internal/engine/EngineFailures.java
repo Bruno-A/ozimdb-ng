@@ -139,20 +139,10 @@ final class EngineFailures {
                 null);
     }
 
-    static LifecycleException writerReentered(
-            Path directory, UUID databaseUuid, java.time.Duration timeout) {
-        return new LifecycleException(
-                ErrorCode.WRITER_TIMEOUT,
-                "write",
-                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", null, null),
-                "The current thread already holds the serialized writer position; commit, roll back, or "
-                        + "close the open write transaction before starting another (writer timeout " + timeout + ")",
-                null);
-    }
-
     static LifecycleException threadConfinementViolation(
             Path directory,
             UUID databaseUuid,
+            String databaseState,
             TransactionId transactionId,
             String scope,
             String operation,
@@ -161,7 +151,8 @@ final class EngineFailures {
         return new LifecycleException(
                 ErrorCode.THREAD_CONFINEMENT_VIOLATION,
                 operation,
-                new LifecycleException.Context(directory, databaseUuid, null, transactionId, "OPEN", null, null),
+                new LifecycleException.Context(
+                        directory, databaseUuid, null, transactionId, databaseState, null, null),
                 "The " + scope + " is thread-confined to " + ownerThread
                         + "; call " + operation + " from that thread instead of " + currentThread,
                 null);

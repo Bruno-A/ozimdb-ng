@@ -17,28 +17,31 @@ import org.ozim.db.internal.schema.runtime.ScalarSchemaRuntime;
  *
  * <p>It captures one immutable committed state when it starts and never observes
  * a later commit. Queries and indexes arrive with their own milestones; loading a
- * scalar object by OID is fully supported.</p>
+ * scalar object by OID is fully supported. Closing drops the pinned state
+ * reference, so a long-lived process retains nothing through a closed read
+ * transaction.</p>
  */
 final class EngineReadTransaction implements ReadTransaction {
 
     private final EngineSession session;
     private final EngineDatabase database;
-    private final DatabaseState snapshot;
-    private final Thread owner;
+    private final ThreadConfinement confinement;
+    private final TransactionId transactionId;
+    private DatabaseState snapshot;
     private boolean closed;
 
     EngineReadTransaction(EngineSession session, EngineDatabase database, DatabaseState snapshot) {
         this.session = session;
         this.database = database;
+        this.confinement = new ThreadConfinement(database, "read transaction");
+        this.transactionId = transactionId(snapshot);
         this.snapshot = snapshot;
-        this.owner = Thread.currentThread();
     }
 
     @Override
     public TransactionId snapshotTransactionId() {
         requireOpen("snapshotTransactionId");
-        long transactionId = snapshot.lastCommittedTransactionId();
-        return transactionId == 0 ? TransactionId.genesis() : TransactionId.of(transactionId);
+        return transactionId;
     }
 
     @Override
@@ -91,19 +94,25 @@ final class EngineReadTransaction implements ReadTransaction {
 
     @Override
     public void close() {
-        ThreadConfinement.require(owner, database, null, "read transaction", "close");
+        confinement.require("close", transactionId);
         if (closed) {
             return;
         }
         closed = true;
+        snapshot = null;
         session.transactionFinished(this);
     }
 
     private void requireOpen(String operation) {
-        ThreadConfinement.require(owner, database, null, "read transaction", operation);
+        confinement.require(operation, transactionId);
         if (closed) {
             throw EngineFailures.transactionClosed(
-                    database.directory(), database.databaseUuid(), null, "CLOSED");
+                    database.directory(), database.databaseUuid(), transactionId, "CLOSED");
         }
+    }
+
+    private static TransactionId transactionId(DatabaseState snapshot) {
+        long lastCommitted = snapshot.lastCommittedTransactionId();
+        return lastCommitted == 0 ? TransactionId.genesis() : TransactionId.of(lastCommitted);
     }
 }

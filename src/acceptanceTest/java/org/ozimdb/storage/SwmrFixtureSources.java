@@ -177,6 +177,13 @@ final class SwmrFixtureSources {
                                 print("snapshot.after.a", describe(reader.get(left[0], Person.class)));
                                 print("snapshot.after.b", describe(reader.get(right[0], Person.class)));
                             }
+                            try (Session session = database.session()) {
+                                ReadTransaction closed = session.read();
+                                print("snapshot.closed.before",
+                                        describe(closed.get(left[0], Person.class)));
+                                closed.close();
+                                expect("snapshot.closed.get", () -> closed.get(left[0], Person.class));
+                            }
                             try (Session session = database.session(); ReadTransaction fresh = session.read()) {
                                 print("snapshot.fresh.tx", fresh.snapshotTransactionId());
                                 print("snapshot.fresh.a", describe(fresh.get(left[0], Person.class)));
@@ -353,10 +360,10 @@ final class SwmrFixtureSources {
                                         waiter(database, "writer-second", queuedSecond, sequence, second);
                                 firstWaiter.start();
                                 queuedFirst.await(10, TimeUnit.SECONDS);
-                                Thread.sleep(500L);
+                                awaitQueued(firstWaiter);
                                 secondWaiter.start();
                                 queuedSecond.await(10, TimeUnit.SECONDS);
-                                Thread.sleep(500L);
+                                awaitQueued(secondWaiter);
                                 held.rollback();
                                 firstWaiter.join(30_000L);
                                 secondWaiter.join(30_000L);
@@ -387,12 +394,24 @@ final class SwmrFixtureSources {
                         }, name);
                     }
 
+                    private static void awaitQueued(Thread waiter) throws InterruptedException {
+                        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                        while (waiter.getState() != Thread.State.WAITING
+                                && waiter.getState() != Thread.State.TIMED_WAITING) {
+                            if (System.nanoTime() > deadline) {
+                                throw new IllegalStateException(
+                                        "The writer thread " + waiter.getName() + " never queued");
+                            }
+                            Thread.sleep(1L);
+                        }
+                    }
+
                     private static void reentrantWriter() {
                         try (Database database = open(30_000L)) {
                             try (Session session = database.session()) {
                                 WriteTransaction tx = session.write();
                                 long begin = System.nanoTime();
-                                expect("writers.reentrant.code", () -> session.write());
+                                expectState("writers.reentrant.code", () -> session.write());
                                 print("writers.reentrant.elapsedMs",
                                         (System.nanoTime() - begin) / 1_000_000L);
                                 tx.schemas().register(personDefinition());
@@ -428,15 +447,22 @@ final class SwmrFixtureSources {
                                     tx.delete(oid[0]);
                                     return null;
                                 }));
-                                print("confinement.write.schemas",
+                                print("confinement.write.schemas", confined(() -> tx.schemas()));
+                                print("confinement.write.schemaRegistry",
                                         confined(() -> schemaRegistry.register(personDefinition())));
-                                print("confinement.write.indexes", confined(() -> indexRegistry.define(null)));
+                                print("confinement.write.indexes", confined(() -> tx.indexes()));
+                                print("confinement.write.indexRegistry",
+                                        confined(() -> indexRegistry.define(null)));
                                 print("confinement.write.commit", confined(() -> {
                                     tx.commit();
                                     return null;
                                 }));
                                 print("confinement.write.rollback", confined(() -> {
                                     tx.rollback();
+                                    return null;
+                                }));
+                                print("confinement.write.close", confined(() -> {
+                                    tx.close();
                                     return null;
                                 }));
                                 print("confinement.session.read", confined(() -> session.read()));
@@ -504,6 +530,15 @@ final class SwmrFixtureSources {
                             print(key, "none");
                         } catch (OzimdbException failure) {
                             print(key, failure.code().name());
+                        }
+                    }
+
+                    private static void expectState(String key, Runnable action) {
+                        try {
+                            action.run();
+                            print(key, "none");
+                        } catch (IllegalStateException expected) {
+                            print(key, "IllegalStateException");
                         }
                     }
 

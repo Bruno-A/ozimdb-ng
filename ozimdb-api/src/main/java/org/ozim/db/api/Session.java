@@ -9,7 +9,10 @@ import org.ozim.db.api.exception.TransactionException;
  * A thread-confined attachment to a database.
  *
  * <p>A session owns its read and write transactions. Closing it is idempotent,
- * refuses to proceed while a transaction is active, and invalidates the session.</p>
+ * refuses to proceed while a transaction is active, and invalidates the session.
+ * Thread confinement is checked before lifecycle state, so a call from any thread
+ * other than the owner always fails with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION},
+ * including after the session closed.</p>
  */
 public interface Session extends AutoCloseable {
     /**
@@ -37,6 +40,9 @@ public interface Session extends AutoCloseable {
      *         the database closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
      *         when called from a thread other than the one that created this session
+     * @throws IllegalStateException when the calling thread already holds the
+     *         serialized writer position; commit, roll back, or close the open
+     *         write transaction before starting another
      * @throws TransactionException when the durable reservation fails, with the
      *         mapped transaction code
      * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}

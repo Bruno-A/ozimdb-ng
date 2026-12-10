@@ -16,13 +16,13 @@ import org.ozim.db.api.WriteTransaction;
 final class EngineSession implements Session {
 
     private final EngineDatabase database;
-    private final Thread owner;
+    private final ThreadConfinement confinement;
     private final Set<Object> transactions = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean closed;
 
     EngineSession(EngineDatabase database) {
         this.database = database;
-        this.owner = Thread.currentThread();
+        this.confinement = new ThreadConfinement(database, "session");
     }
 
     @Override
@@ -71,7 +71,7 @@ final class EngineSession implements Session {
     }
 
     private void requireOwner(String operation) {
-        ThreadConfinement.require(owner, database, null, "session", operation);
+        confinement.require(operation);
     }
 
     private void requireOpen() {

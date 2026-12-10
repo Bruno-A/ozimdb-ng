@@ -191,6 +191,10 @@ final class EngineDatabase implements Database {
     }
 
     void releaseWriter() {
+        if (writerOwner != Thread.currentThread()) {
+            throw new IllegalStateException(
+                    "Only the thread holding the serialized writer position may release it");
+        }
         writerOwner = null;
         writerGate.release();
     }

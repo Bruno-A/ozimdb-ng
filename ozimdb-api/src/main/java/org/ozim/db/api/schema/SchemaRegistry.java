@@ -3,6 +3,7 @@ package org.ozim.db.api.schema;
 import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.LifecycleException;
 import org.ozim.db.api.exception.SchemaException;
+import org.ozim.db.api.exception.TransactionException;
 
 /**
  * Write-transaction extension point for atomic schema registration.
@@ -27,6 +28,9 @@ public interface SchemaRegistry {
      *         {@link ErrorCode#FINAL_POJO_FIELD_UNSUPPORTED}, or
      *         {@link ErrorCode#MODULE_NOT_OPEN} when a declaration cannot be
      *         registered as persisted state
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         when the owning write transaction is rollback-only after a
+     *         graph-capture failure
      */
     SchemaRegistration register(SchemaDefinition... definitions);
 }
