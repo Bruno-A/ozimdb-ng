@@ -24,9 +24,14 @@ class FixtureProtocolAcceptanceTest {
     private static final String MAIN_DECLARATION = "public static void main" + "(";
     private static final String MARKER = "scenario" + ".ok";
 
-    /** The fixtures that exist to prove the harness stops a child that never completes. */
+    /**
+     * The sources that declare a main without being a fixture: the fixture that
+     * exists to prove the harness stops a child that never completes, and the
+     * launcher that runs a fixture rather than being one.
+     */
     private static final List<String> EXEMPT = List.of(
-            "org/ozimdb/jpms/HangingFixture.java");
+            "org/ozimdb/jpms/HangingFixture.java",
+            "org/ozimdb/storage/FixtureLauncher.java");
 
     @Test
     void everyFixtureSourcePrintsTheCompletionMarker() throws IOException {
