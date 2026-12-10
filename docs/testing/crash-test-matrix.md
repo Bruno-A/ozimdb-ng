@@ -391,6 +391,10 @@ Every recovery test asserts all applicable items:
 
 ## 9. Evidence record and execution layers
 
+The implementation index of this matrix — which production class owns each
+boundary, which acceptance suite proves it, and which Integrity Modes it runs
+in — is [the crash matrix coverage index](crash-matrix-coverage.md).
+
 Each executed case retains:
 
 - Case ID and source matrix row.
