@@ -159,6 +159,7 @@ public final class CheckpointBlock {
                     new PublicationDetail(artifact, (long) offset, null, "0", Integer.toHexString(flags)));
         }
         int payloadLength = length - MINIMUM_LENGTH;
-        return new Frame(type, flags, Arrays.copyOfRange(raw, HEADER_LENGTH, HEADER_LENGTH + payloadLength));
+        int payloadEnd = (int) ((long) HEADER_LENGTH + payloadLength);
+        return new Frame(type, flags, Arrays.copyOfRange(raw, HEADER_LENGTH, payloadEnd));
     }
 }

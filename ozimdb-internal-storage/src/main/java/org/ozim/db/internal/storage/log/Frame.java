@@ -60,7 +60,9 @@ final class Frame {
      * @return the total frame length
      */
     static int lengthOf(int payloadLength) {
-        return StorageFormat.FRAME_HEADER_LENGTH + payloadLength + StorageFormat.FRAME_CRC_LENGTH;
+        return (int) ((long) StorageFormat.FRAME_HEADER_LENGTH
+                + payloadLength
+                + StorageFormat.FRAME_CRC_LENGTH);
     }
 
     /**

@@ -29,3 +29,14 @@
 
 - 2026-12-10: Review corrections. Public javadoc now names the reservation failures on `Session.write`, the codec encode failure on `commit`, the poison state on `Database.session`, and the schema runtime's `INVALID_SCHEMA_DEFINITION`; `WriteTransaction.indexes()` documents the returned registry boundary and `IndexRegistry` names its `UnsupportedOperationException`. The unused `catalogView()` is gone, the delete net-cancellation branch reads in the affirmative, and the chained case now decodes both commit integrity chain blocks from the printed segments and asserts that the second commit's previous head equals the first commit's chain head. A selected Java `transient` or `@Transient` field fails `INVALID_SCHEMA_DEFINITION`; a `FIELD_ACCESS_FAILED` capture marks the write transaction rollback-only, so later mutations and commit fail `TRANSACTION_POISONED` until rollback; a commit or abort whose durable outcome cannot be proved poisons the database handle so new sessions fail closed; and replay rejects committed index records instead of silently discarding them. Cross-transaction attachment ownership and delete referential validation stay with ticket 14, read-only reopen and startup rebind with ticket 13, and poisoned-handle recovery with ticket 09; comments were added to those tickets.
 
+
+- 2026-12-10: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
+
+| Requirement | Evidence |
+| --- | --- |
+| Schema registration and public read/write transaction operations work end-to-end for a scalar-only POJO. | `ScalarGraphTracerAcceptanceTest` |
+| Commit publishes atomically; rollback and close-without-commit leave no visible object or catalog mutation. | `ScalarGraphTracerAcceptanceTest` |
+| Reopen reconstructs objects from the genesis checkpoint plus the mutation log and preserves root OID, ClassId, schema version, and scalar values. | `ScalarGraphTracerAcceptanceTest` |
+| Persisting an attached root returns its existing OID without implicit update; type mismatch and missing-OID errors are deterministic. | `ScalarGraphTracerAcceptanceTest` |
+| Durable object records reference retained schema versions and use deterministic OID/field ordering. | `ScalarGraphTracerAcceptanceTest`, `ObjectPayloadAcceptanceTest`, `SchemaDefinePayloadAcceptanceTest` |
+| Descriptor and object bodies are written and read through the scalar codec of ticket 12a; the remaining value grammar stays with ticket 12. | ticket 12a, ticket 12 |

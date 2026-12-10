@@ -132,7 +132,7 @@ public final class SignatureEnvelope {
      * @return {@code 108 + key_id_length}
      */
     public int encodedLength() {
-        return FIXED_LENGTH + keyIdBytes.length;
+        return (int) (FIXED_LENGTH + (long) keyIdBytes.length);
     }
 
     /**

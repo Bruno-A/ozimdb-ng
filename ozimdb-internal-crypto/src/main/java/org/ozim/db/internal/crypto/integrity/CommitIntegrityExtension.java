@@ -146,7 +146,7 @@ public final class CommitIntegrityExtension {
         if (keyIdLength < 1 || keyIdLength > SignatureEnvelope.MAX_KEY_ID_LENGTH) {
             throw new IllegalArgumentException("A Key ID is 1.." + SignatureEnvelope.MAX_KEY_ID_LENGTH + " bytes");
         }
-        return SIGNED_FIXED_LENGTH + keyIdLength;
+        return (int) (SIGNED_FIXED_LENGTH + (long) keyIdLength);
     }
 
     private static byte[] chainBlock(byte[] previousChainHead, byte[] chainHead) {

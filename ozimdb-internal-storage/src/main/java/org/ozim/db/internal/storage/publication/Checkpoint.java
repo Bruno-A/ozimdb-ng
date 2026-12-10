@@ -282,7 +282,7 @@ public final class Checkpoint {
                     new PublicationDetail(
                             artifact, 92L, sequence, Long.toString(transactionId), Long.toString(transactionHighWater)));
         }
-        int contentEnd = HEADER_LENGTH + (int) contentLength;
+        int contentEnd = (int) ((long) HEADER_LENGTH + contentLength);
         List<CheckpointBlock.Frame> blocks = new ArrayList<>();
         int position = HEADER_LENGTH;
         while (position < contentEnd) {

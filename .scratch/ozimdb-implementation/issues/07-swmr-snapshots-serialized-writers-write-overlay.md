@@ -25,3 +25,13 @@
 - 2026-12-10: Retained scope. Pinned read snapshots stay valid without a reference count because committed states are immutable and shared; only checkpoint-generation retention can add a release mechanism (ticket 08). Read-only inspection of a poisoned handle stays with ticket 09, and durable fault ordering with ticket 10.
 
 - 2026-12-10: Review corrections. ADR 0004 records the non-reentrant fair writer gate and adds it as an amendment; the public contract §3.2 now states that `write()` is non-reentrant and that thread confinement is checked before lifecycle state. Same-thread reentry is surfaced as `IllegalStateException` (a programming error) instead of overloading the `WRITER_TIMEOUT` retry signal, `EngineDatabase.releaseWriter` proves the releasing thread owns the position, and the confinement failure context carries the real database lifecycle state instead of a hardcoded `OPEN`. A read transaction now drops its pinned `DatabaseState` reference on close and reports `TRANSACTION_CLOSED` afterwards. `SchemaRegistry.register` names its `TRANSACTION_POISONED` failure, the fixture runner is shared with the tracer through `ClassPathFixture`, the fairness case waits on the waiter thread's queued state instead of fixed sleeps, and the evidence covers `WriteTransaction.close`, both registry entry points, and snapshot release (twenty-two confined operations). The registry's delegation to the owning transaction's guard is retained deliberately: the registry is a view over that transaction, so the guard belongs to the transaction rather than moving into the registry.
+
+- 2026-12-10: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
+
+| Requirement | Evidence |
+| --- | --- |
+| Concurrent readers retain one pinned snapshot and never observe partial or mixed commits. | `SwmrAcceptanceTest` |
+| Writers serialize fairly, honor `writerTimeout`, and fail with `WRITER_TIMEOUT` on bounded contention. | `SwmrAcceptanceTest` |
+| A write transaction sees its private staged mutations; other sessions and readers do not. | `SwmrAcceptanceTest` |
+| Rollback discards the complete overlay; successful commit publishes only after durable terminal records. | `SwmrAcceptanceTest`, `CommitBindingAcceptanceTest` |
+| Sessions/transactions are thread-confined, `Database` remains thread-safe, and closing reads releases snapshot resources. | `SwmrAcceptanceTest` |

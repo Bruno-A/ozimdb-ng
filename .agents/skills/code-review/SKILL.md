@@ -61,6 +61,8 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 Issue both sub-agent calls together, in the foreground, and aggregate the reports they return.
 
+If a reviewer cannot start — the provider is unavailable, the model is rate-limited, or the sub-agent dies — run that axis inline in the main session instead of skipping it, and say in the report that the axis was reviewed in the implementation session. A missing axis is a failure; a degraded one is disclosed.
+
 **Standards sub-agent prompt** should include:
 
 - The committed and working-tree diff commands, the untracked file list, and the commit list (which may be empty).
