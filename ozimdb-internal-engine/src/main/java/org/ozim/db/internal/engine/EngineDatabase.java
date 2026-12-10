@@ -9,7 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.Session;
+import org.ozim.db.api.TransactionId;
 import org.ozim.db.api.config.DurabilityProfile;
+import org.ozim.db.api.exception.TransactionException;
 import org.ozim.db.internal.storage.log.MutationLog;
 import org.ozim.db.internal.storage.publication.Manifest;
 import org.ozim.db.internal.storage.seam.CheckpointControlInjection;
@@ -27,6 +29,8 @@ final class EngineDatabase implements Database {
 
     enum State {
         OPEN,
+        POISONED,
+        FAILED,
         CLOSING,
         CLOSED
     }
@@ -49,6 +53,9 @@ final class EngineDatabase implements Database {
     private volatile State lifecycle = State.OPEN;
     private volatile Thread writerOwner;
     private volatile boolean poisoned;
+    private volatile RuntimeException poisonCause;
+    private volatile RuntimeException failureCause;
+    private boolean failureCleanup;
 
     EngineDatabase(
             Path directory,
@@ -75,8 +82,14 @@ final class EngineDatabase implements Database {
 
     @Override
     public Session session() {
+        if (lifecycle == State.CLOSING || lifecycle == State.CLOSED) {
+            throw EngineFailures.databaseClosed(directory, databaseUuid, lifecycle.name());
+        }
         if (poisoned) {
-            throw EngineFailures.transactionPoisoned(directory, databaseUuid, null, "POISONED", null);
+            throw poisoned(null);
+        }
+        if (lifecycle == State.FAILED) {
+            throw failed();
         }
         if (lifecycle != State.OPEN) {
             throw EngineFailures.databaseClosed(directory, databaseUuid, lifecycle.name());
@@ -91,7 +104,8 @@ final class EngineDatabase implements Database {
             if (lifecycle == State.CLOSED) {
                 return;
             }
-            if (lifecycle == State.OPEN) {
+            boolean failedHandle = failureCleanup || poisoned || lifecycle == State.FAILED;
+            if (lifecycle != State.CLOSING) {
                 lifecycleLock.lock();
                 try {
                     if (lifecycle == State.CLOSED) {
@@ -99,8 +113,10 @@ final class EngineDatabase implements Database {
                     }
                     int active = activeTransactions.get();
                     if (active > 0) {
-                        throw EngineFailures.activeTransactions(directory, databaseUuid, active);
+                        throw EngineFailures.activeTransactions(directory, databaseUuid, active, lifecycle.name());
                     }
+                    failedHandle = failureCleanup || poisoned || lifecycle == State.FAILED;
+                    failureCleanup = failedHandle;
                     lifecycle = State.CLOSING;
                 } finally {
                     lifecycleLock.unlock();
@@ -109,7 +125,11 @@ final class EngineDatabase implements Database {
             RuntimeException logFailure = null;
             checkpoints.close();
             try {
-                log.close();
+                if (failedHandle) {
+                    log.closeAfterFailure();
+                } else {
+                    log.close();
+                }
             } catch (RuntimeException exception) {
                 logFailure = exception;
             }
@@ -185,6 +205,10 @@ final class EngineDatabase implements Database {
         return lifecycle == State.OPEN;
     }
 
+    boolean isClosedOrClosing() {
+        return lifecycle == State.CLOSING || lifecycle == State.CLOSED;
+    }
+
     String stateName() {
         return lifecycle.name();
     }
@@ -217,7 +241,7 @@ final class EngineDatabase implements Database {
         lifecycleLock.lock();
         try {
             if (poisoned) {
-                throw EngineFailures.transactionPoisoned(directory, databaseUuid, null, "POISONED", null);
+                throw poisoned(null);
             }
             if (lifecycle != State.OPEN) {
                 return false;
@@ -229,12 +253,68 @@ final class EngineDatabase implements Database {
         }
     }
 
-    void poison() {
-        poisoned = true;
+    void poison(RuntimeException cause) {
+        lifecycleLock.lock();
+        try {
+            poisoned = true;
+            if (poisonCause == null) {
+                poisonCause = cause;
+            }
+            if (lifecycle == State.OPEN || lifecycle == State.FAILED) {
+                lifecycle = State.POISONED;
+            }
+        } finally {
+            lifecycleLock.unlock();
+        }
+    }
+
+    void fail(RuntimeException cause) {
+        lifecycleLock.lock();
+        try {
+            if (lifecycle == State.OPEN) {
+                failureCause = cause;
+                lifecycle = State.FAILED;
+            }
+        } finally {
+            lifecycleLock.unlock();
+        }
+    }
+
+    void durableFailure(RuntimeException cause) {
+        if (log.isPoisoned()) {
+            poison(cause);
+        } else {
+            fail(cause);
+        }
+    }
+
+    TransactionException poisoned(TransactionId transactionId) {
+        return EngineFailures.transactionPoisoned(directory, databaseUuid, transactionId, stateName(), poisonCause);
+    }
+
+    RuntimeException failed() {
+        RuntimeException cause = failureCause;
+        if (cause == null) {
+            return EngineFailures.databaseClosed(directory, databaseUuid, stateName());
+        }
+        return EngineFailures.failed(directory, databaseUuid, cause);
+    }
+
+    void requireDurableWork(TransactionId transactionId) {
+        if (poisoned) {
+            throw poisoned(transactionId);
+        }
+        if (lifecycle == State.FAILED) {
+            throw failed();
+        }
     }
 
     boolean isPoisoned() {
         return poisoned;
+    }
+
+    boolean isFailed() {
+        return lifecycle == State.FAILED;
     }
 
     void transactionFinished() {

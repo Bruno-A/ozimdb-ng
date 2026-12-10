@@ -39,10 +39,10 @@ final class LogScanner {
     private long maximumOid;
     private long maximumIndexId;
 
-    private byte[] lastCommitIntegrity;
     private TailState tailState = TailState.CLEAN;
     private long activeSequence;
     private long activeLength;
+    private long activeCompleteLength;
 
     private LogScanner(MutationLogConfig config) {
         this.config = config;
@@ -80,9 +80,10 @@ final class LogScanner {
             boolean isFinal = index == files.size() - 1;
             byte[] content = read(file, sequence);
             decodeHeader(content, sequence);
-            scanSegment(content, sequence, isFinal);
             activeSequence = sequence;
             activeLength = content.length;
+            activeCompleteLength = content.length;
+            scanSegment(content, sequence, isFinal);
             expectedSequence = sequence + 1;
         }
 
@@ -91,13 +92,17 @@ final class LogScanner {
                 tailState = TailState.UNTERMINATED_TRANSACTION;
             }
         }
+        LogScan.UnresolvedTransaction unresolved = reserved
+                ? new LogScan.UnresolvedTransaction(currentTransactionId, mutationCount, digest.digest())
+                : null;
         return new LogScan(
                 records,
                 new HighWaterMarks(transactionHighWater, committedTransactionId, oidHighWater, indexHighWater),
                 activeSequence,
                 activeLength,
+                activeCompleteLength,
                 tailState,
-                lastCommitIntegrity,
+                unresolved,
                 committedTransactions,
                 mutationRecords);
     }
@@ -213,6 +218,7 @@ final class LogScanner {
                     "a short fragment",
                     "An interior segment ends in " + reason);
         }
+        activeCompleteLength = position;
         tailState = TailState.PARTIAL_FINAL_FRAME;
     }
 
@@ -335,14 +341,13 @@ final class LogScanner {
             }
             case COMMIT -> {
                 requireReserved(detail, type);
-                byte[] integrity = decodeCommit(payload, detail);
+                decodeCommit(payload, detail);
                 reserved = false;
                 committedTransactionId = Math.max(committedTransactionId, currentTransactionId);
                 transactionHighWater = Math.max(transactionHighWater, currentTransactionId);
                 oidHighWater = Math.max(oidHighWater, maximumOid);
                 indexHighWater = Math.max(indexHighWater, maximumIndexId);
                 committedTransactions++;
-                lastCommitIntegrity = integrity;
                 record(type, flags, transactionId, payload, detail);
             }
             case ABORT -> {
@@ -426,7 +431,7 @@ final class LogScanner {
         }
     }
 
-    private byte[] decodeCommit(byte[] payload, CorruptionDetail detail) {
+    private void decodeCommit(byte[] payload, CorruptionDetail detail) {
         requirePayloadPrefix(payload, detail);
         Reader reader = new Reader(payload);
         reader.skip(StorageFormat.PAYLOAD_PREFIX_LENGTH);
@@ -481,7 +486,6 @@ final class LogScanner {
                     detail,
                     null);
         }
-        return integrity;
     }
 
     private void decodeAbort(byte[] payload, CorruptionDetail detail) {

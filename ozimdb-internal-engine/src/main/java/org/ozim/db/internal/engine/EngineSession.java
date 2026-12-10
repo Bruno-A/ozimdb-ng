@@ -78,6 +78,15 @@ final class EngineSession implements Session {
         if (closed) {
             throw EngineFailures.sessionClosed(database.directory(), database.databaseUuid());
         }
+        if (database.isClosedOrClosing()) {
+            throw EngineFailures.databaseClosed(database.directory(), database.databaseUuid(), database.stateName());
+        }
+        if (database.isPoisoned()) {
+            throw database.poisoned(null);
+        }
+        if (database.isFailed()) {
+            throw database.failed();
+        }
         if (!database.isOpen()) {
             throw EngineFailures.databaseClosed(
                     database.directory(), database.databaseUuid(), database.stateName());

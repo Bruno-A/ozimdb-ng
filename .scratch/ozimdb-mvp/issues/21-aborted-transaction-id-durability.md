@@ -99,6 +99,8 @@ Truncated partial-frame bytes are excluded.
 - Closing an uncommitted transaction must durably abort its reservation and may fail. Exact close lifecycle remains with [Database Creation and Close Failure Semantics](24-creation-and-close-failure-semantics.md).
 - A failed or ambiguous ABORT force reports `ROLLBACK_FAILED`; ambiguity also poisons writes. The BEGIN remains durable and the ID remains consumed.
 
+  Amended 2026-12-10: the reported code follows the taxonomy that owns this lifecycle, not this paragraph's earlier wording. A definitive ABORT failure, where the abort provably had no effect, reports `ROLLBACK_FAILED` and moves the handle to the close/reopen-only `FAILED` state. An ambiguous ABORT force, where the abort bytes are written but not proved durable, reports `UNKNOWN_PUBLICATION_OUTCOME` and poisons the handle, because only the next open can resolve whether that terminal exists. This is the split recorded in the error taxonomy of [Unknown Outcome and Recovery Protocol](22-unknown-outcome-recovery-protocol.md) and in the close lifecycle of [Database Creation and Close Failure Semantics](24-creation-and-close-failure-semantics.md), both of which own this decision; the ID durability rule of this paragraph is unchanged.
+
 ### Commit-attempt boundary
 
 Once COMMIT append begins, explicit rollback/ABORT is forbidden. A complete or ambiguous COMMIT is handled only through poison and reconciliation:

@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozim.db.internal.storage.seam.DurableStorage;
+import org.ozim.db.internal.storage.seam.DurableStorageOperationException;
 
 /**
  * The append-only segmented version-1 mutation log.
@@ -16,9 +17,10 @@ import org.ozim.db.internal.storage.seam.DurableStorage;
  * operation goes through the durable-storage seam so the crash boundaries stay
  * observable and injectable.</p>
  *
- * <p>The log performs no database creation, no checkpoint or manifest
- * publication, and no crash-tail repair. Opening a log whose tail is not clean
- * fails closed and leaves reconciliation to the recovery milestone.</p>
+ * <p>The log performs no database creation and no checkpoint or manifest
+ * publication. Strict {@link #open(MutationLogConfig)} rejects every non-clean
+ * tail; {@link #openRecovering(MutationLogConfig, HighWaterMarks)} performs the
+ * eligible truncate/force/recovery-ABORT repair after read-only validation.</p>
  */
 public final class MutationLog implements Closeable {
 
@@ -37,7 +39,7 @@ public final class MutationLog implements Closeable {
         this.storage = config.storage();
         this.marks = minimumMarks == null ? scan.highWaterMarks() : scan.highWaterMarks().max(minimumMarks);
         this.activeSegment = scan.activeSegmentSequence();
-        this.writeOffset = scan.activeSegmentLength();
+        this.writeOffset = scan.completeActiveSegmentLength();
     }
 
     /**
@@ -100,6 +102,107 @@ public final class MutationLog implements Closeable {
                     null);
         }
         return new MutationLog(config, scan, checkpointMarks);
+    }
+
+    /**
+     * Opens a log after performing the one eligible crash-tail repair.
+     *
+     * <p>The method first scans strictly read-only. A short incomplete final
+     * frame is truncated to the last complete boundary and forced; a complete
+     * reservation without a terminal then receives one forced reason-2
+     * {@code ABORT}. A partial final {@code TRANSACTION_BEGIN} has no complete
+     * reservation and is only truncated. Every other non-clean scan fails
+     * closed. The repaired boundary is scanned again before the handle is
+     * returned.</p>
+     *
+     * @param config the validated configuration
+     * @param checkpointMarks the authoritative checkpoint allocator anchors, or {@code null} to use the scanned marks
+     * @return the repaired, writable log
+     * @throws IllegalArgumentException if {@code config} is null
+     * @throws MutationLogException when the directory is missing, corruption is
+     *     found, or eligible repair cannot be proved complete
+     */
+    public static MutationLog openRecovering(MutationLogConfig config, HighWaterMarks checkpointMarks) {
+        if (config == null) {
+            throw new IllegalArgumentException("Configuration cannot be null");
+        }
+        Path directory = config.mutationsDirectory();
+        if (!Files.isDirectory(directory)) {
+            throw new MutationLogException(
+                    MutationLogFailure.IO_ERROR,
+                    "The mutation directory does not exist: " + directory,
+                    null);
+        }
+        LogScan scan = LogScanner.scan(config);
+        if (scan.isClean()) {
+            return new MutationLog(config, scan, checkpointMarks);
+        }
+        if (scan.activeSegmentSequence() == 0) {
+            throw new MutationLogException(
+                    MutationLogFailure.CORRUPTION,
+                    "A non-clean mutation log has no active segment",
+                    null);
+        }
+        MutationLog repair = new MutationLog(config, scan, checkpointMarks);
+        LogScan repaired = repair.repair(scan);
+        return new MutationLog(config, repaired, checkpointMarks);
+    }
+
+    private LogScan repair(LogScan scan) {
+        Path activeFile = segmentFile(scan.activeSegmentSequence());
+        if (scan.completeActiveSegmentLength() != scan.activeSegmentLength()) {
+            try {
+                storage.truncate(activeFile, scan.completeActiveSegmentLength());
+                storage.force(activeFile);
+            } catch (IOException exception) {
+                throw recoveryFailure(scan, "The incomplete final frame could not be truncated durably", exception);
+            }
+            writeOffset = scan.completeActiveSegmentLength();
+        }
+        LogScan.UnresolvedTransaction unresolved = scan.unresolvedTransaction();
+        if (unresolved != null) {
+            byte[] payload = encodeAbort(AbortReason.RECOVERY, unresolved.mutationCount(), unresolved.mutationDigest());
+            byte[] frame = Frame.encode(
+                    RecordType.ABORT, 0, unresolved.transactionId(), payload);
+            try {
+                long segment = appendFrame(frame);
+                storage.force(segmentFile(segment));
+            } catch (IOException exception) {
+                throw recoveryFailure(scan, "The recovery abort could not be forced", exception);
+            }
+        }
+        LogScan repaired = LogScanner.scan(config);
+        if (!repaired.isClean()) {
+            throw new MutationLogException(
+                    MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                    "The repaired mutation log does not end on a clean transaction boundary",
+                    new CorruptionDetail(
+                            SegmentLayout.relativeName(scan.activeSegmentSequence()),
+                            null,
+                            scan.activeSegmentSequence(),
+                            null,
+                            unresolved == null ? null : unresolved.transactionId(),
+                            TailState.CLEAN.name(),
+                            repaired.tailState().name()),
+                    null);
+        }
+        return repaired;
+    }
+
+    private MutationLogException recoveryFailure(LogScan scan, String message, IOException cause) {
+        poisoned = true;
+        return new MutationLogException(
+                MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                message,
+                new CorruptionDetail(
+                        SegmentLayout.relativeName(activeSegment),
+                        null,
+                        activeSegment,
+                        null,
+                        scan.unresolvedTransaction() == null ? null : scan.unresolvedTransaction().transactionId(),
+                        "a durable repair",
+                        "unknown"),
+                cause);
     }
 
     /**
@@ -217,6 +320,18 @@ public final class MutationLog implements Closeable {
         closed = true;
     }
 
+    /**
+     * Releases a failed or poisoned in-memory log without resolving a reservation.
+     *
+     * <p>This performs no truncate, append, force, or directory synchronization.
+     * The next open classifies and repairs the durable outcome under a fresh
+     * Directory Lease.</p>
+     */
+    public void closeAfterFailure() {
+        closed = true;
+        active = null;
+    }
+
     void commit(LogTransaction transaction, CommitRequest request) {
         requireWritable();
         requireActive(transaction);
@@ -279,13 +394,45 @@ public final class MutationLog implements Closeable {
             for (long sequence : transaction.touchedSegments()) {
                 storage.force(segmentFile(sequence));
             }
-            long segment = appendFrame(frame);
-            storage.force(segmentFile(segment));
         } catch (IOException exception) {
-            poisoned = true;
+            // No terminal was written, so the rollback definitively did not
+            // happen and the reservation stays unresolved for recovery to abort.
+            if (!hasKnownNoEffect(exception)) {
+                poisoned = true;
+                throw new MutationLogException(
+                        MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                        "The mutation data could not be proved durable before the abort",
+                        null,
+                        exception);
+            }
             throw new MutationLogException(
                     MutationLogFailure.ROLLBACK_FAILED,
-                    "The abort record could not be forced",
+                    "The mutation data could not be forced before the abort",
+                    null,
+                    exception);
+        }
+        long segment;
+        try {
+            segment = appendFrame(frame);
+        } catch (MutationLogException exception) {
+            if (exception.failure() == MutationLogFailure.IO_ERROR) {
+                throw new MutationLogException(
+                        MutationLogFailure.ROLLBACK_FAILED,
+                        "The abort append provably had no effect",
+                        null,
+                        exception);
+            }
+            throw exception;
+        }
+        try {
+            storage.force(segmentFile(segment));
+        } catch (IOException exception) {
+            // The abort bytes are written but not proved durable, so only the
+            // next open can resolve whether the terminal exists.
+            poisoned = true;
+            throw new MutationLogException(
+                    MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                    "The abort record could not be proved durable",
                     null,
                     exception);
         }
@@ -305,6 +452,13 @@ public final class MutationLog implements Closeable {
             ensureActiveSegment(frame.length);
             storage.write(segmentFile(activeSegment), frame, writeOffset);
         } catch (IOException exception) {
+            if (hasKnownNoEffect(exception)) {
+                throw new MutationLogException(
+                        MutationLogFailure.IO_ERROR,
+                        "The durable append provably had no effect",
+                        null,
+                        exception);
+            }
             poisoned = true;
             throw new MutationLogException(
                     MutationLogFailure.AMBIGUOUS_DURABLE_OUTCOME,
@@ -383,6 +537,10 @@ public final class MutationLog implements Closeable {
         if (active == null || active != transaction) {
             throw new IllegalStateException("The transaction is not the open reservation of this log");
         }
+    }
+
+    private static boolean hasKnownNoEffect(IOException exception) {
+        return exception instanceof DurableStorageOperationException operation && operation.hasKnownNoEffect();
     }
 
     private void requireWritable() {

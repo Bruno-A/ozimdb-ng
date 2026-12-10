@@ -217,6 +217,29 @@ final class IntegrityKeys {
         }
     }
 
+    void verifyCommit(
+            UUID databaseUuid,
+            long transactionId,
+            byte[] chainHead,
+            SignatureEnvelope envelope,
+            String artifact) {
+        if (mode != IntegrityMode.SIGNED_HASH_CHAIN) {
+            return;
+        }
+        VerificationKey key = trusted(envelope, artifact);
+        try {
+            byte[] preimage = CommitSignaturePreimage.build(
+                    databaseUuid, transactionId, chainHead, envelope.keyId(), envelope.publicKeyFingerprint());
+            if (!Ed25519.verify(key.publicKey(), preimage, envelope.signature())) {
+                throw EngineFailures.verificationFailed(
+                        envelope.keyId(), artifact, "The commit signature does not verify");
+            }
+        } catch (CryptoException exception) {
+            throw EngineFailures.verificationFailed(
+                    envelope.keyId(), artifact, "The commit signature could not be verified");
+        }
+    }
+
     private SignatureEnvelope decode(byte[] envelope, String artifact) {
         try {
             return SignatureEnvelope.decode(envelope);

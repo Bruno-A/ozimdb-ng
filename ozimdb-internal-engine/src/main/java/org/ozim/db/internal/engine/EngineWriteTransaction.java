@@ -80,6 +80,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private State state = State.ACTIVE;
     private boolean writerReleased;
     private boolean rollbackOnly;
+    private RuntimeException abortFailure;
 
     private EngineWriteTransaction(
             EngineSession session, EngineDatabase database, DatabaseState base, LogTransaction logTransaction) {
@@ -121,12 +122,16 @@ final class EngineWriteTransaction implements WriteTransaction {
             }
             database.transactionFinished();
             if (exception instanceof MutationLogException logFailure) {
-                throw EngineFailures.mapTransactionFailure(
+                RuntimeException mapped = EngineFailures.mapTransactionFailure(
                         logFailure,
                         database.durabilityProfile(),
                         database.directory(),
                         null,
                         "The transaction reservation could not be made durable");
+                if (database.log().isPoisoned()) {
+                    database.durableFailure(mapped);
+                }
+                throw mapped;
             }
             throw exception;
         }
@@ -267,38 +272,23 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public void commit() {
         requireActive("commit");
+        database.requireDurableWork(transactionId);
         if (rollbackOnly) {
-            boolean aborted = abortQuietly();
-            finish(aborted ? State.ABORTED : State.FAILED);
-            if (!aborted) {
-                database.poison();
-            }
+            abortAndFinish();
             throw EngineFailures.transactionRollbackOnly(id());
         }
         List<MutationRecord> mutations;
         try {
             mutations = mutations();
         } catch (SchemaValueCodecException exception) {
-            boolean aborted = abortQuietly();
-            finish(aborted ? State.ABORTED : State.FAILED);
-            if (!aborted) {
-                database.poison();
-            }
+            abortAndFinish();
             throw EngineFailures.codecEncodeFailure(exception);
         } catch (RuntimeException exception) {
-            boolean aborted = abortQuietly();
-            finish(aborted ? State.ABORTED : State.FAILED);
-            if (!aborted) {
-                database.poison();
-            }
+            abortAndFinish();
             throw exception;
         }
         if (mutations.isEmpty()) {
-            boolean aborted = abortQuietly();
-            finish(aborted ? State.ABORTED : State.FAILED);
-            if (!aborted) {
-                database.poison();
-            }
+            abortAndFinish();
             throw new TransactionException(
                     ErrorCode.EMPTY_TRANSACTION,
                     "commit",
@@ -327,32 +317,25 @@ final class EngineWriteTransaction implements WriteTransaction {
             finish(State.COMMITTED);
             database.afterCommit();
         } catch (MutationLogException exception) {
-            database.poison();
+            RuntimeException mapped = mapFailure(exception, id(), "The transaction could not be committed");
+            database.durableFailure(mapped);
             finish(State.FAILED);
-            throw EngineFailures.mapTransactionFailure(
-                    exception,
-                    database.durabilityProfile(),
-                    database.directory(),
-                    id(),
-                    "The transaction could not be committed");
+            throw mapped;
         }
     }
 
     @Override
     public void rollback() {
         requireActive("rollback");
+        database.requireDurableWork(id());
         try {
             logTransaction.abort(AbortReason.EXPLICIT_ROLLBACK);
             finish(State.ABORTED);
         } catch (MutationLogException exception) {
-            database.poison();
+            RuntimeException mapped = mapFailure(exception, id(), "The transaction could not be aborted");
+            database.durableFailure(mapped);
             finish(State.FAILED);
-            throw EngineFailures.mapTransactionFailure(
-                    exception,
-                    database.durabilityProfile(),
-                    database.directory(),
-                    id(),
-                    "The transaction could not be aborted");
+            throw mapped;
         }
     }
 
@@ -360,6 +343,10 @@ final class EngineWriteTransaction implements WriteTransaction {
     public void close() {
         confinement.require("close", transactionId);
         if (state != State.ACTIVE) {
+            return;
+        }
+        if (database.isPoisoned() || database.isFailed()) {
+            finish(State.FAILED);
             return;
         }
         rollback();
@@ -634,8 +621,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private SchemaDescriptor requireDescriptor(ClassId classId, int version) {
         SchemaDescriptor descriptor = descriptor(classId, version);
         if (descriptor == null) {
-            throw new IllegalStateException(
-                    "No retained descriptor exists for Class ID " + classId + " version " + version);
+            throw new IllegalStateException("No retained descriptor for Class ID " + classId + " version " + version);
         }
         return descriptor;
     }
@@ -643,8 +629,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private ClassBinding requireBinding(ClassId classId) {
         ClassBinding binding = binding(classId);
         if (binding == null) {
-            throw new IllegalStateException(
-                    "No runtime binding exists for Class ID " + classId + "; register the class explicitly");
+            throw new IllegalStateException("No runtime binding exists for Class ID " + classId + "; register the class explicitly");
         }
         return binding;
     }
@@ -660,12 +645,26 @@ final class EngineWriteTransaction implements WriteTransaction {
         }
     }
 
+    private RuntimeException mapFailure(MutationLogException failure, TransactionId transactionId, String message) {
+        return EngineFailures.mapTransactionFailure(failure, database.durabilityProfile(), database.directory(), transactionId, message);
+    }
+
+    private void abortAndFinish() {
+        boolean aborted = abortQuietly();
+        finish(aborted ? State.ABORTED : State.FAILED);
+        if (!aborted) {
+            database.durableFailure(abortFailure);
+        }
+    }
+
     private boolean abortQuietly() {
         try {
             logTransaction.abort(AbortReason.EXPLICIT_ROLLBACK);
             return true;
-        } catch (RuntimeException ignored) {
-            // The reservation may be unresolved; recovery owns it.
+        } catch (RuntimeException failure) {
+            abortFailure = failure instanceof MutationLogException logFailure
+                    ? mapFailure(logFailure, id(), "The transaction could not be aborted")
+                    : failure;
             return false;
         }
     }
@@ -682,18 +681,16 @@ final class EngineWriteTransaction implements WriteTransaction {
     void requireActive(String operation) {
         confinement.require(operation, transactionId);
         if (state != State.ACTIVE) {
-            throw EngineFailures.transactionClosed(
-                    database.directory(), database.databaseUuid(), transactionId, state.name());
+            throw EngineFailures.transactionClosed(database.directory(), database.databaseUuid(), transactionId, state.name());
         }
     }
 
-    private void requireWritable() {
+    // The registry surfaces ask the transaction itself, so the poison fence and
+    // the rollback-only fence stay in one place instead of being re-implemented.
+    void requireWritable() {
+        database.requireDurableWork(transactionId);
         if (rollbackOnly) {
             throw EngineFailures.transactionRollbackOnly(id());
         }
-    }
-
-    private record PlannedRegistration(
-            Class<?> type, ClassId classId, boolean newDescriptor, SchemaDescriptor descriptor, ClassBinding binding) {
     }
 }

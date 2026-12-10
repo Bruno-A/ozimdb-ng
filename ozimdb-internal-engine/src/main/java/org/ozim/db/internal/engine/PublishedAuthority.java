@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.integrity.IntegrityMode;
+import org.ozim.db.internal.storage.log.SegmentLayout;
 import org.ozim.db.internal.storage.publication.Checkpoint;
 import org.ozim.db.internal.storage.publication.CheckpointLayout;
 import org.ozim.db.internal.storage.publication.Manifest;
@@ -80,24 +81,31 @@ record PublishedAuthority(
     /**
      * Runs the durability-confirmation pass over the authoritative pair.
      *
-     * <p>It re-forces the checkpoint, re-confirms the checkpoint directory, then
-     * re-forces the manifest and re-confirms the database directory. No handle
-     * is returned before every barrier succeeds.</p>
+     * <p>It re-forces every segment in ascending order, confirms the mutation
+     * directory, re-forces the checkpoint, confirms the checkpoint directory,
+     * re-forces the manifest, and confirms the database directory. No handle is
+     * returned before every barrier succeeds.</p>
      *
      * @param storage the durable-storage seam
      * @param profile the durability profile
+     * @param activeSegmentSequence the highest contiguous segment sequence, or {@code 0}
      * @throws org.ozim.db.api.exception.DurabilityException when a barrier cannot be proved
      */
-    void confirm(DurableStorage storage, DurabilityProfile profile) {
+    void confirm(DurableStorage storage, DurabilityProfile profile, long activeSegmentSequence) {
         Path directory = manifestFile.getParent();
+        Path mutations = SegmentLayout.directory(directory);
         try {
+            for (long sequence = 1; sequence <= activeSegmentSequence; sequence++) {
+                storage.force(SegmentLayout.fileFor(mutations, sequence));
+            }
+            storage.syncDirectory(mutations);
             storage.force(checkpointFile);
             storage.syncDirectory(CheckpointLayout.directory(directory));
             storage.force(manifestFile);
             storage.syncDirectory(directory);
         } catch (IOException exception) {
             throw EngineFailures.ambiguous(
-                    profile, directory, "The genesis pair could not be confirmed durable", exception);
+                    profile, directory, "The authoritative artifacts could not be confirmed durable", exception);
         }
     }
 

@@ -45,6 +45,8 @@ public interface Session extends AutoCloseable {
      *         write transaction before starting another
      * @throws TransactionException when the durable reservation fails, with the
      *         mapped transaction code
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen to reconcile it
      * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
      *         when the reservation outcome is ambiguous, or with a mapped storage
      *         code when the log cannot be read

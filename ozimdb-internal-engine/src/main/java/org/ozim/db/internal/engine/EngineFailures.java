@@ -88,15 +88,70 @@ final class EngineFailures {
                 ErrorCode.DATABASE_CLOSED,
                 OPEN,
                 new LifecycleException.Context(directory, databaseUuid, null, null, state, null, null),
-                "The database handle is " + state + " and accepts no further work",
+                "The database handle is " + state + " and accepts no further work; "
+                        + "close it and reopen the directory to reconcile the durable state",
                 null);
     }
 
-    static LifecycleException activeTransactions(Path directory, UUID databaseUuid, int count) {
+    /**
+     * Re-reports the definitive failure that failed a database handle.
+     *
+     * <p>A failed handle is not closed, so it never reports
+     * {@link ErrorCode#DATABASE_CLOSED}; the caller sees the same definitive
+     * code it saw for the original failure, with the handle state attached.</p>
+     *
+     * @param directory the database directory
+     * @param databaseUuid the database identity
+     * @param cause the definitive failure that failed the handle
+     * @return the re-reported failure
+     */
+    static RuntimeException failed(Path directory, UUID databaseUuid, RuntimeException cause) {
+        String action = " The database handle failed and accepts no further work; "
+                + "close it and reopen the directory to reconcile the durable state";
+        if (cause instanceof TransactionException transaction) {
+            TransactionException.Context context = transaction.context();
+            return new TransactionException(
+                    transaction.code(),
+                    transaction.operation(),
+                    new TransactionException.Context(
+                            directory,
+                            databaseUuid,
+                            null,
+                            context == null ? null : context.transactionId(),
+                            "FAILED",
+                            null,
+                            "FAILED",
+                            null,
+                            null,
+                            null,
+                            null),
+                    transaction.getMessage() + action,
+                    cause);
+        }
+        if (cause instanceof DurabilityException durability) {
+            DurabilityException.Context context = durability.context();
+            return new DurabilityException(
+                    durability.code(),
+                    durability.operation(),
+                    new DurabilityException.Context(
+                            context == null ? null : context.durabilityProfile(),
+                            directory,
+                            context == null ? null : context.osName(),
+                            context == null ? null : context.unsupportedReason(),
+                            context == null ? null : context.byteOffset(),
+                            context == null ? null : context.expected(),
+                            context == null ? null : context.actual()),
+                    durability.getMessage() + action,
+                    cause);
+        }
+        return cause;
+    }
+
+    static LifecycleException activeTransactions(Path directory, UUID databaseUuid, int count, String state) {
         return new LifecycleException(
                 ErrorCode.ACTIVE_TRANSACTIONS,
                 CLOSE,
-                new LifecycleException.Context(directory, databaseUuid, null, null, "OPEN", null, null),
+                new LifecycleException.Context(directory, databaseUuid, null, null, state, null, null),
                 "The database still has " + count + " active transaction(s); close them before closing the database",
                 null);
     }
@@ -203,7 +258,7 @@ final class EngineFailures {
                 ErrorCode.TRANSACTION_POISONED,
                 "transaction",
                 new TransactionException.Context(
-                        directory, databaseUuid, null, transactionId, "OPEN", null, state,
+                        directory, databaseUuid, null, transactionId, state, null, state,
                         null, null, null, null),
                 "The transaction outcome is unresolved; close and reopen the database before further durable work",
                 cause);
@@ -296,12 +351,13 @@ final class EngineFailures {
                     new TransactionException.Context(transactionId, "ACTIVE"),
                     message + ": " + failure.getMessage(),
                     failure);
-            case COMMIT_FAILED, PUBLICATION_FAILED -> new TransactionException(
+            case COMMIT_FAILED -> new TransactionException(
                     ErrorCode.COMMIT_FAILED,
                     "commit",
                     new TransactionException.Context(transactionId, "ACTIVE"),
                     message + ": " + failure.getMessage(),
                     failure);
+            case PUBLICATION_FAILED -> ambiguous(profile, path, message + ": " + failure.getMessage(), failure);
             case AMBIGUOUS_DURABLE_OUTCOME -> ambiguous(profile, path, message + ": " + failure.getMessage(), failure);
             case IO_ERROR -> ioError(profile, path, message + ": " + failure.getMessage(), failure);
             default -> corruption(

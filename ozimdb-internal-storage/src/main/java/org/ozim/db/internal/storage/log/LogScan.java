@@ -16,8 +16,9 @@ public final class LogScan {
     private final HighWaterMarks highWaterMarks;
     private final long activeSegmentSequence;
     private final long activeSegmentLength;
+    private final long completeActiveSegmentLength;
     private final TailState tailState;
-    private final byte[] lastCommitIntegrity;
+    private final UnresolvedTransaction unresolvedTransaction;
     private final long committedTransactionCount;
     private final long mutationRecordCount;
 
@@ -26,16 +27,18 @@ public final class LogScan {
             HighWaterMarks highWaterMarks,
             long activeSegmentSequence,
             long activeSegmentLength,
+            long completeActiveSegmentLength,
             TailState tailState,
-            byte[] lastCommitIntegrity,
+            UnresolvedTransaction unresolvedTransaction,
             long committedTransactionCount,
             long mutationRecordCount) {
         this.records = List.copyOf(records);
         this.highWaterMarks = highWaterMarks;
         this.activeSegmentSequence = activeSegmentSequence;
         this.activeSegmentLength = activeSegmentLength;
+        this.completeActiveSegmentLength = completeActiveSegmentLength;
         this.tailState = tailState;
-        this.lastCommitIntegrity = lastCommitIntegrity == null ? null : lastCommitIntegrity.clone();
+        this.unresolvedTransaction = unresolvedTransaction;
         this.committedTransactionCount = committedTransactionCount;
         this.mutationRecordCount = mutationRecordCount;
     }
@@ -46,7 +49,8 @@ public final class LogScan {
      * @return the empty scan
      */
     static LogScan empty() {
-        return new LogScan(List.of(), HighWaterMarks.genesis(), 0, 0, TailState.CLEAN, null, 0, 0);
+        return new LogScan(
+                List.of(), HighWaterMarks.genesis(), 0, 0, 0, TailState.CLEAN, null, 0, 0);
     }
 
     /**
@@ -87,6 +91,19 @@ public final class LogScan {
     }
 
     /**
+     * Returns the last complete frame boundary of the active segment.
+     *
+     * <p>It equals {@link #activeSegmentLength()} for a clean or unterminated
+     * tail, and excludes only the short incomplete final frame for a repairable
+     * crash tail.</p>
+     *
+     * @return the complete active-segment length in bytes
+     */
+    public long completeActiveSegmentLength() {
+        return completeActiveSegmentLength;
+    }
+
+    /**
      * Returns the classification of the final record boundary.
      *
      * @return the tail state
@@ -96,13 +113,13 @@ public final class LogScan {
     }
 
     /**
-     * Returns the integrity extension of the last committed transaction.
+     * Returns the reservation that recovery must terminate, if any.
      *
-     * @return a copy of the extension bytes, or {@code null} when nothing was
-     *     committed
+     * @return the unresolved reservation, or {@code null} when no complete
+     *     {@code TRANSACTION_BEGIN} lacks a terminal
      */
-    public byte[] lastCommitIntegrity() {
-        return lastCommitIntegrity == null ? null : lastCommitIntegrity.clone();
+    public UnresolvedTransaction unresolvedTransaction() {
+        return unresolvedTransaction;
     }
 
     /**
@@ -131,5 +148,45 @@ public final class LogScan {
      */
     public boolean isClean() {
         return tailState == TailState.CLEAN;
+    }
+
+    /**
+     * One complete reservation without a terminal.
+     *
+     * @param transactionId the reserved transaction identity
+     * @param mutationCount the number of complete retained mutation frames
+     * @param mutationDigest the SHA-256 over the exact ordered mutation frames
+     */
+    public record UnresolvedTransaction(long transactionId, int mutationCount, byte[] mutationDigest) {
+
+        /**
+         * Validates and defensively copies the reservation digest.
+         *
+         * @throws IllegalArgumentException when the transaction identity is not
+         *     positive, the mutation count is negative, or the digest is not
+         *     exactly 32 bytes
+         */
+        public UnresolvedTransaction {
+            if (transactionId <= 0) {
+                throw new IllegalArgumentException("A reserved transaction identity is positive");
+            }
+            if (mutationCount < 0) {
+                throw new IllegalArgumentException("A mutation count cannot be negative");
+            }
+            if (mutationDigest == null || mutationDigest.length != 32) {
+                throw new IllegalArgumentException("A mutation digest is exactly 32 bytes");
+            }
+            mutationDigest = mutationDigest.clone();
+        }
+
+        /**
+         * Returns a defensive copy of the mutation digest.
+         *
+         * @return the digest
+         */
+        @Override
+        public byte[] mutationDigest() {
+            return mutationDigest.clone();
+        }
     }
 }

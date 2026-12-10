@@ -10,9 +10,6 @@ import java.util.UUID;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.integrity.IntegrityMode;
-import org.ozim.db.internal.crypto.integrity.CommitIntegrityExtension;
-import org.ozim.db.internal.crypto.integrity.CryptoException;
-import org.ozim.db.internal.crypto.integrity.HashChain;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.log.MutationLog;
@@ -95,7 +92,6 @@ final class DatabaseOpen {
             throw EngineFailures.map(exception, profile, directory, "The genesis pair could not be published");
         }
         PublishedAuthority authority = loadReopen(directory, mode, keys, false, profile);
-        authority.confirm(storage, profile);
         return attach(directory, authority, configuration, keys, storage, lease);
     }
 
@@ -151,13 +147,14 @@ final class DatabaseOpen {
                 replay.descriptors(),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
-                chainHead(authority, scan, profile, directory));
+                chainHead(authority, scan, keys, profile, directory));
         MutationLog log;
         try {
-            log = MutationLog.open(logConfig, checkpoint.highWaterMarks());
+            log = MutationLog.openRecovering(logConfig, checkpoint.highWaterMarks());
         } catch (MutationLogException exception) {
-            throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be opened");
+            throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be recovered");
         }
+        authority.confirm(storage, profile, log.activeSegmentSequence());
         return new EngineDatabase(
                 directory,
                 authority.databaseUuid(),
@@ -172,26 +169,12 @@ final class DatabaseOpen {
     }
 
     private static byte[] chainHead(
-            PublishedAuthority authority, LogScan scan, DurabilityProfile profile, Path directory) {
-        if (authority.integrityMode() == IntegrityMode.NONE) {
-            return HashChain.noneHead();
-        }
-        byte[] extension = scan.lastCommitIntegrity();
-        if (extension == null) {
-            return authority.manifest().chainHead();
-        }
-        try {
-            return CommitIntegrityExtension.decode(authority.integrityMode(), extension).chainHead();
-        } catch (CryptoException exception) {
-            throw EngineFailures.corruption(
-                    profile,
-                    directory,
-                    null,
-                    "a valid commit integrity extension",
-                    "a malformed extension",
-                    "The last committed integrity extension could not be decoded",
-                    exception);
-        }
+            PublishedAuthority authority,
+            LogScan scan,
+            IntegrityKeys keys,
+            DurabilityProfile profile,
+            Path directory) {
+        return CommitChainVerifier.verify(authority, scan, keys, profile, directory);
     }
 
     private static void prepareTarget(Path directory, DurableStorage storage, DurabilityProfile profile) {

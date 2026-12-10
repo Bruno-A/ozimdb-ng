@@ -72,6 +72,9 @@ public interface WriteTransaction extends AutoCloseable {
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
      *         root type has no Runtime Java Binding, or {@link ErrorCode#FIELD_ACCESS_FAILED}
      *         when an accessor fails or returns an incompatible value
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
@@ -90,6 +93,9 @@ public interface WriteTransaction extends AutoCloseable {
      *         replacement identifies another type
      * @throws TransactionException with {@link ErrorCode#AMBIGUOUS_ATTACHMENT}
      *         when the replacement is attached elsewhere
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} or
      *         {@link ErrorCode#FIELD_ACCESS_FAILED} during capture
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
@@ -106,6 +112,9 @@ public interface WriteTransaction extends AutoCloseable {
      * @param oid the object identity
      * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
      *         the OID is not visible
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
@@ -144,7 +153,11 @@ public interface WriteTransaction extends AutoCloseable {
      *
      * @throws TransactionException with {@link ErrorCode#EMPTY_TRANSACTION} when
      *         the transaction carries no net mutation, or
-     *         {@link ErrorCode#COMMIT_FAILED} when the terminal cannot be written
+     *         {@link ErrorCode#COMMIT_FAILED} when the terminal definitively
+     *         cannot be written
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
      * @throws SchemaException with {@link ErrorCode#FIELD_ACCESS_FAILED} when a
      *         captured value cannot be encoded in its canonical form
      * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
@@ -161,7 +174,12 @@ public interface WriteTransaction extends AutoCloseable {
      * Discards this transaction's overlay and durably aborts its reservation.
      *
      * @throws TransactionException with {@link ErrorCode#ROLLBACK_FAILED} when the
-     *         abort cannot be made durable
+     *         abort definitively cannot be made durable
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
+     * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
+     *         when the abort outcome is ambiguous
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
@@ -174,7 +192,12 @@ public interface WriteTransaction extends AutoCloseable {
      * Closes this transaction, aborting it if it has not committed.
      *
      * @throws TransactionException with {@link ErrorCode#ROLLBACK_FAILED} when an
-     *         uncommitted abort cannot be made durable
+     *         uncommitted abort definitively cannot be made durable
+     * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
+     *         after an ambiguous durable outcome; close and reopen the database
+     *         to reconcile it
+     * @throws DurabilityException with {@link ErrorCode#UNKNOWN_PUBLICATION_OUTCOME}
+     *         when the uncommitted abort outcome is ambiguous
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
      *         when called from a thread other than the one that started this
      *         transaction

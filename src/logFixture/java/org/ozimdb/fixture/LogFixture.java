@@ -57,6 +57,9 @@ public final class LogFixture {
             case "scan" -> ScanScenarios.scan(directory);
             case "scan-tail" -> ScanScenarios.tail(directory);
             case "scan-corruptions" -> ScanScenarios.corruptions(directory);
+            case "repair" -> RecoveryScenarios.repair(directory);
+            case "repair-fatal" -> RecoveryScenarios.fatal(directory);
+            case "repair-highwater" -> RecoveryScenarios.highWater(directory);
             case "integrity" -> IntegrityScenarios.integrity(directory);
             case "crypto" -> IntegrityScenarios.crypto(directory);
             case "codec-types" -> CodecScenarios.types();

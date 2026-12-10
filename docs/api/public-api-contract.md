@@ -248,6 +248,8 @@ public interface WriteTransaction extends AutoCloseable {
 
 `commit()` returns `void`; the transaction ID is available through `id()` only after durable BEGIN. Empty commits are rejected and resolved with a forced explicit ABORT. `rollback()` discards the overlay and forces ABORT reason `1`; it is forbidden once COMMIT append begins. `close()` is idempotent; closing an uncommitted transaction durably aborts its reservation and may fail. Ambiguous BEGIN/COMMIT/ABORT outcomes poison writes until reconciliation.
 
+A definitive failure reports the code that names its cause: `COMMIT_FAILED` for a commit that definitively cannot be written, `ROLLBACK_FAILED` for an abort that provably had no effect, and `UNKNOWN_PUBLICATION_OUTCOME` for any outcome whose durable effect cannot be proved. A handle that failed definitively re-reports that same definitive cause and never reports `DATABASE_CLOSED`, which is reserved for a known successful close.
+
 ### 3.5 Unknown outcome and recovery
 
 An ambiguous durable outcome terminally poisons the current Database handle. Existing ReadTransactions and read-only inspection of an already-open WriteTransaction may finish; all new sessions/transactions, mutations, catalog changes, commit/rollback, and checkpoints fail with `TRANSACTION_POISONED` carrying the original failure context.

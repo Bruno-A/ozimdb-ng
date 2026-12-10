@@ -30,7 +30,8 @@ public interface SchemaRegistry {
      *         registered as persisted state
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
      *         when the owning write transaction is rollback-only after a
-     *         graph-capture failure
+     *         graph-capture failure, or after an ambiguous durable outcome;
+     *         close and reopen the database to reconcile it
      */
     SchemaRegistration register(SchemaDefinition... definitions);
 }

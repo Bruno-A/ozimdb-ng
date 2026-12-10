@@ -26,12 +26,14 @@ final class EngineIndexRegistry implements IndexRegistry {
     @Override
     public IndexId define(org.ozim.db.api.index.IndexDefinition definition) {
         transaction.requireActive("define");
+        transaction.requireWritable();
         throw new UnsupportedOperationException(UNSUPPORTED);
     }
 
     @Override
     public void drop(IndexId indexId) {
         transaction.requireActive("drop");
+        transaction.requireWritable();
         throw new UnsupportedOperationException(UNSUPPORTED);
     }
 }

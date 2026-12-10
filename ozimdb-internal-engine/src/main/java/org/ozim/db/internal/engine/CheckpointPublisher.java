@@ -66,12 +66,17 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
     @Override
     public void requestCheckpoint() {
         synchronized (monitor) {
-            if (closed || !database.isOpen()) {
+            if (closed || database.isClosedOrClosing()) {
                 throw EngineFailures.databaseClosed(database.directory(), database.databaseUuid(), database.stateName());
             }
             if (database.isPoisoned()) {
-                throw EngineFailures.transactionPoisoned(
-                        database.directory(), database.databaseUuid(), null, "POISONED", null);
+                throw database.poisoned(null);
+            }
+            if (database.isFailed()) {
+                throw database.failed();
+            }
+            if (!database.isOpen()) {
+                throw EngineFailures.databaseClosed(database.directory(), database.databaseUuid(), database.stateName());
             }
             if (running) {
                 dirty = true;
@@ -178,6 +183,15 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 throw EngineFailures.writerTimeout(
                         database.directory(), database.databaseUuid(), database.writerTimeout());
             }
+            if (database.isPoisoned()) {
+                throw database.poisoned(null);
+            }
+            if (database.isFailed()) {
+                throw database.failed();
+            }
+            if (!database.isOpen()) {
+                throw EngineFailures.databaseClosed(database.directory(), database.databaseUuid(), database.stateName());
+            }
             if (highestSequence == CheckpointLayout.maximumSequence()) {
                 throw EngineFailures.publicationFailed(
                         database.durabilityProfile(),
@@ -224,7 +238,7 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 database.directory(),
                 "The checkpoint generation could not be published");
         if (exception.failure() != PublicationFailure.PUBLICATION_FAILED) {
-            database.poison();
+            database.poison(mapped);
         }
         return mapped;
     }
@@ -276,8 +290,7 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 capture.manifestSigner());
         CheckpointPublication.publish(database.directory(), checkpoint, database.storage());
         if (database.isPoisoned()) {
-            throw EngineFailures.transactionPoisoned(
-                    database.directory(), database.databaseUuid(), null, "POISONED", null);
+            throw database.poisoned(null);
         }
         ManifestPublication.replace(database.directory(), manifest, database.storage());
     }
