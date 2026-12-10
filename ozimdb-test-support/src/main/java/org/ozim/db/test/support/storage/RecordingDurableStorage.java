@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.ozim.db.internal.storage.seam.DurableStorage;
+import org.ozim.db.internal.storage.seam.DurableStorageOperationException;
 
 /**
  * A durable-storage seam that records the exact order of the operations it
@@ -59,6 +60,14 @@ public final class RecordingDurableStorage implements DurableStorage {
     private final DurableStorage delegate;
     private final List<Operation> operations = new ArrayList<>();
     private final List<byte[]> writtenContent = new ArrayList<>();
+    private final Object operationLock = new Object();
+    private final Object pauseLock = new Object();
+    private Pause requestedPause;
+    private Pause activePause;
+    private Kind failureKind;
+    private String failureArtifactFragment;
+    private int failuresRemaining;
+    private boolean failureAfter;
 
     /**
      * Creates a recording seam that performs no filesystem operation.
@@ -93,7 +102,9 @@ public final class RecordingDurableStorage implements DurableStorage {
      * @return the immutable operation log
      */
     public List<Operation> operations() {
-        return List.copyOf(operations);
+        synchronized (operationLock) {
+            return List.copyOf(operations);
+        }
     }
 
     /**
@@ -102,7 +113,9 @@ public final class RecordingDurableStorage implements DurableStorage {
      * @return a defensive copy of the written content
      */
     public List<byte[]> writtenContent() {
-        return writtenContent.stream().map(byte[]::clone).toList();
+        synchronized (operationLock) {
+            return writtenContent.stream().map(byte[]::clone).toList();
+        }
     }
 
     /**
@@ -128,65 +141,213 @@ public final class RecordingDurableStorage implements DurableStorage {
      * Clears the recorded operations.
      */
     public void reset() {
-        operations.clear();
-        writtenContent.clear();
+        synchronized (operationLock) {
+            operations.clear();
+            writtenContent.clear();
+        }
+    }
+
+    /** Pauses the next matching operation before its delegate runs. */
+    public void pauseNext(Kind kind, String artifactFragment) {
+        Objects.requireNonNull(kind, "A pause kind is required");
+        Objects.requireNonNull(artifactFragment, "An artifact fragment is required");
+        synchronized (pauseLock) {
+            if (requestedPause != null || activePause != null && !activePause.released) {
+                throw new IllegalStateException("A durable-operation pause is already armed");
+            }
+            requestedPause = new Pause(kind, artifactFragment);
+            activePause = null;
+        }
+    }
+
+    /** Waits until the armed operation has been reached. */
+    public void awaitPaused() throws InterruptedException {
+        synchronized (pauseLock) {
+            while (activePause == null || !activePause.entered) {
+                pauseLock.wait();
+            }
+        }
+    }
+
+    /** Releases the paused operation. */
+    public void resumePaused() {
+        synchronized (pauseLock) {
+            if (activePause == null || !activePause.entered) {
+                throw new IllegalStateException("No durable operation is paused");
+            }
+            activePause.released = true;
+            pauseLock.notifyAll();
+        }
+    }
+
+    /** Fails matching operations before their delegate, proving no durable effect. */
+    public void failBeforeNext(Kind kind, String artifactFragment, int occurrences) {
+        Objects.requireNonNull(kind, "A failure kind is required");
+        Objects.requireNonNull(artifactFragment, "An artifact fragment is required");
+        if (occurrences < 1) {
+            throw new IllegalArgumentException("At least one failure is required");
+        }
+        synchronized (pauseLock) {
+            if (failuresRemaining != 0) {
+                throw new IllegalStateException("A durable-operation failure is already armed");
+            }
+            failureKind = kind;
+            failureArtifactFragment = artifactFragment;
+            failuresRemaining = occurrences;
+            failureAfter = false;
+        }
+    }
+
+    /** Fails matching operations after their delegate, making the effect ambiguous. */
+    public void failAfterNext(Kind kind, String artifactFragment, int occurrences) {
+        Objects.requireNonNull(kind, "A failure kind is required");
+        Objects.requireNonNull(artifactFragment, "An artifact fragment is required");
+        if (occurrences < 1) {
+            throw new IllegalArgumentException("At least one failure is required");
+        }
+        synchronized (pauseLock) {
+            if (failuresRemaining != 0) {
+                throw new IllegalStateException("A durable-operation failure is already armed");
+            }
+            failureKind = kind;
+            failureArtifactFragment = artifactFragment;
+            failuresRemaining = occurrences;
+            failureAfter = true;
+        }
+    }
+
+    private void record(Operation operation, byte[] content) {
+        synchronized (operationLock) {
+            operations.add(operation);
+            if (content != null) {
+                writtenContent.add(content.clone());
+            }
+        }
+    }
+
+    private void pauseIfNeeded(Kind kind, Path artifact) throws IOException {
+        synchronized (pauseLock) {
+            if (!failureAfter
+                    && failuresRemaining > 0
+                    && failureKind == kind
+                    && artifact.toString().contains(failureArtifactFragment)) {
+                failuresRemaining--;
+                throw DurableStorageOperationException.knownNoEffect(
+                        "Injected known pre-effect failure at " + kind + " " + artifact);
+            }
+            if (requestedPause == null
+                    || requestedPause.kind != kind
+                    || !artifact.toString().contains(requestedPause.artifactFragment)) {
+                return;
+            }
+            activePause = requestedPause;
+            requestedPause = null;
+            activePause.entered = true;
+            pauseLock.notifyAll();
+            while (!activePause.released) {
+                try {
+                    pauseLock.wait();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while paused at a durable operation", exception);
+                }
+            }
+        }
+    }
+
+    private void afterIfNeeded(Kind kind, Path artifact) throws IOException {
+        synchronized (pauseLock) {
+            if (failureAfter
+                    && failuresRemaining > 0
+                    && failureKind == kind
+                    && artifact.toString().contains(failureArtifactFragment)) {
+                failuresRemaining--;
+                throw new IOException("Injected ambiguous post-effect failure at " + kind + " " + artifact);
+            }
+        }
     }
 
     @Override
     public void write(Path artifact, byte[] content, long offset) throws IOException {
         Objects.requireNonNull(content, "Content cannot be null");
-        operations.add(new Operation(Kind.WRITE, artifact, offset, (long) content.length, null));
-        writtenContent.add(content.clone());
+        record(new Operation(Kind.WRITE, artifact, offset, (long) content.length, null), content);
+        pauseIfNeeded(Kind.WRITE, artifact);
         if (delegate != null) {
             delegate.write(artifact, content, offset);
         }
+        afterIfNeeded(Kind.WRITE, artifact);
     }
 
     @Override
     public void truncate(Path artifact, long length) throws IOException {
-        operations.add(new Operation(Kind.TRUNCATE, artifact, null, length, null));
+        record(new Operation(Kind.TRUNCATE, artifact, null, length, null), null);
+        pauseIfNeeded(Kind.TRUNCATE, artifact);
         if (delegate != null) {
             delegate.truncate(artifact, length);
         }
+        afterIfNeeded(Kind.TRUNCATE, artifact);
     }
 
     @Override
     public void force(Path artifact) throws IOException {
-        operations.add(new Operation(Kind.FORCE, artifact, null, null, null));
+        record(new Operation(Kind.FORCE, artifact, null, null, null), null);
+        pauseIfNeeded(Kind.FORCE, artifact);
         if (delegate != null) {
             delegate.force(artifact);
         }
+        afterIfNeeded(Kind.FORCE, artifact);
     }
 
     @Override
     public void atomicMove(Path source, Path target) throws IOException {
-        operations.add(new Operation(Kind.ATOMIC_MOVE, target, null, null, null));
+        record(new Operation(Kind.ATOMIC_MOVE, target, null, null, null), null);
+        pauseIfNeeded(Kind.ATOMIC_MOVE, target);
         if (delegate != null) {
             delegate.atomicMove(source, target);
         }
+        afterIfNeeded(Kind.ATOMIC_MOVE, target);
     }
 
     @Override
     public void syncDirectory(Path directory) throws IOException {
-        operations.add(new Operation(Kind.SYNC_DIRECTORY, directory, null, null, null));
+        record(new Operation(Kind.SYNC_DIRECTORY, directory, null, null, null), null);
+        pauseIfNeeded(Kind.SYNC_DIRECTORY, directory);
         if (delegate != null) {
             delegate.syncDirectory(directory);
         }
+        afterIfNeeded(Kind.SYNC_DIRECTORY, directory);
     }
 
     @Override
     public void publishCommit(Path artifact, long sequence) throws IOException {
-        operations.add(new Operation(Kind.PUBLISH_COMMIT, artifact, null, null, sequence));
+        record(new Operation(Kind.PUBLISH_COMMIT, artifact, null, null, sequence), null);
+        pauseIfNeeded(Kind.PUBLISH_COMMIT, artifact);
         if (delegate != null) {
             delegate.publishCommit(artifact, sequence);
         }
+        afterIfNeeded(Kind.PUBLISH_COMMIT, artifact);
     }
 
     @Override
     public void releaseLock(Path artifact) throws IOException {
-        operations.add(new Operation(Kind.RELEASE_LOCK, artifact, null, null, null));
+        record(new Operation(Kind.RELEASE_LOCK, artifact, null, null, null), null);
+        pauseIfNeeded(Kind.RELEASE_LOCK, artifact);
         if (delegate != null) {
             delegate.releaseLock(artifact);
+        }
+        afterIfNeeded(Kind.RELEASE_LOCK, artifact);
+    }
+
+    private static final class Pause {
+
+        private final Kind kind;
+        private final String artifactFragment;
+        private boolean entered;
+        private boolean released;
+
+        private Pause(Kind kind, String artifactFragment) {
+            this.kind = kind;
+            this.artifactFragment = artifactFragment;
         }
     }
 }

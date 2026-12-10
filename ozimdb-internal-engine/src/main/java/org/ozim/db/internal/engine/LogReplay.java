@@ -31,12 +31,17 @@ final class LogReplay {
     private final Map<Oid, IRObject> objects = new TreeMap<>();
     private final List<LogRecord> pending = new ArrayList<>();
     private long lastCommittedTransactionId;
+    private long checkpointTransactionId;
 
-    private LogReplay() {
+    private LogReplay(CheckpointReplay.Result checkpoint) {
+        descriptors.putAll(checkpoint.descriptors());
+        objects.putAll(checkpoint.objects());
+        lastCommittedTransactionId = checkpoint.lastCommittedTransactionId();
+        checkpointTransactionId = checkpoint.lastCommittedTransactionId();
     }
 
-    static ReplayResult replay(LogScan scan) {
-        LogReplay replay = new LogReplay();
+    static ReplayResult replay(LogScan scan, CheckpointReplay.Result checkpoint) {
+        LogReplay replay = new LogReplay(checkpoint);
         for (LogRecord record : scan.records()) {
             replay.accept(record);
         }
@@ -48,11 +53,13 @@ final class LogReplay {
             case TRANSACTION_BEGIN -> pending.clear();
             case SCHEMA_DEFINE, OBJECT_PUT, OBJECT_DELETE, INDEX_DEFINE, INDEX_DROP -> pending.add(record);
             case COMMIT -> {
-                for (LogRecord mutation : pending) {
-                    apply(mutation);
+                if (record.transactionId() > checkpointTransactionId) {
+                    for (LogRecord mutation : pending) {
+                        apply(mutation);
+                    }
+                    lastCommittedTransactionId = record.transactionId();
                 }
                 pending.clear();
-                lastCommittedTransactionId = record.transactionId();
             }
             case ABORT -> pending.clear();
         }

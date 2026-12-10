@@ -32,10 +32,10 @@ public final class MutationLog implements Closeable {
     private boolean poisoned;
     private boolean closed;
 
-    private MutationLog(MutationLogConfig config, LogScan scan) {
+    private MutationLog(MutationLogConfig config, LogScan scan, HighWaterMarks minimumMarks) {
         this.config = config;
         this.storage = config.storage();
-        this.marks = scan.highWaterMarks();
+        this.marks = minimumMarks == null ? scan.highWaterMarks() : scan.highWaterMarks().max(minimumMarks);
         this.activeSegment = scan.activeSegmentSequence();
         this.writeOffset = scan.activeSegmentLength();
     }
@@ -53,6 +53,24 @@ public final class MutationLog implements Closeable {
      *     corrupt, or the log ends in an unresolved reservation
      */
     public static MutationLog open(MutationLogConfig config) {
+        return open(config, null);
+    }
+
+    /**
+     * Opens a clean log and anchors its allocators at a checkpoint high-water.
+     *
+     * <p>The checkpoint anchors the OID, index, and transaction high-water marks
+     * so a reopened database never reuses an identity the checkpoint already
+     * consumed.</p>
+     *
+     * @param config the validated configuration
+     * @param checkpointMarks the authoritative checkpoint allocator anchors, or {@code null} to use the scanned marks
+     * @return the opened log
+     * @throws IllegalArgumentException if {@code config} is null
+     * @throws MutationLogException when the directory is missing, a segment is
+     *     corrupt, or the log ends in an unresolved reservation
+     */
+    public static MutationLog open(MutationLogConfig config, HighWaterMarks checkpointMarks) {
         if (config == null) {
             throw new IllegalArgumentException("Configuration cannot be null");
         }
@@ -81,7 +99,7 @@ public final class MutationLog implements Closeable {
                             scan.tailState().name()),
                     null);
         }
-        return new MutationLog(config, scan);
+        return new MutationLog(config, scan, checkpointMarks);
     }
 
     /**

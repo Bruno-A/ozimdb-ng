@@ -1,7 +1,9 @@
 package org.ozim.db.internal.storage.publication;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.UUID;
 import org.ozim.db.internal.storage.seam.DurableStorage;
 
@@ -49,10 +51,7 @@ public final class CheckpointPublication {
         }
         Path target = CheckpointLayout.fileFor(directory, sequence);
         if (Files.exists(target)) {
-            throw new PublicationException(
-                    PublicationFailure.PUBLICATION_FAILED,
-                    "The checkpoint generation already exists: " + target,
-                    new PublicationDetail(CheckpointLayout.relativeName(sequence), null, sequence, "absent", "present"));
+            return adopt(target, directory, checkpoint, storage);
         }
         String temporary = PublicationNames.temporaryName(target.getFileName().toString(), UUID.randomUUID());
         PublicationSequence.publish(
@@ -62,6 +61,43 @@ public final class CheckpointPublication {
                 checkpoint.encoded(),
                 storage,
                 new PublicationDetail(CheckpointLayout.relativeName(sequence), null, sequence, "a durable generation", "unknown"));
+        return target;
+    }
+
+    private static Path adopt(
+            Path target, Path directory, Checkpoint checkpoint, DurableStorage storage) {
+        long sequence = checkpoint.header().sequence();
+        byte[] existing;
+        try {
+            existing = Files.readAllBytes(target);
+        } catch (IOException exception) {
+            throw new PublicationException(
+                    PublicationFailure.IO_ERROR,
+                    "The existing final checkpoint could not be read",
+                    new PublicationDetail(
+                            CheckpointLayout.relativeName(sequence), null, sequence, "readable bytes", "unreadable"),
+                    exception);
+        }
+        if (!Arrays.equals(existing, checkpoint.encoded())) {
+            throw new PublicationException(
+                    PublicationFailure.CORRUPTION,
+                    "An immutable checkpoint generation name contains conflicting content",
+                    new PublicationDetail(
+                            CheckpointLayout.relativeName(sequence), null, sequence,
+                            "byte-identical frozen content", "different content"));
+        }
+        try {
+            storage.force(target);
+            storage.syncDirectory(directory);
+        } catch (IOException exception) {
+            throw new PublicationException(
+                    PublicationFailure.AMBIGUOUS_DURABLE_OUTCOME,
+                    "The identical final checkpoint could not be confirmed durable",
+                    new PublicationDetail(
+                            CheckpointLayout.relativeName(sequence), null, sequence,
+                            "a confirmed generation", "unknown"),
+                    exception);
+        }
         return target;
     }
 }

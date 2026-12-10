@@ -11,6 +11,8 @@ import org.ozim.db.api.Database;
 import org.ozim.db.api.Session;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.internal.storage.log.MutationLog;
+import org.ozim.db.internal.storage.publication.Manifest;
+import org.ozim.db.internal.storage.seam.CheckpointControlInjection;
 import org.ozim.db.internal.storage.seam.DurableStorage;
 
 /**
@@ -41,6 +43,7 @@ final class EngineDatabase implements Database {
     private final Semaphore writerGate = new Semaphore(1, true);
     private final AtomicInteger activeTransactions = new AtomicInteger();
     private final ReentrantLock closeLock = new ReentrantLock();
+    private final CheckpointPublisher checkpoints;
 
     private volatile DatabaseState state;
     private volatile State lifecycle = State.OPEN;
@@ -56,7 +59,8 @@ final class EngineDatabase implements Database {
             DatabaseState state,
             IntegrityKeys integrityKeys,
             DurabilityProfile durabilityProfile,
-            Duration writerTimeout) {
+            Duration writerTimeout,
+            Manifest initialManifest) {
         this.directory = directory;
         this.databaseUuid = databaseUuid;
         this.storage = storage;
@@ -66,6 +70,7 @@ final class EngineDatabase implements Database {
         this.integrityKeys = integrityKeys;
         this.durabilityProfile = durabilityProfile;
         this.writerTimeout = writerTimeout;
+        this.checkpoints = new CheckpointPublisher(this, initialManifest, CheckpointControlInjection.current());
     }
 
     @Override
@@ -102,6 +107,7 @@ final class EngineDatabase implements Database {
                 }
             }
             RuntimeException logFailure = null;
+            checkpoints.close();
             try {
                 log.close();
             } catch (RuntimeException exception) {
@@ -157,6 +163,14 @@ final class EngineDatabase implements Database {
 
     MutationLog log() {
         return log;
+    }
+
+    DurableStorage storage() {
+        return storage;
+    }
+
+    void afterCommit() {
+        checkpoints.afterCommit();
     }
 
     DatabaseState state() {

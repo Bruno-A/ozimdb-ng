@@ -171,6 +171,20 @@ public final class Checkpoint {
     }
 
     /**
+     * Builds one immutable checkpoint from a frozen header and ordered blocks.
+     *
+     * @param header the frozen capture metadata
+     * @param blocks the complete ordered content blocks
+     * @param signer the pinned signature-envelope supplier
+     * @return the encoded checkpoint
+     * @throws IllegalArgumentException when an argument is null
+     * @throws PublicationException when the signature rules are violated
+     */
+    public static Checkpoint capture(Header header, List<CheckpointBlock.Frame> blocks, Signer signer) {
+        return encode(header, blocks, signer);
+    }
+
+    /**
      * Decodes and validates one complete checkpoint.
      *
      * @param encoded the encoded checkpoint

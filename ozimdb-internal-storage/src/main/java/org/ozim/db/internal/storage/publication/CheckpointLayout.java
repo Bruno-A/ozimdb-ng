@@ -27,6 +27,15 @@ public final class CheckpointLayout {
     }
 
     /**
+     * Returns the greatest sequence representable by the 16-digit final name.
+     *
+     * @return the maximum generation sequence
+     */
+    public static long maximumSequence() {
+        return MAXIMUM_SEQUENCE;
+    }
+
+    /**
      * Returns the checkpoint directory of a database directory.
      *
      * @param databaseDirectory the database directory

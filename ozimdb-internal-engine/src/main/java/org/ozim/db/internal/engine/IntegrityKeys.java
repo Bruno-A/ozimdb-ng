@@ -155,7 +155,7 @@ final class IntegrityKeys {
                 return SignatureEnvelope.of(signingKey.id(), signingFingerprint, signature).encode();
             } catch (CryptoException exception) {
                 throw EngineFailures.signingFailed(
-                        signingKey.id(), "checkpoint", "The genesis checkpoint could not be signed", exception);
+                        signingKey.id(), "checkpoint", "The checkpoint could not be signed", exception);
             }
         };
     }
@@ -172,7 +172,7 @@ final class IntegrityKeys {
                 return SignatureEnvelope.of(signingKey.id(), signingFingerprint, signature).encode();
             } catch (CryptoException exception) {
                 throw EngineFailures.signingFailed(
-                        signingKey.id(), "MANIFEST", "The initial manifest could not be signed", exception);
+                        signingKey.id(), "MANIFEST", "The manifest could not be signed", exception);
             }
         };
     }

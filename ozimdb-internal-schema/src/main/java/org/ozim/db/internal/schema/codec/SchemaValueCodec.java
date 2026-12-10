@@ -1,6 +1,10 @@
 package org.ozim.db.internal.schema.codec;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.ozim.db.api.Oid;
+import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaDescriptor;
@@ -179,5 +183,71 @@ public final class SchemaValueCodec {
      */
     public static DecodedDelete decodeObjectDeletePayload(byte[] payload) {
         return PayloadCodec.decodeObjectDeletePayload(payload);
+    }
+
+    /**
+     * Encodes one tagged checkpoint {@code DescriptorFull} entry.
+     *
+     * <p>The entry grammar belongs to <em>Schema Value Binary Codec and Adapter
+     * Metadata</em>: the tag, Class ID, schema version, and the complete
+     * descriptor body, in that order.</p>
+     *
+     * @param descriptor the retained descriptor
+     * @return the encoded entry
+     * @throws NullPointerException when the descriptor is null
+     */
+    public static byte[] encodeCheckpointDescriptor(SchemaDescriptor descriptor) {
+        return CheckpointPayloadCodec.encodeDescriptor(descriptor);
+    }
+
+    /**
+     * Encodes one tagged checkpoint current {@code CatalogBindingFull} entry.
+     *
+     * @param current the current descriptor of the bound Class ID
+     * @return the encoded entry
+     * @throws NullPointerException when the descriptor is null
+     */
+    public static byte[] encodeCheckpointBinding(SchemaDescriptor current) {
+        return CheckpointPayloadCodec.encodeBinding(current);
+    }
+
+    /**
+     * Encodes one checkpoint {@code ObjectBody} entry, including its enclosing OID.
+     *
+     * @param oid the object identity
+     * @param object the captured object
+     * @param descriptor the retained descriptor the object must match
+     * @return the encoded entry
+     * @throws NullPointerException when an argument is null
+     * @throws SchemaValueCodecException when the object does not match the descriptor
+     */
+    public static byte[] encodeCheckpointObject(Oid oid, IRObject object, SchemaDescriptor descriptor) {
+        return CheckpointPayloadCodec.encodeObject(oid, object, descriptor);
+    }
+
+    /**
+     * Decodes one complete checkpoint schema block payload.
+     *
+     * @param payload the block payload, including its version prefix and entry count
+     * @return the decoded descriptor and binding entries in canonical order
+     * @throws NullPointerException when the payload is null
+     * @throws SchemaValueCodecException when the payload is malformed or not canonical
+     */
+    public static List<CheckpointSchemaEntry> decodeCheckpointSchemaPayload(byte[] payload) {
+        return CheckpointPayloadCodec.decodeSchemaPayload(payload);
+    }
+
+    /**
+     * Decodes one complete checkpoint object block against retained descriptors.
+     *
+     * @param payload the block payload, including its version prefix and entry count
+     * @param descriptors the retained descriptors by Class ID and schema version
+     * @return the decoded objects in ascending OID order
+     * @throws NullPointerException when an argument is null
+     * @throws SchemaValueCodecException when the payload is malformed or names an unretained descriptor
+     */
+    public static List<DecodedObject> decodeCheckpointObjectPayload(
+            byte[] payload, Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors) {
+        return CheckpointPayloadCodec.decodeObjectPayload(payload, descriptors);
     }
 }

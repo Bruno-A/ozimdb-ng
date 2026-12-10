@@ -59,6 +59,47 @@ final class PublicationScenarios {
         decoding();
     }
 
+    static void chunking() {
+        java.util.List<byte[]> entries = java.util.List.of(
+                new byte[] {0x11},
+                new byte[] {0x22, 0x23},
+                new byte[] {0x33, 0x34, 0x35},
+                new byte[] {0x44, 0x45, 0x46, 0x47});
+        var frames = org.ozim.db.internal.storage.publication.CheckpointContent.chunk(
+                org.ozim.db.internal.storage.publication.CheckpointBlock.TYPE_OBJECT, entries, 26);
+        LogFixture.print("chunk.count", frames.size());
+        for (int index = 0; index < frames.size(); index++) {
+            LogFixture.print("chunk." + index + ".hex", Segments.hex(
+                    org.ozim.db.internal.storage.publication.CheckpointBlock.encode(frames.get(index))));
+        }
+        try {
+            org.ozim.db.internal.storage.publication.CheckpointContent.chunk(
+                    org.ozim.db.internal.storage.publication.CheckpointBlock.TYPE_OBJECT,
+                    java.util.List.of(new byte[7]), 26);
+            LogFixture.print("chunk.oversized", "accepted");
+        } catch (PublicationException exception) {
+            LogFixture.print("chunk.oversized", exception.failure());
+        }
+        var empty = org.ozim.db.internal.storage.publication.CheckpointContent.chunk(
+                org.ozim.db.internal.storage.publication.CheckpointBlock.TYPE_INDEX_DEFINITION, java.util.List.of());
+        LogFixture.print("chunk.empty.hex", Segments.hex(
+                org.ozim.db.internal.storage.publication.CheckpointBlock.encode(empty.get(0))));
+        byte[] zeroCount = new byte[] {1, 0, 0, 0, 0, 0, 0, 0};
+        try {
+            org.ozim.db.internal.schema.codec.SchemaValueCodec.decodeCheckpointSchemaPayload(zeroCount);
+            LogFixture.print("chunk.zeroCount.schema", "accepted");
+        } catch (org.ozim.db.internal.schema.codec.SchemaValueCodecException exception) {
+            LogFixture.print("chunk.zeroCount.schema", exception.failure());
+        }
+        try {
+            org.ozim.db.internal.schema.codec.SchemaValueCodec.decodeCheckpointObjectPayload(
+                    zeroCount, java.util.Map.of());
+            LogFixture.print("chunk.zeroCount.object", "accepted");
+        } catch (org.ozim.db.internal.schema.codec.SchemaValueCodecException exception) {
+            LogFixture.print("chunk.zeroCount.object", exception.failure());
+        }
+    }
+
     static void publication(java.nio.file.Path databaseDirectory) throws java.io.IOException {
         java.nio.file.Files.createDirectories(
                 org.ozim.db.internal.storage.publication.CheckpointLayout.directory(databaseDirectory));

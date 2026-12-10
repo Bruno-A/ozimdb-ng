@@ -67,6 +67,7 @@ public final class LogFixture {
             case "genesis-envelopes" -> PublicationScenarios.envelopes();
             case "genesis-publication" -> PublicationScenarios.publication(directory.resolve("publication"));
             case "genesis-faults" -> PublicationScenarios.faults(directory.resolve("faults"));
+            case "checkpoint-chunking" -> PublicationScenarios.chunking();
             default -> throw new IllegalArgumentException("Unknown scenario " + args[0]);
         }
         System.out.println("scenario.ok=true");

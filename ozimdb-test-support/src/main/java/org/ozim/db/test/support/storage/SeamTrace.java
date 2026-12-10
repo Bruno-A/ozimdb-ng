@@ -79,11 +79,40 @@ public final class SeamTrace {
         return operations().stream().map(operation -> operation.kind().name()).toList();
     }
 
-    private List<RecordingDurableStorage.Operation> operations() {
+    /** Pauses the next matching durable operation before it takes effect. */
+    public void pauseNext(String kind, String artifactFragment) {
+        recorder().pauseNext(RecordingDurableStorage.Kind.valueOf(kind), artifactFragment);
+    }
+
+    /** Waits until the armed operation is paused. */
+    public void awaitPaused() throws InterruptedException {
+        recorder().awaitPaused();
+    }
+
+    /** Releases the paused durable operation. */
+    public void resumePaused() {
+        recorder().resumePaused();
+    }
+
+    /** Fails matching operations before they take effect. */
+    public void failBeforeNext(String kind, String artifactFragment, int occurrences) {
+        recorder().failBeforeNext(RecordingDurableStorage.Kind.valueOf(kind), artifactFragment, occurrences);
+    }
+
+    /** Fails matching operations after they take effect. */
+    public void failAfterNext(String kind, String artifactFragment, int occurrences) {
+        recorder().failAfterNext(RecordingDurableStorage.Kind.valueOf(kind), artifactFragment, occurrences);
+    }
+
+    private RecordingDurableStorage recorder() {
         RecordingDurableStorage recording = recorder.get();
         if (recording == null) {
             throw new IllegalStateException("The seam trace is not attached to an engine open yet");
         }
-        return recording.operations();
+        return recording;
+    }
+
+    private List<RecordingDurableStorage.Operation> operations() {
+        return recorder().operations();
     }
 }

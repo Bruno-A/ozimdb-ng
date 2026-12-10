@@ -61,6 +61,11 @@ final class PayloadCodec {
         Objects.requireNonNull(descriptor, "SchemaDescriptor cannot be null");
         PayloadWriter writer = new PayloadWriter(128);
         writer.u16(CHANGE_FLAG_DESCRIPTOR).u16(0);
+        writeDescriptorBody(writer, descriptor);
+        return writer.toByteArray();
+    }
+
+    static void writeDescriptorBody(PayloadWriter writer, SchemaDescriptor descriptor) {
         if (descriptor.superclassClassId() == null) {
             writer.u8(OPTION_ABSENT);
         } else {
@@ -76,7 +81,6 @@ final class PayloadCodec {
         for (FieldDescriptor field : descriptor.fields()) {
             writeField(writer, field);
         }
-        return writer.toByteArray();
     }
 
     static SchemaDescriptor decodeSchemaDefinePayload(byte[] payload) {
@@ -111,6 +115,14 @@ final class PayloadCodec {
                     "non-zero",
                     null);
         }
+        SchemaDescriptor descriptor = readDescriptorBody(reader, ClassId.of(classId), schemaVersion);
+        if (reader.hasRemaining()) {
+            throw CodecFailures.trailingBytes(reader.position(), "a SCHEMA_DEFINE payload");
+        }
+        return descriptor;
+    }
+
+    static SchemaDescriptor readDescriptorBody(PayloadReader reader, ClassId classId, int schemaVersion) {
         ClassId superclassClassId = null;
         if (readPresence(reader, "superclass Class ID") == OPTION_PRESENT) {
             superclassClassId = ClassId.of(readPositiveIdentity(reader, "superclass Class ID"));
@@ -137,11 +149,8 @@ final class PayloadCodec {
             previousFieldId = fieldId;
             fields.add(readField(reader, fieldId));
         }
-        if (reader.hasRemaining()) {
-            throw CodecFailures.trailingBytes(reader.position(), "a SCHEMA_DEFINE payload");
-        }
         try {
-            return new SchemaDescriptor(ClassId.of(classId), schemaVersion, superclassClassId, javaBinaryName, fields);
+            return new SchemaDescriptor(classId, schemaVersion, superclassClassId, javaBinaryName, fields);
         } catch (IllegalArgumentException exception) {
             throw CodecFailures.invalidDescriptor(
                     "The descriptor body violates a descriptor rule", null, exception);
@@ -200,6 +209,14 @@ final class PayloadCodec {
             throw CodecFailures.descriptorMismatch(
                     "The object field count does not match the descriptor", countOffset);
         }
+        DecodedObject decoded = readObjectBody(reader, oid, descriptor);
+        if (reader.hasRemaining()) {
+            throw CodecFailures.trailingBytes(reader.position(), "an OBJECT_PUT payload");
+        }
+        return decoded;
+    }
+
+    static DecodedObject readObjectBody(PayloadReader reader, long oid, SchemaDescriptor descriptor) {
         Map<FieldId, IRValue> values = new LinkedHashMap<>();
         long previousFieldId = 0;
         for (FieldDescriptor field : descriptor.fields()) {
@@ -215,9 +232,6 @@ final class PayloadCodec {
                         "The object fields must exactly match the descriptor", fieldOffset);
             }
             values.put(field.fieldId(), readFieldValue(reader, field));
-        }
-        if (reader.hasRemaining()) {
-            throw CodecFailures.trailingBytes(reader.position(), "an OBJECT_PUT payload");
         }
         return new DecodedObject(Oid.of(oid), new IRObject(descriptor.classId(), descriptor.schemaVersion(), values));
     }
@@ -310,7 +324,7 @@ final class PayloadCodec {
         }
     }
 
-    private static int readPresence(PayloadReader reader, String label) {
+    static int readPresence(PayloadReader reader, String label) {
         long offset = reader.position();
         int presence = reader.u8();
         if (presence != OPTION_ABSENT && presence != OPTION_PRESENT) {
@@ -320,7 +334,7 @@ final class PayloadCodec {
         return presence;
     }
 
-    private static long readPositiveIdentity(PayloadReader reader, String label) {
+    static long readPositiveIdentity(PayloadReader reader, String label) {
         long offset = reader.position();
         long value = reader.u64();
         if (value <= 0) {
@@ -329,7 +343,7 @@ final class PayloadCodec {
         return value;
     }
 
-    private static int readPositiveVersion(PayloadReader reader, String label) {
+    static int readPositiveVersion(PayloadReader reader, String label) {
         long offset = reader.position();
         long value = reader.u32();
         if (value < 1 || value > Integer.MAX_VALUE) {
@@ -338,7 +352,7 @@ final class PayloadCodec {
         return (int) value;
     }
 
-    private static void requirePayloadPrefix(PayloadReader reader) {
+    static void requirePayloadPrefix(PayloadReader reader) {
         long offset = reader.position();
         int major = reader.u8();
         int minor = reader.u8();

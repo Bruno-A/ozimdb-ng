@@ -136,9 +136,11 @@ final class DatabaseOpen {
         } catch (MutationLogException exception) {
             throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be read");
         }
+        CheckpointReplay.Result checkpoint;
         LogReplay.ReplayResult replay;
         try {
-            replay = LogReplay.replay(scan);
+            checkpoint = CheckpointReplay.replay(authority.checkpoint());
+            replay = LogReplay.replay(scan, checkpoint);
         } catch (SchemaValueCodecException exception) {
             throw EngineFailures.codecCorruption(
                     exception, profile, directory, "A committed schema or object payload is malformed");
@@ -152,7 +154,7 @@ final class DatabaseOpen {
                 chainHead(authority, scan, profile, directory));
         MutationLog log;
         try {
-            log = MutationLog.open(logConfig);
+            log = MutationLog.open(logConfig, checkpoint.highWaterMarks());
         } catch (MutationLogException exception) {
             throw EngineFailures.mapLogFailure(exception, profile, directory, "The mutation log could not be opened");
         }
@@ -165,7 +167,8 @@ final class DatabaseOpen {
                 state,
                 keys,
                 profile,
-                configuration.writerTimeout());
+                configuration.writerTimeout(),
+                authority.manifest());
     }
 
     private static byte[] chainHead(

@@ -325,6 +325,7 @@ final class EngineWriteTransaction implements WriteTransaction {
             logTransaction.commit(CommitRequest.of(timestamp, extension));
             database.publish(applied(next));
             finish(State.COMMITTED);
+            database.afterCommit();
         } catch (MutationLogException exception) {
             database.poison();
             finish(State.FAILED);

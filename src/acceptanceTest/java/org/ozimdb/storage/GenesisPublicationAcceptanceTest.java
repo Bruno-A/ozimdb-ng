@@ -89,10 +89,10 @@ class GenesisPublicationAcceptanceTest {
     }
 
     @Test
-    void aConflictingGenerationFailsBeforeAnyDurableEffect() {
-        assertEquals("PUBLICATION_FAILED", result.property("republish.outcome"),
-                "An existing final generation is never overwritten");
-        assertEquals("", result.property("republish.kinds"),
-                "No durable operation may precede the conflicting-generation check");
+    void anIdenticalGenerationIsAdoptedAndConfirmed() {
+        assertEquals("published", result.property("republish.outcome"),
+                "A byte-identical final generation is adopted without a second move");
+        assertEquals("FORCE,SYNC_DIRECTORY", result.property("republish.kinds"),
+                "Adoption re-forces the final and confirms its directory entry");
     }
 }
