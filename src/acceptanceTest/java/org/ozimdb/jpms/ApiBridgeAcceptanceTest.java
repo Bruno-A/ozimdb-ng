@@ -34,6 +34,7 @@ class ApiBridgeAcceptanceTest {
         ModulePathProcess.Result result = runBridge();
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("unsupported", result.property("outcome"), result.output());
         assertEquals(workspace.resolve("database").toString(), result.property("bridge.directory"), result.output());
         assertEquals("strictLocal", result.property("bridge.profile"), result.output());
@@ -50,6 +51,7 @@ class ApiBridgeAcceptanceTest {
         ModulePathProcess.Result result = runBridge();
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("1", result.property("bridge.schemaClasses"), result.output());
         assertEquals("1", result.property("bridge.schemaVersion"), result.output());
         assertEquals("1", result.property("bridge.indexCount"), result.output());

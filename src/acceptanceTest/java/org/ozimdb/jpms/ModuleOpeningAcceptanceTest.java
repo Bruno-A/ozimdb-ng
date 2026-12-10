@@ -40,6 +40,7 @@ class ModuleOpeningAcceptanceTest {
         ModulePathProcess.Result result = run(application, model);
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("opened", result.property("outcome"),
                 "the opening must be applied before the engine creates the database: " + result.output());
         assertEquals("true", result.property("model.openToSchema"),
@@ -54,6 +55,7 @@ class ModuleOpeningAcceptanceTest {
         ModulePathProcess.Result result = run(application, model);
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("schema", result.property("outcome"), result.output());
         assertEquals("MODULE_NOT_OPEN", result.property("code"), result.output());
         assertTrue(result.contains("opens org.ozimdb.test.model to ozimdb.api"), result.output());
@@ -82,6 +84,7 @@ class ModuleOpeningAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("schema", result.property("outcome"),
                 "opening a package to another module is insufficient: " + result.output());
         assertEquals("MODULE_NOT_OPEN", result.property("code"), result.output());
@@ -107,6 +110,7 @@ class ModuleOpeningAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("opened", result.property("outcome"),
                 "an unnamed module requires no opening and must not fail the open: " + result.output());
         assertFalse(result.contains("MODULE_NOT_OPEN"), result.output());

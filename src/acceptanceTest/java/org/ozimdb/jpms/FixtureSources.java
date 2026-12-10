@@ -80,6 +80,7 @@ final class FixtureSources {
                             System.out.println("message=" + exception.getMessage());
                         }
                         reportFilesystem(directory);
+                        System.out.println("scenario.ok=true");
                     }
 
                     private static void openWithModelPackage(Path directory) throws ClassNotFoundException {

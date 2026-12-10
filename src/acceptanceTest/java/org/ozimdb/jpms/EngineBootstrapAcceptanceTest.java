@@ -47,6 +47,7 @@ class EngineBootstrapAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("configuration", result.property("outcome"), result.output());
         assertEquals("INVALID_CONFIGURATION", result.property("code"), result.output());
         assertTrue(result.contains("No OZimDB engine provider is resolvable"), result.output());
@@ -73,6 +74,7 @@ class EngineBootstrapAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("opened", result.property("outcome"),
                 "the single engine provider must be resolved and invoked: " + result.output());
         assertTrue(Files.isDirectory(directory), "the engine must create the database directory");
@@ -150,6 +152,7 @@ class EngineBootstrapAcceptanceTest {
                 List.of());
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("configuration", result.property("outcome"), result.output());
         assertEquals("INVALID_CONFIGURATION", result.property("code"), result.output());
         assertTrue(result.contains("Several OZimDB engine providers are resolvable"), result.output());

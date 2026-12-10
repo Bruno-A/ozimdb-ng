@@ -54,6 +54,7 @@ class WindowsPreflightAcceptanceTest {
                 List.of("-Dos.name=Windows 11"));
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("durability", result.property("outcome"), result.output());
         assertEquals("DURABILITY_UNSUPPORTED", result.property("code"), result.output());
         assertEquals("Windows 11", result.property("context.osName"), result.output());
@@ -83,6 +84,7 @@ class WindowsPreflightAcceptanceTest {
                 List.of("-Dos.name=Windows 11"));
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("durability", result.property("outcome"),
                 "the platform preflight must precede the provider resolution: " + result.output());
         assertEquals("DURABILITY_UNSUPPORTED", result.property("code"), result.output());
@@ -106,6 +108,7 @@ class WindowsPreflightAcceptanceTest {
                 List.of("-Dos.name=Linux"));
 
         assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
         assertEquals("opened", result.property("outcome"),
                 "the supported platform must reach the engine provider: " + result.output());
         assertTrue(Files.isDirectory(directory), "the supported platform creates the database directory");
