@@ -45,45 +45,45 @@ class TransactionReservationAcceptanceTest {
 
     @Test
     void theSegmentIsCreatedForcedAndDirectorySyncedBeforeTheReservationIsExposed() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals(
                     "WRITE,FORCE,SYNC_DIRECTORY,WRITE,FORCE",
                     output.property("reserve.kinds"),
                     "The header is written, forced, and directory-synced before the reservation is written "
-                            + "and forced in " + mode);
+                            + "and forced");
             assertEquals(
                     "segment-0000000000000001.log",
                     output.property("reserve.lastWrite"),
-                    "The reservation is appended to the new segment in " + mode);
+                    "The reservation is appended to the new segment");
         });
     }
 
     @Test
     void exactlyOneTerminalFollowsEveryReservation() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             SegmentView view = segment.get(mode);
             List<SegmentView.Transaction> transactions = view.transactions();
 
-            assertEquals(6, transactions.size(), "The scenario reserves six transactions in " + mode);
+            assertEquals(6, transactions.size(), "The scenario reserves six transactions");
             assertEquals(
                     view.framesOfType(8).size(),
                     view.framesOfType(7).size() + view.framesOfType(6).size(),
-                    "Every TRANSACTION_BEGIN has exactly one COMMIT or ABORT in " + mode);
-            assertEquals(2, view.framesOfType(7).size(), "Two transactions committed in " + mode);
-            assertEquals(4, view.framesOfType(6).size(), "Four reservations were aborted in " + mode);
+                    "Every TRANSACTION_BEGIN has exactly one COMMIT or ABORT");
+            assertEquals(2, view.framesOfType(7).size(), "Two transactions committed");
+            assertEquals(4, view.framesOfType(6).size(), "Four reservations were aborted");
             for (SegmentView.Transaction transaction : transactions) {
                 assertEquals(1, view.framesOfType(7).stream()
                         .filter(frame -> frame.transactionId() == transaction.transactionId())
                         .count() + view.framesOfType(6).stream()
                         .filter(frame -> frame.transactionId() == transaction.transactionId())
-                        .count(), "Each reservation has exactly one terminal in " + mode);
+                        .count(), "Each reservation has exactly one terminal");
             }
         });
     }
 
     @Test
     void everyAbortBindsTheRetainedMutationFramesAndNeverAdvancesAnything() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             for (SegmentView.Transaction transaction : segment.get(mode).transactions()) {
                 SegmentView.Frame terminal = transaction.terminal();
                 if (!terminal.isAbort()) {
@@ -91,47 +91,47 @@ class TransactionReservationAcceptanceTest {
                 }
                 byte[] payload = terminal.payload();
                 assertEquals(62, terminal.length(),
-                        "An ABORT frame is 20 bytes of envelope and 42 of payload in " + mode);
+                        "An ABORT frame is 20 bytes of envelope and 42 of payload");
                 assertEquals(1, LogBytes.u8(payload, 4),
-                        "Explicit rollback is abort reason 1 in " + mode);
+                        "Explicit rollback is abort reason 1");
                 assertEquals(0, LogBytes.u8(payload, 5),
-                        "The abort reserved byte is zero in " + mode);
+                        "The abort reserved byte is zero");
                 assertEquals(
                         transaction.mutations().size(),
                         LogBytes.u32(payload, 6),
-                        "The abort counts only its complete valid mutation frames in " + mode);
+                        "The abort counts only its complete valid mutation frames");
                 assertArrayEquals(
                         SegmentView.mutationDigest(transaction.mutations()),
                         LogBytes.slice(payload, 10, 32),
-                        "The abort digest covers the same frames as a commit would in " + mode);
+                        "The abort digest covers the same frames as a commit would");
             }
         });
     }
 
     @Test
     void anAbortWithoutMutationsCarriesTheEmptyDigest() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             SegmentView.Transaction empty = segment.get(mode).transactions().stream()
                     .filter(transaction -> transaction.mutations().isEmpty())
                     .findFirst()
                     .orElseThrow(() -> new AssertionError(
-                            "The scenario reserves an empty transaction in " + mode));
+                            "The scenario reserves an empty transaction"));
 
             assertEquals(0, LogBytes.u32(empty.terminal().payload(), 6),
-                    "An empty abort counts zero mutations in " + mode);
+                    "An empty abort counts zero mutations");
             assertArrayEquals(
                     LogBytes.unhex(EMPTY_DIGEST),
                     LogBytes.slice(empty.terminal().payload(), 10, 32),
-                    "Zero mutations use the SHA-256 digest of the empty input in " + mode);
+                    "Zero mutations use the SHA-256 digest of the empty input");
         });
     }
 
     @Test
     void aTerminatedTransactionHandleIsUnusable() {
-        LogFixtureModes.each(result, (mode, output) ->
+        IntegrityModes.each(result, (mode, output) ->
                 assertEquals(
                         "rejected:IllegalStateException",
                         output.property("late.outcome"),
-                        "A terminated reservation accepts no further mutation in " + mode));
+                        "A terminated reservation accepts no further mutation"));
     }
 }

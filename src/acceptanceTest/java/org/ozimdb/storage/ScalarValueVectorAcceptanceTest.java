@@ -3,10 +3,12 @@ package org.ozimdb.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
@@ -72,100 +74,121 @@ class ScalarValueVectorAcceptanceTest {
     @TempDir
     static Path directory;
 
-    private static ModulePathProcess.Result result;
+    private static Map<IntegrityMode, ModulePathProcess.Result> result;
 
     @BeforeAll
     static void runFixture() throws Exception {
-        result = LogFixtureModule.run("codec-values", directory);
+        result = LogFixtureModes.run("codec-values", directory);
     }
 
     @Test
     void everyScalarValueTagEncodesItsGoldenBytes() {
-        for (Vector vector : VECTORS) {
-            assertEquals(vector.hex(), result.property("value." + vector.key()),
-                    "Encoded bytes of " + vector.key());
-        }
+        IntegrityModes.each(result, (mode, output) -> {
+            for (Vector vector : VECTORS) {
+                assertEquals(vector.hex(), output.property("value." + vector.key()),
+                        "Encoded bytes of " + vector.key());
+            }
+        });
+
     }
 
     @Test
     void everyGoldenVectorDecodesBackToItsValue() {
-        for (Vector vector : VECTORS) {
-            assertEquals(vector.decoded(), result.property("decoded." + vector.key()),
-                    "Decoded value of " + vector.key());
-        }
+        IntegrityModes.each(result, (mode, output) -> {
+            for (Vector vector : VECTORS) {
+                assertEquals(vector.decoded(), output.property("decoded." + vector.key()),
+                        "Decoded value of " + vector.key());
+            }
+        });
+
     }
 
     @Test
     void everyGoldenVectorReEncodesUnchanged() {
-        for (Vector vector : VECTORS) {
-            assertEquals(vector.hex(), result.property("roundtrip." + vector.key()),
-                    "Re-encoded bytes of " + vector.key());
-        }
+        IntegrityModes.each(result, (mode, output) -> {
+            for (Vector vector : VECTORS) {
+                assertEquals(vector.hex(), output.property("roundtrip." + vector.key()),
+                        "Re-encoded bytes of " + vector.key());
+            }
+        });
+
     }
 
     @Test
     void valuesThatCannotBeRepresentedInTheirCanonicalFormAreRejectedOnEncode() {
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.integral.byte.out-of-range"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.integral.short.out-of-range"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.integral.int.out-of-range"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.integral.char.surrogate"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.integral.char.out-of-range"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.floating.float.inexact"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("encodeReject.decimal.big-decimal.negative-scale"));
-        assertEquals("INVALID_TEXT", result.property("encodeReject.string.unpaired-surrogate"));
-        assertEquals("INVALID_TEXT", result.property("encodeReject.string.bom"));
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.byte.out-of-range"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.short.out-of-range"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.int.out-of-range"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.char.surrogate"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.char.out-of-range"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.floating.float.inexact"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.decimal.big-decimal.negative-scale"));
+            assertEquals("INVALID_TEXT", output.property("encodeReject.string.unpaired-surrogate"));
+            assertEquals("INVALID_TEXT", output.property("encodeReject.string.bom"));
+        });
+
     }
 
     @Test
     void everyValueKindOutsideTheScalarGrammarIsRejectedOnEncode() {
-        for (String key : List.of("array", "list", "set", "map", "optional", "oid-reference", "opaque", "temporal")) {
-            assertEquals("OUTSIDE_SCALAR_GRAMMAR", result.property("encodeReject." + key),
-                    "Encode rejection of " + key);
-        }
+        IntegrityModes.each(result, (mode, output) -> {
+            for (String key : List.of("array", "list", "set", "map", "optional", "oid-reference", "opaque", "temporal")) {
+                assertEquals("OUTSIDE_SCALAR_GRAMMAR", output.property("encodeReject." + key),
+                        "Encode rejection of " + key);
+            }
+        });
+
     }
 
     @Test
     void everyValueKindOutsideTheScalarGrammarIsRejectedOnDecode() {
-        for (String key : List.of(
-                "array", "list", "set", "map", "present-optional", "empty-optional",
-                "oid-reference", "opaque", "temporal")) {
-            assertEquals("OUTSIDE_SCALAR_GRAMMAR", result.property("decodeReject." + key),
-                    "Decode rejection of " + key);
-        }
+        IntegrityModes.each(result, (mode, output) -> {
+            for (String key : List.of(
+                    "array", "list", "set", "map", "present-optional", "empty-optional",
+                    "oid-reference", "opaque", "temporal")) {
+                assertEquals("OUTSIDE_SCALAR_GRAMMAR", output.property("decodeReject." + key),
+                        "Decode rejection of " + key);
+            }
+        });
+
     }
 
     @Test
     void malformedScalarValuesAreRejectedOnDecode() {
-        assertEquals("UNKNOWN_TAG", result.property("decodeReject.unknown-tag-12"));
-        assertEquals("UNKNOWN_TAG", result.property("decodeReject.unknown-tag-ff"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("decodeReject.boolean-not-zero-or-one"));
-        assertEquals("INVALID_WIDTH", result.property("decodeReject.integral-width-three"));
-        assertEquals("VALUE_TYPE_MISMATCH", result.property("decodeReject.integral-width-mismatch"));
-        assertEquals("INVALID_WIDTH", result.property("decodeReject.floating-width-three"));
-        assertEquals("VALUE_TYPE_MISMATCH", result.property("decodeReject.floating-width-mismatch"));
-        assertEquals("NONCANONICAL_NAN", result.property("decodeReject.nan-payload-float"));
-        assertEquals("NONCANONICAL_NAN", result.property("decodeReject.nan-payload-double"));
-        assertEquals("NONCANONICAL_NAN", result.property("decodeReject.nan-negative-float"));
-        assertEquals("NONCANONICAL_DECIMAL", result.property("decodeReject.decimal-exponent"));
-        assertEquals("NONCANONICAL_DECIMAL", result.property("decodeReject.decimal-leading-zero"));
-        assertEquals("NONCANONICAL_DECIMAL", result.property("decodeReject.big-integer-leading-zero"));
-        assertEquals("NONCANONICAL_DECIMAL", result.property("decodeReject.big-integer-minus-zero"));
-        assertEquals("VALUE_TYPE_MISMATCH", result.property("decodeReject.decimal-kind-mismatch"));
-        assertEquals("UNKNOWN_TAG", result.property("decodeReject.decimal-unknown-kind"));
-        assertEquals("NONCANONICAL_DECIMAL", result.property("decodeReject.decimal-invalid-text"));
-        assertEquals("INVALID_TEXT", result.property("decodeReject.text-invalid-utf8"));
-        assertEquals("INVALID_TEXT", result.property("decodeReject.text-bom"));
-        assertEquals("INVALID_TEXT", result.property("decodeReject.text-unpaired-surrogate"));
-        assertEquals("LENGTH_OUT_OF_RANGE", result.property("decodeReject.text-length-beyond-payload"));
-        assertEquals("LENGTH_OUT_OF_RANGE", result.property("decodeReject.text-length-overflow"));
-        assertEquals("LENGTH_OUT_OF_RANGE", result.property("decodeReject.blob-length-overflow"));
-        assertEquals("TRAILING_BYTES", result.property("decodeReject.trailing-byte"));
-        assertEquals("VALUE_TYPE_MISMATCH", result.property("decodeReject.null-for-primitive"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("decodeReject.char-surrogate"));
-        assertEquals("VALUE_OUT_OF_RANGE", result.property("decodeReject.char-out-of-range"));
-        assertEquals("VALUE_TYPE_MISMATCH", result.property("decodeReject.string-tag-for-int"));
-        assertEquals("LENGTH_OUT_OF_RANGE", result.property("decodeReject.truncated-integral"));
-        assertEquals("LENGTH_OUT_OF_RANGE", result.property("decodeReject.empty"));
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("UNKNOWN_TAG", output.property("decodeReject.unknown-tag-12"));
+            assertEquals("UNKNOWN_TAG", output.property("decodeReject.unknown-tag-ff"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("decodeReject.boolean-not-zero-or-one"));
+            assertEquals("INVALID_WIDTH", output.property("decodeReject.integral-width-three"));
+            assertEquals("VALUE_TYPE_MISMATCH", output.property("decodeReject.integral-width-mismatch"));
+            assertEquals("INVALID_WIDTH", output.property("decodeReject.floating-width-three"));
+            assertEquals("VALUE_TYPE_MISMATCH", output.property("decodeReject.floating-width-mismatch"));
+            assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-payload-float"));
+            assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-payload-double"));
+            assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-negative-float"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-exponent"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-leading-zero"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.big-integer-leading-zero"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.big-integer-minus-zero"));
+            assertEquals("VALUE_TYPE_MISMATCH", output.property("decodeReject.decimal-kind-mismatch"));
+            assertEquals("UNKNOWN_TAG", output.property("decodeReject.decimal-unknown-kind"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-invalid-text"));
+            assertEquals("INVALID_TEXT", output.property("decodeReject.text-invalid-utf8"));
+            assertEquals("INVALID_TEXT", output.property("decodeReject.text-bom"));
+            assertEquals("INVALID_TEXT", output.property("decodeReject.text-unpaired-surrogate"));
+            assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.text-length-beyond-payload"));
+            assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.text-length-overflow"));
+            assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.blob-length-overflow"));
+            assertEquals("TRAILING_BYTES", output.property("decodeReject.trailing-byte"));
+            assertEquals("VALUE_TYPE_MISMATCH", output.property("decodeReject.null-for-primitive"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("decodeReject.char-surrogate"));
+            assertEquals("VALUE_OUT_OF_RANGE", output.property("decodeReject.char-out-of-range"));
+            assertEquals("VALUE_TYPE_MISMATCH", output.property("decodeReject.string-tag-for-int"));
+            assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.truncated-integral"));
+            assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.empty"));
+        });
+
     }
 
     private record Vector(String key, String hex, String decoded) {

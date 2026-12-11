@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Map;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /** Independently verifies signed non-genesis checkpoint and Manifest anchors. */
@@ -24,39 +26,48 @@ class CheckpointSignatureAcceptanceTest {
 
     @Test
     void signedModeAuthenticatesTheNonGenesisPairWithOneFrozenSignerIdentity() throws Exception {
-        ModulePathProcess.Result result = CheckpointFixture.run(
-                workspace, workspace.resolve("database"), "scenario=capture", "mode=SIGNED_HASH_CHAIN");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, workspace,
+                (space, directory, options) -> CheckpointFixture.run(
+                        space, directory.resolve("database"), options),
+                "scenario=capture");
 
-        assertEquals("true", result.property("scenario.ok"), result.output());
-        CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(result.property("checkpoint.2.hex")));
-        ManifestView manifest = ManifestView.parse(LogBytes.unhex(result.property("manifest.hex")));
-        assertEquals(2, checkpoint.integrityMode());
-        assertEquals(2, manifest.integrityMode());
-        assertEquals(2, checkpoint.sequence());
-        assertEquals(2, manifest.checkpointSequence());
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("true", result.property("scenario.ok"), result.output());
+            CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(result.property("checkpoint.2.hex")));
+            ManifestView manifest = ManifestView.parse(LogBytes.unhex(result.property("manifest.hex")));
+            assertEquals(mode.ordinal(), checkpoint.integrityMode());
+            assertEquals(mode.ordinal(), manifest.integrityMode());
+            assertEquals(2, checkpoint.sequence());
+            assertEquals(2, manifest.checkpointSequence());
+        });
 
-        byte[] checkpointEnvelope = checkpoint.signature();
-        byte[] manifestEnvelope = manifest.signature();
-        byte[] fingerprint = assertEnvelope(checkpointEnvelope);
-        assertArrayEquals(fingerprint, assertEnvelope(manifestEnvelope),
-                "Both artifacts pin the same active signer identity");
-        assertArrayEquals(fingerprint, expectedFingerprint(result.property("signed.publicKey")),
-                "The envelope carries the domain-separated raw-public-key fingerprint");
+        IntegrityModes.eachSigned(results, (mode, result) -> {
+            CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(result.property("checkpoint.2.hex")));
+            ManifestView manifest = ManifestView.parse(LogBytes.unhex(result.property("manifest.hex")));
+            byte[] checkpointEnvelope = checkpoint.signature();
+            byte[] manifestEnvelope = manifest.signature();
+            byte[] fingerprint = assertEnvelope(checkpointEnvelope);
+            assertArrayEquals(fingerprint, assertEnvelope(manifestEnvelope),
+                    "Both artifacts pin the same active signer identity");
+            assertArrayEquals(fingerprint, expectedFingerprint(result.property("signed.publicKey")),
+                    "The envelope carries the domain-separated raw-public-key fingerprint");
 
-        byte[] checkpointPrefix = LogBytes.slice(
-                checkpoint.bytes(), 0, CheckpointView.HEADER_LENGTH + (int) checkpoint.contentLength() + 32);
-        assertTrue(verify(
-                        result.property("signed.publicKey"),
-                        signaturePreimage("OZimDB/CheckpointSignature/v1", checkpointPrefix, fingerprint),
-                        rawSignature(checkpointEnvelope)),
-                "The non-genesis checkpoint signature verifies with the JDK");
-        assertTrue(verify(
-                        result.property("signed.publicKey"),
-                        signaturePreimage("OZimDB/ManifestSignature/v1", manifest.signedPrefix(), fingerprint),
-                        rawSignature(manifestEnvelope)),
-                "The non-genesis Manifest signature verifies with the JDK");
-        assertEquals("A1|1", result.property("reopen.person"),
-                "Signed checkpoint-aware reopen verifies both anchors before replay");
+            byte[] checkpointPrefix = LogBytes.slice(
+                    checkpoint.bytes(), 0, CheckpointView.HEADER_LENGTH + (int) checkpoint.contentLength() + 32);
+            assertTrue(verify(
+                            result.property("signed.publicKey"),
+                            signaturePreimage("OZimDB/CheckpointSignature/v1", checkpointPrefix, fingerprint),
+                            rawSignature(checkpointEnvelope)),
+                    "The non-genesis checkpoint signature verifies with the JDK");
+            assertTrue(verify(
+                            result.property("signed.publicKey"),
+                            signaturePreimage("OZimDB/ManifestSignature/v1", manifest.signedPrefix(), fingerprint),
+                            rawSignature(manifestEnvelope)),
+                    "The non-genesis Manifest signature verifies with the JDK");
+            assertEquals("A1|1", result.property("reopen.person"),
+                    "Signed checkpoint-aware reopen verifies both anchors before replay");
+        });
     }
 
     private static byte[] assertEnvelope(byte[] envelope) {
@@ -86,12 +97,16 @@ class CheckpointSignatureAcceptanceTest {
         return LogBytes.slice(envelope, envelope.length - 64, 64);
     }
 
-    private static boolean verify(String publicKeyHex, byte[] preimage, byte[] signature) throws Exception {
-        PublicKey publicKey = KeyFactory.getInstance("Ed25519")
-                .generatePublic(new X509EncodedKeySpec(LogBytes.unhex(publicKeyHex)));
-        Signature verifier = Signature.getInstance("Ed25519");
-        verifier.initVerify(publicKey);
-        verifier.update(preimage);
-        return verifier.verify(signature);
+    private static boolean verify(String publicKeyHex, byte[] preimage, byte[] signature) {
+        try {
+            PublicKey publicKey = KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new X509EncodedKeySpec(LogBytes.unhex(publicKeyHex)));
+            Signature verifier = Signature.getInstance("Ed25519");
+            verifier.initVerify(publicKey);
+            verifier.update(preimage);
+            return verifier.verify(signature);
+        } catch (Exception exception) {
+            throw new AssertionError("The signature could not be verified with the JDK", exception);
+        }
     }
 }

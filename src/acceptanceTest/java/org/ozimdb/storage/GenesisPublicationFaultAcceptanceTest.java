@@ -36,7 +36,7 @@ class GenesisPublicationFaultAcceptanceTest {
 
     @Test
     void aCheckpointTemporaryFailureNeverPublishesAGeneration() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertCheckpoint(output, mode, "write-before", "absent", "0");
             assertCheckpoint(output, mode, "write-after", "absent", "1");
             assertCheckpoint(output, mode, "force-before", "absent", "1");
@@ -46,7 +46,7 @@ class GenesisPublicationFaultAcceptanceTest {
 
     @Test
     void aCheckpointMoveThatTookEffectLeavesACompleteGeneration() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertCheckpoint(output, mode, "move-after", "present", "0");
             assertCheckpoint(output, mode, "sync-before", "present", "0");
         });
@@ -54,7 +54,7 @@ class GenesisPublicationFaultAcceptanceTest {
 
     @Test
     void aManifestTemporaryFailureNeverPublishesAManifest() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertManifest(output, mode, "write-before", "absent", "0");
             assertManifest(output, mode, "write-after", "absent", "1");
             assertManifest(output, mode, "force-before", "absent", "1");
@@ -64,7 +64,7 @@ class GenesisPublicationFaultAcceptanceTest {
 
     @Test
     void aManifestMoveThatTookEffectLeavesAValidManifest() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertManifest(output, mode, "move-after", "present", "0");
             assertManifest(output, mode, "sync-before", "present", "0");
         });
@@ -72,36 +72,36 @@ class GenesisPublicationFaultAcceptanceTest {
 
     @Test
     void aFailedReplacementPreservesThePreviousManifest() {
-        LogFixtureModes.each(result, (mode, output) -> {
-            assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property("case.replace.outcome"), "in " + mode);
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property("case.replace.outcome"));
             assertEquals("unchanged", output.property("case.replace.manifest"),
-                    "No copy, delete, or partial replacement may be observable in " + mode);
+                    "No copy, delete, or partial replacement may be observable");
         });
     }
 
     private static void assertCheckpoint(
             ModulePathProcess.Result output, IntegrityMode mode, String name, String presence, String temps) {
         String prefix = "case.checkpoint." + name + ".";
-        assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property(prefix + "outcome"), "in " + mode);
-        assertEquals(presence, output.property(prefix + "checkpoint"), "in " + mode);
-        assertEquals(temps, output.property(prefix + "temps"), "in " + mode);
+        assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property(prefix + "outcome"));
+        assertEquals(presence, output.property(prefix + "checkpoint"));
+        assertEquals(temps, output.property(prefix + "temps"));
         if ("present".equals(presence)) {
             CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(output.property(prefix + "hex")));
-            assertEquals(1, checkpoint.sequence(), "in " + mode);
-            assertTrue(checkpoint.blocks().size() >= 3, "in " + mode);
+            assertEquals(1, checkpoint.sequence());
+            assertTrue(checkpoint.blocks().size() >= 3);
         }
     }
 
     private static void assertManifest(
             ModulePathProcess.Result output, IntegrityMode mode, String name, String presence, String temps) {
         String prefix = "case.manifest." + name + ".";
-        assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property(prefix + "outcome"), "in " + mode);
-        assertEquals(presence, output.property(prefix + "manifest"), "in " + mode);
-        assertEquals(temps, output.property(prefix + "temps"), "in " + mode);
+        assertEquals("AMBIGUOUS_DURABLE_OUTCOME", output.property(prefix + "outcome"));
+        assertEquals(presence, output.property(prefix + "manifest"));
+        assertEquals(temps, output.property(prefix + "temps"));
         if ("present".equals(presence)) {
             ManifestView manifest = ManifestView.parse(LogBytes.unhex(output.property(prefix + "hex")));
-            assertEquals(1, manifest.checkpointSequence(), "in " + mode);
-            assertEquals(0, manifest.transactionId(), "in " + mode);
+            assertEquals(1, manifest.checkpointSequence());
+            assertEquals(0, manifest.transactionId());
         }
     }
 }

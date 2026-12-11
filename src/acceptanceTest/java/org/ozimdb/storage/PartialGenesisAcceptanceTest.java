@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
@@ -17,7 +18,8 @@ import org.ozimdb.jpms.ModulePathProcess;
  *
  * <p>The fixtures are built by the suite from a real created database, so the
  * engine classifies actual corrupt, truncated, and mismatched artifacts rather
- * than simulated ones.</p>
+ * than simulated ones. The fixture takes the Integrity Mode under test, so
+ * every case proves the same outcome in all three modes.</p>
  */
 class PartialGenesisAcceptanceTest {
 
@@ -26,44 +28,52 @@ class PartialGenesisAcceptanceTest {
 
     @Test
     void aTruncatedManifestFailsWithCreationIncomplete() throws IOException {
-        Path database = copy(created("truncated"), "truncated-copy");
-        Path manifest = database.resolve("MANIFEST");
-        byte[] bytes = Files.readAllBytes(manifest);
-        Files.write(manifest, java.util.Arrays.copyOf(bytes, bytes.length - 3));
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = copy(created("truncated", mode), "truncated-copy", mode);
+            Path manifest = database.resolve("MANIFEST");
+            byte[] bytes = Files.readAllBytes(manifest);
+            Files.write(manifest, java.util.Arrays.copyOf(bytes, bytes.length - 3));
 
-        assertFailure(database, "CREATION_INCOMPLETE");
+            assertFailure(database, "CREATION_INCOMPLETE", mode);
+        }
     }
 
     @Test
     void aMissingReferencedCheckpointFailsWithCreationIncomplete() throws IOException {
-        Path database = copy(created("missing-checkpoint"), "missing-checkpoint-copy");
-        Files.delete(database.resolve("checkpoints").resolve("checkpoint-0000000000000001.bin"));
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = copy(created("missing-checkpoint", mode), "missing-checkpoint-copy", mode);
+            Files.delete(database.resolve("checkpoints").resolve("checkpoint-0000000000000001.bin"));
 
-        assertFailure(database, "CREATION_INCOMPLETE");
+            assertFailure(database, "CREATION_INCOMPLETE", mode);
+        }
     }
 
     @Test
     void aCheckpointWithoutAManifestFailsWithCreationIncomplete() throws IOException {
-        Path database = copy(created("missing-manifest"), "missing-manifest-copy");
-        Files.delete(database.resolve("MANIFEST"));
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = copy(created("missing-manifest", mode), "missing-manifest-copy", mode);
+            Files.delete(database.resolve("MANIFEST"));
 
-        assertFailure(database, "CREATION_INCOMPLETE");
+            assertFailure(database, "CREATION_INCOMPLETE", mode);
+        }
     }
 
     @Test
     void anInvalidManifestWithMutationHistoryFailsWithCorruption() throws IOException {
-        Path database = copy(created("corrupt-manifest"), "corrupt-manifest-copy");
-        byte[] manifest = Files.readAllBytes(database.resolve("MANIFEST"));
-        manifest[20] ^= 0x01;
-        Files.write(database.resolve("MANIFEST"), manifest);
-        Files.write(database.resolve("mutations").resolve("segment-0000000000000001.log"), new byte[0]);
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = copy(created("corrupt-manifest", mode), "corrupt-manifest-copy", mode);
+            byte[] manifest = Files.readAllBytes(database.resolve("MANIFEST"));
+            manifest[20] ^= 0x01;
+            Files.write(database.resolve("MANIFEST"), manifest);
+            Files.write(database.resolve("mutations").resolve("segment-0000000000000001.log"), new byte[0]);
 
-        assertFailure(database, "CORRUPTION_DETECTED");
+            assertFailure(database, "CORRUPTION_DETECTED", mode);
+        }
     }
 
     @Test
     void aConfigurationModeMismatchFailsWithoutChangingTheIdentity() throws IOException {
-        Path database = copy(created("mode-mismatch"), "mode-mismatch-copy");
+        Path database = created("mode-mismatch", IntegrityMode.NONE);
         byte[] before = Files.readAllBytes(database.resolve("MANIFEST"));
 
         ModulePathProcess.Result result = CreationFixture.run(workspace, database, "mode=HASH_CHAIN");
@@ -76,46 +86,60 @@ class PartialGenesisAcceptanceTest {
 
     @Test
     void recognizedResidueOnlyIsRetryable() throws IOException {
-        Path database = Files.createDirectories(workspace.resolve("residue").resolve("database"));
-        Files.write(database.resolve("LOCK"), new byte[30]);
-        String probe = "probe-" + UUID.randomUUID();
-        String temporary = ".MANIFEST.tmp-" + UUID.randomUUID();
-        Files.writeString(database.resolve(probe), "residue");
-        Files.writeString(database.resolve(temporary), "residue");
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = workspace.resolve("residue").resolve(mode.name()).resolve("database");
+            Files.createDirectories(database);
+            Files.write(database.resolve("LOCK"), new byte[30]);
+            String probe = "probe-" + UUID.randomUUID();
+            String temporary = ".MANIFEST.tmp-" + UUID.randomUUID();
+            Files.writeString(database.resolve(probe), "residue");
+            Files.writeString(database.resolve(temporary), "residue");
 
-        ModulePathProcess.Result result = CreationFixture.run(workspace, database);
-        String entries = result.property("directory.entries");
+            ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                    workspace, workspace.resolve("residue"), mode,
+                    PartialGenesisAcceptanceTest::create);
+            String entries = result.property("directory.entries");
 
-        assertEquals("opened", result.property("outcome"));
-        assertTrue(entries.contains("LOCK") && entries.contains("MANIFEST"));
-        assertTrue(entries.contains("checkpoints") && entries.contains("mutations"));
-        assertTrue(entries.contains(probe), "Recognized probe residue is retained, never deleted");
-        assertTrue(entries.contains(temporary), "Recognized temporary residue is retained, never deleted");
+            assertEquals("opened", result.property("outcome"), mode.name());
+            assertTrue(entries.contains("LOCK") && entries.contains("MANIFEST"));
+            assertTrue(entries.contains("checkpoints") && entries.contains("mutations"));
+            assertTrue(entries.contains(probe), "Recognized probe residue is retained, never deleted");
+            assertTrue(entries.contains(temporary), "Recognized temporary residue is retained, never deleted");
+        }
     }
 
     @Test
     void anUnrelatedFileInAValidDatabaseFails() throws IOException {
-        Path database = copy(created("unrelated"), "unrelated-copy");
-        Files.writeString(database.resolve("notes.txt"), "unrelated");
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path database = copy(created("unrelated", mode), "unrelated-copy", mode);
+            Files.writeString(database.resolve("notes.txt"), "unrelated");
 
-        assertFailure(database, "INVALID_DATABASE_DIRECTORY");
+            assertFailure(database, "INVALID_DATABASE_DIRECTORY", mode);
+        }
     }
 
-    private Path created(String name) throws IOException {
-        Path database = workspace.resolve(name).resolve("database");
-        Files.createDirectories(database.getParent());
-        assertEquals("opened", CreationFixture.run(workspace, database).property("outcome"));
-        return database;
+    private Path created(String name, IntegrityMode mode) throws IOException {
+        ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                workspace, workspace.resolve(name), mode, PartialGenesisAcceptanceTest::create);
+        assertEquals("opened", result.property("outcome"), mode.name());
+        return workspace.resolve(name).resolve(mode.name()).resolve("database");
     }
 
-    private static void assertFailure(Path database, String code) {
-        ModulePathProcess.Result result = CreationFixture.run(workspace, database);
-        assertEquals("failed", result.property("outcome"));
-        assertEquals(code, result.property("exception.code"));
+    private static void assertFailure(Path database, String code, IntegrityMode mode) {
+        ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                workspace, database.getParent().getParent(), mode,
+                PartialGenesisAcceptanceTest::create);
+        assertEquals("failed", result.property("outcome"), mode.name());
+        assertEquals(code, result.property("exception.code"), mode.name());
     }
 
-    private static Path copy(Path source, String name) throws IOException {
-        Path target = Files.createDirectories(workspace.resolve(name).resolve("database"));
+    private static ModulePathProcess.Result create(Path workspace, Path directory, String... options) {
+        return CreationFixture.run(workspace, directory.resolve("database"), options);
+    }
+
+    private static Path copy(Path source, String name, IntegrityMode mode) throws IOException {
+        Path target = Files.createDirectories(
+                workspace.resolve(name).resolve(mode.name()).resolve("database"));
         try (var paths = Files.walk(source)) {
             for (Path path : paths.toList()) {
                 Path destination = target.resolve(source.relativize(path).toString());

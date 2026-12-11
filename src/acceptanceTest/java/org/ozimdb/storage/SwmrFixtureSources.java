@@ -82,6 +82,8 @@ final class SwmrFixtureSources {
 
                 import java.lang.reflect.Field;
                 import java.nio.file.Path;
+                import java.security.KeyPair;
+                import java.security.KeyPairGenerator;
                 import java.time.Duration;
                 import java.util.ArrayList;
                 import java.util.HashMap;
@@ -98,12 +100,18 @@ final class SwmrFixtureSources {
                 import java.util.concurrent.atomic.AtomicLong;
                 import java.util.concurrent.atomic.AtomicReference;
                 import org.ozim.db.api.Database;
+                import org.ozim.db.api.DatabaseBuilder;
                 import org.ozim.db.api.Oid;
                 import org.ozim.db.api.ReadTransaction;
                 import org.ozim.db.api.Session;
                 import org.ozim.db.api.WriteTransaction;
                 import org.ozim.db.api.exception.OzimdbException;
                 import org.ozim.db.api.index.IndexRegistry;
+                import org.ozim.db.api.integrity.IntegrityConfig;
+                import org.ozim.db.api.integrity.IntegrityMode;
+                import org.ozim.db.api.integrity.KeyId;
+                import org.ozim.db.api.integrity.SigningKey;
+                import org.ozim.db.api.integrity.VerificationKey;
                 import org.ozim.db.api.schema.SchemaDefinition;
                 import org.ozim.db.api.schema.SchemaRegistry;
 
@@ -113,6 +121,8 @@ final class SwmrFixtureSources {
 
                     private static Path directory;
                     private static final Map<String, String> options = new HashMap<>();
+                    private static IntegrityMode mode = IntegrityMode.NONE;
+                    private static KeyPair keyPair;
 
                     private SwmrMain() {
                     }
@@ -124,6 +134,10 @@ final class SwmrFixtureSources {
                             if (equals > 0) {
                                 options.put(args[index].substring(0, equals), args[index].substring(equals + 1));
                             }
+                        }
+                        mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
+                        if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                            keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
                         }
                         String scenario = options.getOrDefault("scenario", "snapshot");
                         try {
@@ -547,9 +561,19 @@ final class SwmrFixtureSources {
                     }
 
                     private static Database open(long writerTimeoutMillis) {
-                        return Database.builder(directory)
-                                .writerTimeout(Duration.ofMillis(writerTimeoutMillis))
-                                .open();
+                        DatabaseBuilder builder = Database.builder(directory)
+                                .writerTimeout(Duration.ofMillis(writerTimeoutMillis));
+                        if (mode != IntegrityMode.NONE) {
+                            IntegrityConfig.Builder integrity = IntegrityConfig.builder().mode(mode);
+                            if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                                KeyId keyId = KeyId.of("swmr-key");
+                                SigningKey signing = new SigningKey(keyId, keyPair.getPrivate(), keyPair.getPublic());
+                                VerificationKey verification = new VerificationKey(keyId, keyPair.getPublic());
+                                integrity = integrity.signer(() -> signing).verifier(() -> List.of(verification));
+                            }
+                            builder = builder.integrity(integrity.build());
+                        }
+                        return builder.open();
                     }
 
                     private static SchemaDefinition personDefinition() {

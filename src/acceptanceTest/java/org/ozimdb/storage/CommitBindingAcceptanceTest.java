@@ -43,55 +43,55 @@ class CommitBindingAcceptanceTest {
 
     @Test
     void theCommitIsPublishedOnlyAfterItsRecordHasBeenForced() {
-        LogFixtureModes.each(result, (mode, output) ->
+        IntegrityModes.each(result, (mode, output) ->
                 assertEquals(
                         "FORCE,WRITE,FORCE,PUBLISH_COMMIT",
                         output.property("commit.kinds"),
                         "The mutation segment is forced, the commit is written and forced, and only then "
-                                + "published in " + mode));
+                                + "published"));
     }
 
     @Test
     void anEmptyCommitIsRejectedAndResolvedWithAForcedExplicitAbort() {
-        LogFixtureModes.each(result, (mode, output) -> {
-            assertEquals("EMPTY_TRANSACTION", output.property("empty.outcome"), "in " + mode);
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("EMPTY_TRANSACTION", output.property("empty.outcome"));
 
             SegmentView view = segment.get(mode);
             SegmentView.Transaction empty = view.transactions().stream()
                     .filter(transaction -> transaction.mutations().isEmpty())
                     .findFirst()
                     .orElseThrow(() -> new AssertionError(
-                            "The empty transaction must be resolved durably in " + mode));
-            assertTrue(empty.terminal().isAbort(), "An empty commit never writes a COMMIT record in " + mode);
+                            "The empty transaction must be resolved durably"));
+            assertTrue(empty.terminal().isAbort(), "An empty commit never writes a COMMIT record");
             assertEquals(1, LogBytes.u8(empty.terminal().payload(), 4),
-                    "The resolution is abort reason 1 in " + mode);
+                    "The resolution is abort reason 1");
             assertEquals(0, LogBytes.u32(empty.terminal().payload(), 6),
-                    "The abort counts zero mutations in " + mode);
+                    "The abort counts zero mutations");
             assertEquals(EMPTY_DIGEST, LogBytes.hex(LogBytes.slice(empty.terminal().payload(), 10, 32)),
-                    "The abort binds the SHA-256 digest of the empty input in " + mode);
+                    "The abort binds the SHA-256 digest of the empty input");
         });
     }
 
     @Test
     void theCanonicalMetadataAndObjectOrderIsEnforced() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("ORDERING_VIOLATION", output.property("unordered.outcome"),
-                    "Object mutations must ascend by OID in " + mode);
+                    "Object mutations must ascend by OID");
             assertEquals("ORDERING_VIOLATION", output.property("metadata.outcome"),
-                    "Metadata mutations must precede object mutations in " + mode);
+                    "Metadata mutations must precede object mutations");
             assertEquals("ORDERING_VIOLATION", output.property("duplicate.outcome"),
-                    "A transaction logs at most one SCHEMA_DEFINE per Class ID in " + mode);
+                    "A transaction logs at most one SCHEMA_DEFINE per Class ID");
         });
     }
 
     @Test
     void everyCommittedTransactionBindsItsOwnMutationFrames() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             SegmentView view = segment.get(mode);
             long commits = view.transactions().stream()
                     .filter(transaction -> transaction.terminal().isCommit())
                     .count();
-            assertEquals(2, commits, "The scenario commits two transactions in " + mode);
+            assertEquals(2, commits, "The scenario commits two transactions");
             for (SegmentView.Transaction transaction : view.transactions()) {
                 if (!transaction.terminal().isCommit()) {
                     continue;
@@ -99,31 +99,31 @@ class CommitBindingAcceptanceTest {
                 assertEquals(
                         transaction.mutations().size(),
                         LogBytes.u32(transaction.terminal().payload(), 16),
-                        "The commit carries its own mutation count in " + mode);
+                        "The commit carries its own mutation count");
                 assertTrue(java.util.Arrays.equals(
                                 SegmentView.mutationDigest(transaction.mutations()),
                                 LogBytes.slice(transaction.terminal().payload(), 20, 32)),
-                        "The commit carries the digest of its own mutation frames in " + mode);
+                        "The commit carries the digest of its own mutation frames");
             }
         });
     }
 
     @Test
     void everyCommittedTransactionCarriesTheExtensionItsModeRequires() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             SegmentView view = segment.get(mode);
-            assertEquals(Integer.toString(LogFixtureModes.expectedExtensionLength(mode)),
+            assertEquals(Integer.toString(IntegrityModes.expectedExtensionLength(mode)),
                     output.property("mode.extension.length"),
-                    "The fixture builds the extension its mode requires in " + mode);
+                    "The fixture builds the extension its mode requires");
             long commits = 0;
             for (SegmentView.Transaction transaction : view.transactions()) {
                 if (!transaction.terminal().isCommit()) {
                     continue;
                 }
-                LogFixtureModes.assertModeExtension(mode, transaction);
+                IntegrityModes.assertModeExtension(mode, transaction);
                 commits++;
             }
-            assertEquals(2, commits, "Both commits carry the mode extension in " + mode);
+            assertEquals(2, commits, "Both commits carry the mode extension");
         });
     }
 }

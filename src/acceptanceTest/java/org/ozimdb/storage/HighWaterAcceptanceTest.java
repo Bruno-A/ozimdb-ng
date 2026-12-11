@@ -33,41 +33,41 @@ class HighWaterAcceptanceTest {
 
     @Test
     void aDurableReservationConsumesItsTransactionIdentity() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("1", output.property("transactions.first"),
-                    "The first reserved identity is 1 in " + mode);
+                    "The first reserved identity is 1");
             assertEquals("2", output.property("transactions.second"),
-                    "The aborted identity is never reused, so the next reservation is 2 in " + mode);
+                    "The aborted identity is never reused, so the next reservation is 2");
             assertEquals("2", output.property("transactions.highWater"),
-                    "A durable reservation advances the transaction high-water immediately in " + mode);
+                    "A durable reservation advances the transaction high-water immediately");
             assertEquals("0", output.property("transactions.committed"),
-                    "An aborted reservation never changes the committed transaction identity in " + mode);
+                    "An aborted reservation never changes the committed transaction identity");
         });
     }
 
     @Test
     void anOidAllocatedOnlyInAnAbortedTransactionMayBeReused() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("1", output.property("oids.reused"),
-                    "The first provisional OID is 1 in " + mode);
+                    "The first provisional OID is 1");
             assertEquals("1", output.property("oids.committed"),
-                    "The next transaction may reuse the OID that was never committed in " + mode);
+                    "The next transaction may reuse the OID that was never committed");
             assertEquals("1", output.property("oids.highWater"),
-                    "Only the committed OID advances the OID high-water in " + mode);
+                    "Only the committed OID advances the OID high-water");
             assertEquals("2", output.property("oids.next"),
-                    "Committed OIDs are never recycled in " + mode);
+                    "Committed OIDs are never recycled");
         });
     }
 
     @Test
     void aDroppedIndexNeverLowersTheIndexHighWater() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("1", output.property("indexes.defined"),
-                    "The first committed Index ID is 1 in " + mode);
+                    "The first committed Index ID is 1");
             assertEquals("1", output.property("indexes.afterDrop"),
-                    "An index drop never lowers the committed Index ID high-water in " + mode);
+                    "An index drop never lowers the committed Index ID high-water");
             assertEquals("2", output.property("indexes.next"),
-                    "A committed Index ID is never reused in " + mode);
+                    "A committed Index ID is never reused");
         });
     }
 }

@@ -37,127 +37,127 @@ class LogScanAcceptanceTest {
 
     @Test
     void aCleanLogDerivesEveryHighWaterMarkAndLeavesTheSourceUntouched() {
-        LogFixtureModes.each(scan, (mode, result) -> {
-            assertEquals("CLEAN", result.property("scan.tail"), "in " + mode);
-            assertEquals("2", result.property("scan.commits"), "Two commits are fully validated in " + mode);
-            assertEquals("2", result.property("scan.mutations"), "Two mutation records are validated in " + mode);
+        IntegrityModes.each(scan, (mode, result) -> {
+            assertEquals("CLEAN", result.property("scan.tail"));
+            assertEquals("2", result.property("scan.commits"), "Two commits are fully validated");
+            assertEquals("2", result.property("scan.mutations"), "Two mutation records are validated");
             assertEquals("2", result.property("scan.highWater"),
-                    "Both committed identities are reserved identities in " + mode);
-            assertEquals("2", result.property("scan.committed"), "The latest commit is transaction 2 in " + mode);
+                    "Both committed identities are reserved identities");
+            assertEquals("2", result.property("scan.committed"), "The latest commit is transaction 2");
             assertEquals("2", result.property("scan.oidHighWater"),
-                    "The greatest committed OID is 2 in " + mode);
+                    "The greatest committed OID is 2");
             assertEquals("0", result.property("scan.indexHighWater"),
-                    "No index was ever defined in " + mode);
-            assertEquals("1", result.property("scan.segment"), "The log holds one segment in " + mode);
+                    "No index was ever defined");
+            assertEquals("1", result.property("scan.segment"), "The log holds one segment");
             assertEquals("6", result.property("scan.records"),
-                    "Two reservations, two mutations, and two commits in " + mode);
+                    "Two reservations, two mutations, and two commits");
             assertEquals("true", result.property("scan.unchanged"),
-                    "A scan never modifies the source bytes in " + mode);
+                    "A scan never modifies the source bytes");
         });
     }
 
     @Test
     void anUnresolvedReservationAndAnIncompleteFinalFrameAreBothRecoverableTails() {
-        LogFixtureModes.each(tail, (mode, result) -> {
+        IntegrityModes.each(tail, (mode, result) -> {
             assertEquals("UNTERMINATED_TRANSACTION", result.property("case.unterminated"),
-                    "Complete mutations without a terminal leave the reservation unresolved in " + mode);
+                    "Complete mutations without a terminal leave the reservation unresolved");
             assertEquals("PARTIAL_FINAL_FRAME", result.property("case.shortCommit"),
-                    "A short incomplete final commit is a partial record, not a corrupt one, in " + mode);
+                    "A short incomplete final commit is a partial record, not a corrupt one,");
             assertEquals("PARTIAL_FINAL_FRAME", result.property("case.partialBegin"),
-                    "A partial reservation at the final EOF is a crash tail in " + mode);
+                    "A partial reservation at the final EOF is a crash tail");
         });
     }
 
     @Test
     void aCompleteFrameWithABadCrcIsFatalEvenAtTheFinalEof() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("CRC_MISMATCH", result.property("case.flippedPayload"),
-                    "A corrupted payload changes the frame CRC in " + mode);
+                    "A corrupted payload changes the frame CRC");
             assertEquals("CRC_MISMATCH", result.property("case.flippedCrc"),
-                    "A full-length record with a bad CRC is fatal and is never treated as a crash tail in " + mode);
+                    "A full-length record with a bad CRC is fatal and is never treated as a crash tail");
         });
     }
 
     @Test
     void impossibleFrameLengthsFailClosedBeforeAnyRepair() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("INVALID_FRAME", result.property("case.hugeLength"),
-                    "A length beyond the configured maximum is fatal in " + mode);
+                    "A length beyond the configured maximum is fatal");
             assertEquals("INVALID_FRAME", result.property("case.tinyLength"),
-                    "A length below the minimum frame length is fatal in " + mode);
+                    "A length below the minimum frame length is fatal");
         });
     }
 
     @Test
     void unknownRecordTypesFollowTheSkippableFlagOnly() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("UNKNOWN_CORE_RECORD", result.property("case.unknownCore"),
-                    "An unknown record without the skippable flag is fatal in " + mode);
+                    "An unknown record without the skippable flag is fatal");
             assertEquals("CLEAN", result.property("case.unknownSkippable"),
-                    "An unknown record with the skippable flag is tolerated under the same major version in " + mode);
+                    "An unknown record with the skippable flag is tolerated under the same major version");
             assertEquals("TRANSACTION_BOUNDARY_ERROR", result.property("case.skippableInside"),
-                    "A skippable record inside a reservation would make the commit binding ambiguous in " + mode);
+                    "A skippable record inside a reservation would make the commit binding ambiguous");
         });
     }
 
     @Test
     void aVersionOneCoreRecordCarriesZeroFlags() {
-        LogFixtureModes.each(corruptions, (mode, result) ->
+        IntegrityModes.each(corruptions, (mode, result) ->
                 assertEquals("INVALID_FRAME", result.property("case.recordFlags"),
-                        "Version-1 flags are zero except the skippable-optional bit in " + mode));
+                        "Version-1 flags are zero except the skippable-optional bit"));
     }
 
     @Test
     void theTransactionBoundaryStateMachineIsFailClosed() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("TRANSACTION_BOUNDARY_ERROR", result.property("case.duplicateBegin"),
-                    "A nested reservation is fatal in " + mode);
+                    "A nested reservation is fatal");
             assertEquals("TRANSACTION_BOUNDARY_ERROR", result.property("case.commitWithoutBegin"),
-                    "A mutation without a reservation is fatal in " + mode);
+                    "A mutation without a reservation is fatal");
             assertEquals("TRANSACTION_BOUNDARY_ERROR", result.property("case.nonMonotonic"),
-                    "Transaction identities must increase monotonically, not merely be unique in " + mode);
+                    "Transaction identities must increase monotonically, not merely be unique");
         });
     }
 
     @Test
     void aCommitThatDoesNotBindItsMutationsIsFatal() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("CORRUPTION", result.property("case.wrongCount"),
-                    "A commit mutation count must equal the number of its mutation frames in " + mode);
+                    "A commit mutation count must equal the number of its mutation frames");
             assertEquals("CORRUPTION", result.property("case.zeroCount"),
-                    "An empty transaction is aborted, never committed, in " + mode);
+                    "An empty transaction is aborted, never committed,");
         });
     }
 
     @Test
     void aCorruptionFindingIdentifiesItsArtifactAndAbsoluteByteOffset() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("mutations/segment-0000000000000001.log", result.property("reserved.artifact"),
-                    "A finding names the database-relative artifact in " + mode);
+                    "A finding names the database-relative artifact");
             assertEquals("33", result.property("reserved.offset"),
-                    "The reserved block starts at absolute byte 33 of the segment header in " + mode);
-            assertEquals("0", result.property("reserved.expected"), "in " + mode);
-            assertEquals("1", result.property("reserved.actual"), "in " + mode);
+                    "The reserved block starts at absolute byte 33 of the segment header");
+            assertEquals("0", result.property("reserved.expected"));
+            assertEquals("1", result.property("reserved.actual"));
             assertEquals("44", result.property("link.offset"),
-                    "The previous-segment link starts at absolute byte 44 of the segment header in " + mode);
+                    "The previous-segment link starts at absolute byte 44 of the segment header");
         });
     }
 
     @Test
     void segmentStructureLinksIdentityAndModeAreValidated() {
-        LogFixtureModes.each(corruptions, (mode, result) -> {
+        IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("CORRUPTION", result.property("case.reserved"),
-                    "A non-zero reserved header byte is fatal in " + mode);
+                    "A non-zero reserved header byte is fatal");
             assertEquals("CORRUPTION", result.property("case.interior"),
-                    "A short frame in an interior segment is corruption, not a tail, in " + mode);
+                    "A short frame in an interior segment is corruption, not a tail,");
             assertEquals("CORRUPTION", result.property("case.gap"),
-                    "A gap in the segment sequence is fatal in " + mode);
+                    "A gap in the segment sequence is fatal");
             assertEquals("CORRUPTION", result.property("case.link"),
-                    "A previous-segment link that is not the immediately lower sequence is fatal in " + mode);
+                    "A previous-segment link that is not the immediately lower sequence is fatal");
             assertEquals("CORRUPTION", result.property("case.uuid"),
-                    "A Database UUID mismatch across artifacts is fatal in " + mode);
+                    "A Database UUID mismatch across artifacts is fatal");
             assertEquals("CORRUPTION", result.property("case.mode"),
-                    "An Integrity Mode mismatch across artifacts is fatal in " + mode);
+                    "An Integrity Mode mismatch across artifacts is fatal");
         });
     }
 }

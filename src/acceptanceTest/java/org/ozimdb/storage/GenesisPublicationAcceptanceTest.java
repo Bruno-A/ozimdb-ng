@@ -40,29 +40,27 @@ class GenesisPublicationAcceptanceTest {
 
     @Test
     void theCheckpointIsWrittenForcedMovedAndDirectorySynchronized() {
-        LogFixtureModes.each(result, (mode, output) -> {
-            assertEquals("4", output.property("checkpoint.operations"), "in " + mode);
-            assertEquals("WRITE,FORCE,ATOMIC_MOVE,SYNC_DIRECTORY", output.property("checkpoint.kinds"),
-                    "in " + mode);
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("4", output.property("checkpoint.operations"));
+            assertEquals("WRITE,FORCE,ATOMIC_MOVE,SYNC_DIRECTORY", output.property("checkpoint.kinds"));
             assertEquals("0", output.property("checkpoint.op.0.offset"),
-                    "The temporary is written from offset 0 in " + mode);
+                    "The temporary is written from offset 0");
             String temporary = output.property("checkpoint.op.0.artifact");
             assertTrue(CHECKPOINT_TEMPORARY.matcher(temporary).matches(),
                     "The temporary is .<target>.tmp-<uuid> in the checkpoint directory: " + temporary);
             String stripped = temporary.substring("checkpoints/.".length()).replaceFirst("\\.tmp-[0-9a-f-]{36}$", "");
             assertEquals("checkpoint-0000000000000001.bin", stripped,
-                    "The temporary is the same-directory temporary of the generation name in " + mode);
+                    "The temporary is the same-directory temporary of the generation name");
         });
     }
 
     @Test
     void theManifestIsWrittenForcedReplacedAndDirectorySynchronized() {
-        LogFixtureModes.each(result, (mode, output) -> {
-            assertEquals("4", output.property("manifest.operations"), "in " + mode);
-            assertEquals("WRITE,FORCE,ATOMIC_MOVE,SYNC_DIRECTORY", output.property("manifest.kinds"),
-                    "in " + mode);
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("4", output.property("manifest.operations"));
+            assertEquals("WRITE,FORCE,ATOMIC_MOVE,SYNC_DIRECTORY", output.property("manifest.kinds"));
             assertEquals("0", output.property("manifest.op.0.offset"),
-                    "The temporary is written from offset 0 in " + mode);
+                    "The temporary is written from offset 0");
             assertTrue(MANIFEST_TEMPORARY.matcher(output.property("manifest.op.0.artifact")).matches(),
                     "The temporary is .MANIFEST.tmp-<uuid> in the database directory: "
                             + output.property("manifest.op.0.artifact"));
@@ -71,51 +69,51 @@ class GenesisPublicationAcceptanceTest {
 
     @Test
     void theMoveTargetsAreTheImmutableGenerationAndTheAuthoritativeManifest() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("checkpoints/checkpoint-0000000000000001.bin",
                     output.property("checkpoint.op.2.artifact"),
-                    "The atomic move targets the immutable generation name in " + mode);
+                    "The atomic move targets the immutable generation name");
             assertEquals("checkpoints", output.property("checkpoint.op.3.artifact"),
-                    "The checkpoint directory is synchronized after the rename in " + mode);
+                    "The checkpoint directory is synchronized after the rename");
             assertEquals("MANIFEST", output.property("manifest.op.2.artifact"),
-                    "The atomic move replaces the authoritative MANIFEST in " + mode);
+                    "The atomic move replaces the authoritative MANIFEST");
             assertEquals(".", output.property("manifest.op.3.artifact"),
-                    "The database directory is synchronized after the replacement in " + mode);
-            assertEquals("checkpoint-0000000000000001.bin", output.property("checkpoint.name"), "in " + mode);
-            assertEquals("MANIFEST", output.property("manifest.name"), "in " + mode);
+                    "The database directory is synchronized after the replacement");
+            assertEquals("checkpoint-0000000000000001.bin", output.property("checkpoint.name"));
+            assertEquals("MANIFEST", output.property("manifest.name"));
         });
     }
 
     @Test
     void thePublishedArtifactsBindEachOtherAndLeaveNoResidue() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(output.property("checkpoint.hex")));
             ManifestView manifest = ManifestView.parse(LogBytes.unhex(output.property("manifest.hex")));
 
             assertEquals("MANIFEST,checkpoints", output.property("directory.entries"),
-                    "Only the authoritative manifest and the checkpoint directory remain in " + mode);
+                    "Only the authoritative manifest and the checkpoint directory remain");
             assertEquals("checkpoint-0000000000000001.bin", output.property("checkpoints.entries"),
-                    "The temporary is gone and no residue remains in " + mode);
-            assertEquals(checkpoint.encodedLength(), manifest.checkpointLength(), "in " + mode);
-            assertEquals(LogBytes.hex(checkpoint.digest()), LogBytes.hex(manifest.checkpointSha256()), "in " + mode);
-            assertEquals(checkpoint.sequence(), manifest.checkpointSequence(), "in " + mode);
-            assertEquals(checkpoint.capturedAt(), manifest.checkpointCapturedAt(), "in " + mode);
+                    "The temporary is gone and no residue remains");
+            assertEquals(checkpoint.encodedLength(), manifest.checkpointLength());
+            assertEquals(LogBytes.hex(checkpoint.digest()), LogBytes.hex(manifest.checkpointSha256()));
+            assertEquals(checkpoint.sequence(), manifest.checkpointSequence());
+            assertEquals(checkpoint.capturedAt(), manifest.checkpointCapturedAt());
         });
     }
 
     @Test
     void anIdenticalGenerationIsAdoptedAndConfirmed() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("published", output.property("republish.outcome"),
-                    "A byte-identical final generation is adopted without a second move in " + mode);
+                    "A byte-identical final generation is adopted without a second move");
             assertEquals("FORCE,SYNC_DIRECTORY", output.property("republish.kinds"),
-                    "Adoption re-forces the final and confirms its directory entry in " + mode);
+                    "Adoption re-forces the final and confirms its directory entry");
         });
     }
 
     @Test
     void thePublishedPairCarriesTheIntegrityModeUnderTest() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(output.property("checkpoint.hex")));
             ManifestView manifest = ManifestView.parse(LogBytes.unhex(output.property("manifest.hex")));
             int expected = switch (mode) {
@@ -125,19 +123,19 @@ class GenesisPublicationAcceptanceTest {
             };
 
             assertEquals(expected, checkpoint.integrityMode(),
-                    "The genesis checkpoint carries the integrity mode under test in " + mode);
+                    "The genesis checkpoint carries the integrity mode under test");
             assertEquals(expected, manifest.integrityMode(),
-                    "The initial Manifest carries the integrity mode under test in " + mode);
+                    "The initial Manifest carries the integrity mode under test");
             assertEquals(mode == IntegrityMode.SIGNED_HASH_CHAIN
-                            ? LogFixtureModes.ENVELOPE_LENGTH + LogFixtureModes.KEY_ID_LENGTH
+                            ? IntegrityModes.ENVELOPE_LENGTH + IntegrityModes.KEY_ID_LENGTH
                             : 0,
                     checkpoint.signatureLength(),
-                    "Only signed mode signs the genesis checkpoint in " + mode);
+                    "Only signed mode signs the genesis checkpoint");
             assertEquals(mode == IntegrityMode.SIGNED_HASH_CHAIN
-                            ? LogFixtureModes.ENVELOPE_LENGTH + LogFixtureModes.KEY_ID_LENGTH
+                            ? IntegrityModes.ENVELOPE_LENGTH + IntegrityModes.KEY_ID_LENGTH
                             : 0,
                     manifest.signatureLength(),
-                    "Only signed mode signs the initial Manifest in " + mode);
+                    "Only signed mode signs the initial Manifest");
         });
     }
 }

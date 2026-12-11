@@ -61,16 +61,16 @@ class IntegrityExtensionAcceptanceTest {
 
     @Test
     void everyCommitCarriesExactlyTheExtensionItsModeRequires() {
-        LogFixtureModes.each(integrity, (mode, output) -> {
-            assertEquals(Integer.toString(LogFixtureModes.expectedExtensionLength(mode)),
+        IntegrityModes.each(integrity, (mode, output) -> {
+            assertEquals(Integer.toString(IntegrityModes.expectedExtensionLength(mode)),
                     output.property("mode.extension.length"),
-                    "The fixture builds the extension its mode requires in " + mode);
-            assertEquals(LogFixtureModes.KEY_ID, output.property("mode.keyId"), "in " + mode);
+                    "The fixture builds the extension its mode requires");
+            assertEquals(IntegrityModes.KEY_ID, output.property("mode.keyId"));
             List<SegmentView.Transaction> transactions = segment.get(mode).transactions();
-            assertEquals(3, transactions.size(), "Two commits and one abort in " + mode);
+            assertEquals(3, transactions.size(), "Two commits and one abort");
             for (SegmentView.Transaction transaction : transactions) {
                 if (transaction.terminal().isCommit()) {
-                    LogFixtureModes.assertModeExtension(mode, transaction);
+                    IntegrityModes.assertModeExtension(mode, transaction);
                 }
             }
         });
@@ -81,11 +81,11 @@ class IntegrityExtensionAcceptanceTest {
         IntegrityMode mode = IntegrityMode.NONE;
         ModulePathProcess.Result output = integrity.get(mode);
 
-        assertEquals("0", output.property("mode.extension.length"), "in " + mode);
+        assertEquals("0", output.property("mode.extension.length"));
         SegmentView.Transaction transaction = segment.get(mode).transactions().get(0);
-        LogFixtureModes.assertModeExtension(mode, transaction);
+        IntegrityModes.assertModeExtension(mode, transaction);
         assertEquals("00".repeat(32), output.property("mode.initialHead"),
-                "NONE starts from the zero chain head in " + mode);
+                "NONE starts from the zero chain head");
     }
 
     @Test
@@ -94,35 +94,35 @@ class IntegrityExtensionAcceptanceTest {
                 LogBytes.domain("OZimDB/HashChainGenesis/v1"), LogBytes.uuidBytes(DATABASE_UUID));
 
         assertEquals(LogBytes.hex(expected), crypto.property("chain.genesis"));
-        LogFixtureModes.eachChained(integrity, (mode, output) ->
+        IntegrityModes.eachChained(integrity, (mode, output) ->
                 assertEquals(LogBytes.hex(expected), output.property("mode.initialHead"),
-                        "A chained mode starts from the genesis hash in " + mode));
+                        "A chained mode starts from the genesis hash"));
     }
 
     @Test
     void aChainedExtensionIsTheSeventyByteChainBlock() {
-        LogFixtureModes.eachChained(integrity, (mode, output) -> {
+        IntegrityModes.eachChained(integrity, (mode, output) -> {
             byte[] extension = extension(segment.get(mode).transactions().get(0));
-            byte[] chainBlock = LogBytes.slice(extension, 0, LogFixtureModes.CHAINED_EXTENSION_LENGTH);
+            byte[] chainBlock = LogBytes.slice(extension, 0, IntegrityModes.CHAINED_EXTENSION_LENGTH);
             byte[] genesis = LogBytes.unhex(output.property("mode.initialHead"));
 
             if (mode == IntegrityMode.HASH_CHAIN) {
-                assertEquals(LogFixtureModes.CHAINED_EXTENSION_LENGTH, extension.length,
-                        "The chained-mode extension is exactly 70 bytes in " + mode);
+                assertEquals(IntegrityModes.CHAINED_EXTENSION_LENGTH, extension.length,
+                        "The chained-mode extension is exactly 70 bytes");
             }
             assertArrayEquals(new byte[] {0x01, 0x00}, LogBytes.slice(chainBlock, 0, 2),
-                    "The extension version is exactly 1.0 in " + mode);
+                    "The extension version is exactly 1.0");
             assertEquals(1, LogBytes.u16(chainBlock, 2),
-                    "SHA-256 is chain algorithm identifier 1 in " + mode);
-            assertEquals(0, LogBytes.u16(chainBlock, 4), "The extension flags are zero in " + mode);
+                    "SHA-256 is chain algorithm identifier 1");
+            assertEquals(0, LogBytes.u16(chainBlock, 4), "The extension flags are zero");
             assertArrayEquals(genesis, LogBytes.slice(chainBlock, 6, 32),
-                    "The first commit's previous head is the genesis hash in " + mode);
+                    "The first commit's previous head is the genesis hash");
         });
     }
 
     @Test
     void theChainHeadIsTheCanonicalCommittedTransactionPreimage() {
-        LogFixtureModes.eachChained(integrity, (mode, output) -> {
+        IntegrityModes.eachChained(integrity, (mode, output) -> {
             List<SegmentView.Transaction> transactions = segment.get(mode).transactions();
             byte[] genesis = LogBytes.unhex(output.property("mode.initialHead"));
             byte[] firstExtension = extension(transactions.get(0));
@@ -136,34 +136,34 @@ class IntegrityExtensionAcceptanceTest {
 
             byte[] thirdExtension = extension(transactions.get(2));
             assertArrayEquals(firstHead, LogBytes.slice(thirdExtension, 6, 32),
-                    "The second commit links to the first commit's head in " + mode);
+                    "The second commit links to the first commit's head");
             byte[] thirdHead = LogBytes.slice(thirdExtension, 38, 32);
             assertArrayEquals(
                     recomputeHead(firstHead, transactions.get(2)),
                     thirdHead,
-                    "The second commit's head is computed from the first commit's head in " + mode);
+                    "The second commit's head is computed from the first commit's head");
             assertEquals(LogBytes.hex(thirdHead), output.property("mode.head"),
-                    "The fixture reports the head of the last commit in " + mode);
+                    "The fixture reports the head of the last commit");
         });
     }
 
     @Test
     void anAbortRecordCarriesNoIntegrityFieldsAndNeverAdvancesTheChain() {
-        LogFixtureModes.eachChained(integrity, (mode, output) -> {
+        IntegrityModes.eachChained(integrity, (mode, output) -> {
             SegmentView.Frame abort = segment.get(mode).framesOfType(6).get(0);
 
-            assertEquals(62, abort.length(), "An ABORT carries only the 42-byte abort payload in " + mode);
+            assertEquals(62, abort.length(), "An ABORT carries only the 42-byte abort payload");
             SegmentView.assertPayloadPrefix(abort.payload());
             assertEquals(1, LogBytes.u8(abort.payload(), 4),
-                    "Explicit rollback is reason 1 in " + mode);
+                    "Explicit rollback is reason 1");
             assertEquals(2, abort.transactionId(),
-                    "The abort terminates the second reservation in " + mode);
+                    "The abort terminates the second reservation");
 
             List<SegmentView.Transaction> transactions = segment.get(mode).transactions();
             byte[] firstHead = LogBytes.slice(extension(transactions.get(0)), 38, 32);
             byte[] thirdPrevious = LogBytes.slice(extension(transactions.get(2)), 6, 32);
             assertArrayEquals(firstHead, thirdPrevious,
-                    "The commit after an abort links to the last committed head, not to the abort, in " + mode);
+                    "The commit after an abort links to the last committed head, not to the abort,");
         });
     }
 
@@ -172,21 +172,21 @@ class IntegrityExtensionAcceptanceTest {
         IntegrityMode mode = IntegrityMode.SIGNED_HASH_CHAIN;
         ModulePathProcess.Result output = integrity.get(mode);
         byte[] extension = extension(segment.get(mode).transactions().get(0));
-        int keyIdLength = LogFixtureModes.KEY_ID_LENGTH;
+        int keyIdLength = IntegrityModes.KEY_ID_LENGTH;
 
-        assertEquals(LogFixtureModes.SIGNED_EXTENSION_LENGTH + keyIdLength, extension.length,
-                "The signed-mode extension is exactly 178 + key_id_length bytes in " + mode);
-        assertEquals(1, LogBytes.u8(extension, 70), "The envelope major version is 1 in " + mode);
-        assertEquals(0, LogBytes.u8(extension, 71), "The envelope minor version is 0 in " + mode);
+        assertEquals(IntegrityModes.SIGNED_EXTENSION_LENGTH + keyIdLength, extension.length,
+                "The signed-mode extension is exactly 178 + key_id_length bytes");
+        assertEquals(1, LogBytes.u8(extension, 70), "The envelope major version is 1");
+        assertEquals(0, LogBytes.u8(extension, 71), "The envelope minor version is 0");
         assertEquals(1, LogBytes.u16(extension, 72),
-                "Pure Ed25519 is signature algorithm identifier 1 in " + mode);
+                "Pure Ed25519 is signature algorithm identifier 1");
         assertEquals(keyIdLength, LogBytes.u32(extension, 74),
-                "The envelope carries the Key ID length in " + mode);
-        assertEquals(LogFixtureModes.KEY_ID, new String(LogBytes.slice(extension, 78, keyIdLength),
-                java.nio.charset.StandardCharsets.UTF_8), "The envelope carries the Key ID bytes in " + mode);
+                "The envelope carries the Key ID length");
+        assertEquals(IntegrityModes.KEY_ID, new String(LogBytes.slice(extension, 78, keyIdLength),
+                java.nio.charset.StandardCharsets.UTF_8), "The envelope carries the Key ID bytes");
         byte[] fingerprint = LogBytes.slice(extension, 78 + keyIdLength, 32);
         assertEquals(64, LogBytes.u32(extension, 110 + keyIdLength),
-                "The signature is exactly 64 bytes in " + mode);
+                "The signature is exactly 64 bytes");
         byte[] signature = LogBytes.slice(extension, 114 + keyIdLength, 64);
 
         byte[] encodedPublicKey = LogBytes.unhex(output.property("mode.publicKey"));
@@ -197,13 +197,13 @@ class IntegrityExtensionAcceptanceTest {
                         LogBytes.be16(1),
                         rawPublicKey),
                 fingerprint,
-                "The envelope carries the domain-separated raw-public-key fingerprint in " + mode);
+                "The envelope carries the domain-separated raw-public-key fingerprint");
 
         byte[] head = LogBytes.slice(extension, 38, 32);
         byte[] preimage = commitPreimage(1L, head, fingerprint);
         assertTrue(
                 verify(encodedPublicKey, preimage, signature),
-                "The commit signature verifies with the JDK against the signing key in " + mode);
+                "The commit signature verifies with the JDK against the signing key");
     }
 
     @Test
@@ -243,17 +243,17 @@ class IntegrityExtensionAcceptanceTest {
 
     @Test
     void theExtensionAndEnvelopeLayoutsMatchTheirDeclaredLengths() {
-        assertEquals(Integer.toString(LogFixtureModes.CHAINED_EXTENSION_LENGTH),
+        assertEquals(Integer.toString(IntegrityModes.CHAINED_EXTENSION_LENGTH),
                 crypto.property("extension.chained.length"));
-        assertEquals(Integer.toString(LogFixtureModes.SIGNED_EXTENSION_LENGTH + LogFixtureModes.KEY_ID_LENGTH),
+        assertEquals(Integer.toString(IntegrityModes.SIGNED_EXTENSION_LENGTH + IntegrityModes.KEY_ID_LENGTH),
                 crypto.property("extension.signed.length"));
-        assertEquals(Integer.toString(LogFixtureModes.ENVELOPE_LENGTH + LogFixtureModes.KEY_ID_LENGTH),
+        assertEquals(Integer.toString(IntegrityModes.ENVELOPE_LENGTH + IntegrityModes.KEY_ID_LENGTH),
                 crypto.property("envelope.length"));
         assertEquals("0", crypto.property("extension.none.length"));
         assertEquals(LogBytes.hex(LogBytes.unhex(crypto.property("chain.genesis"))),
                 crypto.property("extension.decoded.previous"));
         assertEquals(crypto.property("chain.head"), crypto.property("extension.decoded.head"));
-        assertEquals(LogFixtureModes.KEY_ID, crypto.property("extension.decoded.keyId"));
+        assertEquals(IntegrityModes.KEY_ID, crypto.property("extension.decoded.keyId"));
     }
 
     @Test
@@ -289,7 +289,7 @@ class IntegrityExtensionAcceptanceTest {
     }
 
     private static byte[] commitPreimage(long transactionId, byte[] head, byte[] fingerprint) {
-        byte[] keyId = LogBytes.ascii(LogFixtureModes.KEY_ID);
+        byte[] keyId = LogBytes.ascii(IntegrityModes.KEY_ID);
         return LogBytes.concat(
                 LogBytes.domain("OZimDB/CommitSignature/v1"),
                 LogBytes.uuidBytes(DATABASE_UUID),

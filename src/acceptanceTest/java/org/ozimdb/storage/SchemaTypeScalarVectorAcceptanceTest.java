@@ -3,9 +3,11 @@ package org.ozimdb.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
@@ -22,82 +24,100 @@ class SchemaTypeScalarVectorAcceptanceTest {
     @TempDir
     static Path directory;
 
-    private static ModulePathProcess.Result result;
+    private static Map<IntegrityMode, ModulePathProcess.Result> result;
 
     @BeforeAll
     static void runFixture() throws Exception {
-        result = LogFixtureModule.run("codec-types", directory);
+        result = LogFixtureModes.run("codec-types", directory);
     }
 
     @Test
     void everyPrimitiveTypeUsesItsContractTag() {
-        assertVector("type.primitive.boolean", "01");
-        assertVector("type.primitive.byte", "02");
-        assertVector("type.primitive.short", "03");
-        assertVector("type.primitive.int", "04");
-        assertVector("type.primitive.long", "05");
-        assertVector("type.primitive.float", "06");
-        assertVector("type.primitive.double", "07");
-        assertVector("type.primitive.char", "08");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "type.primitive.boolean", "01");
+            assertVector(output, "type.primitive.byte", "02");
+            assertVector(output, "type.primitive.short", "03");
+            assertVector(output, "type.primitive.int", "04");
+            assertVector(output, "type.primitive.long", "05");
+            assertVector(output, "type.primitive.float", "06");
+            assertVector(output, "type.primitive.double", "07");
+            assertVector(output, "type.primitive.char", "08");
+        });
+
     }
 
     @Test
     void everyBoxedTypeUsesItsContractTag() {
-        assertVector("type.boxed.boolean", "11");
-        assertVector("type.boxed.byte", "12");
-        assertVector("type.boxed.short", "13");
-        assertVector("type.boxed.int", "14");
-        assertVector("type.boxed.long", "15");
-        assertVector("type.boxed.float", "16");
-        assertVector("type.boxed.double", "17");
-        assertVector("type.boxed.character", "18");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "type.boxed.boolean", "11");
+            assertVector(output, "type.boxed.byte", "12");
+            assertVector(output, "type.boxed.short", "13");
+            assertVector(output, "type.boxed.int", "14");
+            assertVector(output, "type.boxed.long", "15");
+            assertVector(output, "type.boxed.float", "16");
+            assertVector(output, "type.boxed.double", "17");
+            assertVector(output, "type.boxed.character", "18");
+        });
+
     }
 
     @Test
     void everyScalarSimpleTypeUsesItsContractTag() {
-        assertVector("type.simple.string", "21");
-        assertVector("type.simple.big-decimal", "22");
-        assertVector("type.simple.big-integer", "23");
-        assertVector("type.simple.uuid", "24");
-        assertVector("type.simple.byte-array", "25");
-        assertVector("type.simple.enum", "26");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "type.simple.string", "21");
+            assertVector(output, "type.simple.big-decimal", "22");
+            assertVector(output, "type.simple.big-integer", "23");
+            assertVector(output, "type.simple.uuid", "24");
+            assertVector(output, "type.simple.byte-array", "25");
+            assertVector(output, "type.simple.enum", "26");
+        });
+
     }
 
     @Test
     void everyVersionOneTagOutsideTheScalarGrammarIsRejected() {
-        assertVector("reject.instant", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.duration", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.period", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.local-date", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.local-date-time", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.local-time", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.offset-date-time", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.offset-time", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.zoned-date-time", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.zone-id", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.zone-offset", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.opaque", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.reference", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.array", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.list", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.set", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.optional", "OUTSIDE_SCALAR_GRAMMAR");
-        assertVector("reject.map", "OUTSIDE_SCALAR_GRAMMAR");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "reject.instant", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.duration", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.period", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.local-date", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.local-date-time", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.local-time", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.offset-date-time", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.offset-time", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.zoned-date-time", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.zone-id", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.zone-offset", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.opaque", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.reference", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.array", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.list", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.set", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.optional", "OUTSIDE_SCALAR_GRAMMAR");
+            assertVector(output, "reject.map", "OUTSIDE_SCALAR_GRAMMAR");
+        });
+
     }
 
     @Test
     void reservedAndUnknownTagsAreFatal() {
-        assertVector("reject.unknown-zero", "UNKNOWN_TAG");
-        assertVector("reject.reserved-7f", "UNKNOWN_TAG");
-        assertVector("reject.unknown-55", "UNKNOWN_TAG");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "reject.unknown-zero", "UNKNOWN_TAG");
+            assertVector(output, "reject.reserved-7f", "UNKNOWN_TAG");
+            assertVector(output, "reject.unknown-55", "UNKNOWN_TAG");
+        });
+
     }
 
     @Test
     void bytesAfterTheTagAreRejected() {
-        assertVector("reject.trailing", "TRAILING_BYTES");
+        IntegrityModes.each(result, (mode, output) -> {
+            assertVector(output, "reject.trailing", "TRAILING_BYTES");
+        });
+
     }
 
-    private static void assertVector(String property, String expected) {
-        assertEquals(expected, result.property(property), "SchemaType vector " + property);
+    private static void assertVector(ModulePathProcess.Result output, String property, String expected) {
+        assertEquals(expected, output.property(property), "SchemaType vector " + property);
     }
 }

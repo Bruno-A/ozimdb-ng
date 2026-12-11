@@ -10,10 +10,28 @@
 
 **Milestone:** Durable Core
 
-- [ ] The SWMR fixture takes the Integrity Mode under test, and every class-path application fixture that already offers the option runs its scenarios in all three modes.
-- [ ] The creation, partial-genesis, SWMR, recovery, poison, checkpoint, and codec suites assert the same outcome in each of the three Integrity Modes.
-- [ ] The crash-matrix coverage index records CR-08, CR-09, TX-01, CP-01, CP-03 to CP-06, CP-08, CP-10 to CP-12, LS-08, LS-10, RC-03, RC-04, CO-12, CO-13, CO-19, and CO-20 as three-mode evidence.
+- [x] The SWMR fixture takes the Integrity Mode under test, and every class-path application fixture that already offers the option runs its scenarios in all three modes.
+- [x] The creation, partial-genesis, SWMR, recovery, poison, checkpoint, and codec suites assert the same outcome in each of the three Integrity Modes.
+- [x] The crash-matrix coverage index records CR-08, CR-09, TX-01, CP-01, CP-03 to CP-06, CP-08, CP-10 to CP-12, LS-08, LS-10, RC-03, RC-04, CO-12, CO-13, CO-19, and CO-20 as three-mode evidence.
 
 ## Comments
 
 - 2026-12-10: Split out of ticket 10 during the crash-matrix coverage sweep. The coverage index named the class-path application fixtures as the seam that holds back twenty engine-level rows. Four of those fixtures already read the mode from their options, so the sweep is mostly a loop in the suites plus the missing mode option on the SWMR fixture.
+
+- 2026-12-11: The SWMR fixture now takes the mode. It applies the mode-correct `IntegrityConfig` and signs with the deterministic fixture key in signed mode, so the snapshot, overlay, reader, writer, and confinement scenarios prove the same outcome in all three modes.
+
+- 2026-12-11: The engine seam runs through one harness. `IntegrityModes` owns the three modes, the loop over them, and the failure message that names the mode a case broke in; `ApplicationFixtureModes` runs a class-path application fixture in one mode or in all three, each mode in its own directory, because a database created in one mode is not a database the next mode may open; `LogFixtureModes` does the same for the mutation-log fixture. A suite that runs its fixture in the three modes then asserts the same outcome in each, and a case whose precondition belongs to one mode — a broken chain link, a broken signature, a mode mismatch — names that mode instead of pretending to run everywhere.
+
+- 2026-12-11: The creation and recovery fixtures sign with a fixed key rather than a generated one. A later open of the same directory has to verify the genesis that key signed, and a generated key made the signed reopen fail; the fixed key also keeps the retained evidence byte-for-byte reproducible.
+
+- 2026-12-11: The [crash-matrix coverage index](../../../docs/testing/crash-matrix-coverage.md) records the twenty engine-level rows as three-mode evidence: CR-08, CR-09, TX-01, CP-01, CP-03 to CP-06, CP-08, CP-10 to CP-12, LS-08, LS-10, RC-03, RC-04, CO-12, CO-13, CO-19, and CO-20. Its summary now reads eighty rows with three-mode evidence and seven with `NONE`-only evidence; the remaining seven are the five lease rows and the two environmental corruption rows, so tickets 10c and 10d close the Durable Core sweep.
+
+- 2026-12-11: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (370 acceptance tests).
+
+- 2026-12-11: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
+
+| Requirement | Evidence |
+| --- | --- |
+| The SWMR fixture takes the Integrity Mode under test, and every class-path application fixture that already offers the option runs its scenarios in all three modes. | `SwmrAcceptanceTest`, `CheckpointCaptureAcceptanceTest`, `RecoveryConfirmationAcceptanceTest`, `PoisonedHandleAcceptanceTest` |
+| The creation, partial-genesis, SWMR, recovery, poison, checkpoint, and codec suites assert the same outcome in each of the three Integrity Modes. | `DatabaseCreationAcceptanceTest`, `PartialGenesisAcceptanceTest`, `SwmrAcceptanceTest`, `RecoveryConfirmationAcceptanceTest`, `RecoveryCloseAcceptanceTest`, `PoisonedHandleAcceptanceTest`, `CheckpointCaptureAcceptanceTest`, `CheckpointFailureAcceptanceTest`, `CheckpointPublicationAcceptanceTest`, `CheckpointGenerationAcceptanceTest`, `CheckpointSingleFlightAcceptanceTest`, `CheckpointSignatureAcceptanceTest`, `CheckpointLifecycleAcceptanceTest`, `CheckpointChunkingAcceptanceTest`, `ScalarValueVectorAcceptanceTest`, `SchemaTypeScalarVectorAcceptanceTest`, `ObjectPayloadAcceptanceTest`, `SchemaDefinePayloadAcceptanceTest`, `ScalarObjectLogRoundTripAcceptanceTest` |
+| The crash-matrix coverage index records CR-08, CR-09, TX-01, CP-01, CP-03 to CP-06, CP-08, CP-10 to CP-12, LS-08, LS-10, RC-03, RC-04, CO-12, CO-13, CO-19, and CO-20 as three-mode evidence. | `SwmrAcceptanceTest`, `DatabaseCreationAcceptanceTest`, `PartialGenesisAcceptanceTest`, `CheckpointFailureAcceptanceTest`, `RecoveryConfirmationAcceptanceTest`, `ScalarValueVectorAcceptanceTest`, `CheckpointChunkingAcceptanceTest`, tickets 10c, 10d |

@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /** Proves read-only open classification, eligible repair, and every confirmation barrier. */
@@ -20,80 +22,119 @@ class RecoveryConfirmationAcceptanceTest {
 
     @Test
     void aCleanReopenConfirmsSegmentsThenCheckpointThenManifestBeforeActivation() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("clean"), "scenario=confirm-clean");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, database("clean"),
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=confirm-clean"
+        );
 
-        assertEquals("A|1", result.property("state"));
-        assertEquals("6", result.property("open.op.count"));
-        assertOrder(result, "open", List.of(
-                "FORCE:mutations/segment-0000000000000001.log",
-                "SYNC_DIRECTORY:mutations",
-                "FORCE:checkpoints/checkpoint-0000000000000001.bin",
-                "SYNC_DIRECTORY:checkpoints",
-                "FORCE:MANIFEST",
-                "SYNC_DIRECTORY:."));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("A|1", result.property("state"));
+            assertEquals("6", result.property("open.op.count"));
+            assertOrder(result, "open", List.of(
+                    "FORCE:mutations/segment-0000000000000001.log",
+                    "SYNC_DIRECTORY:mutations",
+                    "FORCE:checkpoints/checkpoint-0000000000000001.bin",
+                    "SYNC_DIRECTORY:checkpoints",
+                    "FORCE:MANIFEST",
+                    "SYNC_DIRECTORY:."));
+        });
+
     }
 
     @Test
     void repairFinishesBeforeTheFullConfirmationPassAndTheNextAppend() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("repair"), "scenario=confirm-repair");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, database("repair"),
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=confirm-repair"
+        );
 
-        assertEquals("A|1", result.property("state"), "The committed prefix survives the aborted tail");
-        assertEquals("3", result.property("nextTransaction"), "The repaired reservation ID stays consumed");
-        assertEquals("10", result.property("open.op.count"));
-        assertEquals("TRUNCATE,FORCE,WRITE,FORCE", kinds(result, "open", 0, 4));
-        assertOrder(result, "open", List.of(
-                "FORCE:mutations/segment-0000000000000001.log",
-                "SYNC_DIRECTORY:mutations",
-                "FORCE:checkpoints/checkpoint-0000000000000001.bin",
-                "SYNC_DIRECTORY:checkpoints",
-                "FORCE:MANIFEST",
-                "SYNC_DIRECTORY:."));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("A|1", result.property("state"), "The committed prefix survives the aborted tail");
+            assertEquals("3", result.property("nextTransaction"), "The repaired reservation ID stays consumed");
+            assertEquals("10", result.property("open.op.count"));
+            assertEquals("TRUNCATE,FORCE,WRITE,FORCE", kinds(result, "open", 0, 4));
+            assertOrder(result, "open", List.of(
+                    "FORCE:mutations/segment-0000000000000001.log",
+                    "SYNC_DIRECTORY:mutations",
+                    "FORCE:checkpoints/checkpoint-0000000000000001.bin",
+                    "SYNC_DIRECTORY:checkpoints",
+                    "FORCE:MANIFEST",
+                    "SYNC_DIRECTORY:."));
+        });
+
     }
 
     @Test
     void aCompleteEmptyRotatedSegmentIsAcceptedAndConfirmed() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("empty-segment"), "scenario=confirm-empty-segment");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, database("empty-segment"),
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=confirm-empty-segment"
+        );
 
-        assertEquals("A|1", result.property("state"));
-        assertEquals("7", result.property("open.op.count"));
-        assertOrder(result, "open", List.of(
-                "FORCE:mutations/segment-0000000000000001.log",
-                "FORCE:mutations/segment-0000000000000002.log",
-                "SYNC_DIRECTORY:mutations",
-                "FORCE:checkpoints/checkpoint-0000000000000001.bin",
-                "SYNC_DIRECTORY:checkpoints",
-                "FORCE:MANIFEST",
-                "SYNC_DIRECTORY:."));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("A|1", result.property("state"));
+            assertEquals("7", result.property("open.op.count"));
+            assertOrder(result, "open", List.of(
+                    "FORCE:mutations/segment-0000000000000001.log",
+                    "FORCE:mutations/segment-0000000000000002.log",
+                    "SYNC_DIRECTORY:mutations",
+                    "FORCE:checkpoints/checkpoint-0000000000000001.bin",
+                    "SYNC_DIRECTORY:checkpoints",
+                    "FORCE:MANIFEST",
+                    "SYNC_DIRECTORY:."));
+        });
+
     }
 
     @Test
     void definitiveCorruptionIsClassifiedWithoutAnyDurableMutation() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("fatal"), "scenario=fatal-classification");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, database("fatal"),
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=fatal-classification"
+        );
 
-        assertEquals("CORRUPTION_DETECTED", result.property("failure.code"));
-        assertEquals("true", result.property("failure.unchanged"));
-        assertEquals("1", result.property("open.op.count"));
-        assertEquals("RELEASE_LOCK", result.property("open.op.0.kind"));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("CORRUPTION_DETECTED", result.property("failure.code"));
+            assertEquals("true", result.property("failure.unchanged"));
+            assertEquals("1", result.property("open.op.count"));
+            assertEquals("RELEASE_LOCK", result.property("open.op.0.kind"));
+        });
+
     }
 
     @Test
     void aConfirmationFailureReturnsNoHandleAndALaterOpenRepeatsTheBarriers() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("confirmation-failure"), "scenario=confirmation-failure");
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, database("confirmation-failure"),
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=confirmation-failure"
+        );
 
-        assertEquals("UNKNOWN_PUBLICATION_OUTCOME", result.property("failure.code"));
-        assertTrue(Integer.parseInt(result.property("failure.faults")) > 0);
-        assertEquals("A|1", result.property("retry.state"));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("UNKNOWN_PUBLICATION_OUTCOME", result.property("failure.code"));
+            assertTrue(Integer.parseInt(result.property("failure.faults")) > 0);
+            assertEquals("A|1", result.property("retry.state"));
+        });
+
     }
 
     @Test
     void aValidCrcDoesNotHideABrokenHashChainLink() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("chain"), "scenario=corrupt-chain", "mode=HASH_CHAIN");
+        ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                workspace, database("chain"), IntegrityMode.HASH_CHAIN,
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=corrupt-chain"
+        );
 
         assertEquals("CORRUPTION_DETECTED", result.property("failure.code"));
         assertEquals("true", result.property("failure.unchanged"));
@@ -102,8 +143,12 @@ class RecoveryConfirmationAcceptanceTest {
 
     @Test
     void aValidCrcDoesNotHideABrokenSignedCommit() throws Exception {
-        ModulePathProcess.Result result = RecoveryFixture.run(
-                workspace, database("signature"), "scenario=corrupt-signature", "mode=SIGNED_HASH_CHAIN");
+        ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                workspace, database("signature"), IntegrityMode.SIGNED_HASH_CHAIN,
+                (space, directory, options) -> RecoveryFixture.run(
+                        space, directory, options),
+                "scenario=corrupt-signature"
+        );
 
         assertEquals("VERIFICATION_FAILED", result.property("failure.code"));
         assertEquals("true", result.property("failure.unchanged"));

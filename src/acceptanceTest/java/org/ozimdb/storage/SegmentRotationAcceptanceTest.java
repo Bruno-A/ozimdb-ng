@@ -33,9 +33,9 @@ class SegmentRotationAcceptanceTest {
 
     @Test
     void aRecordThatExactlyFillsTheActiveSegmentDoesNotRotate() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("2", output.property("exact.count"),
-                    "The reservation and one mutation fill the segment exactly; only the commit rotates in " + mode);
+                    "The reservation and one mutation fill the segment exactly; only the commit rotates");
             assertEquals("124", output.property("exact.first"),
                     "The sealed segment holds its header, the 24-byte reservation, and the 44-byte mutation in "
                             + mode);
@@ -44,48 +44,48 @@ class SegmentRotationAcceptanceTest {
 
     @Test
     void aRecordOneByteOverTheRemainingSpaceRotatesFirst() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("3", output.property("over.count"),
-                    "The mutation no longer fits, so it rotates and the commit rotates again in " + mode);
+                    "The mutation no longer fits, so it rotates and the commit rotates again");
             assertEquals("80", output.property("over.first"),
-                    "The first segment keeps only its header and the reservation in " + mode);
+                    "The first segment keeps only its header and the reservation");
         });
     }
 
     @Test
     void aSingleOversizedRecordOccupiesAnOtherwiseEmptyOversizedSegment() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("3", output.property("oversized.count"),
-                    "The oversized record gets its own segment, and the commit rotates away from it in " + mode);
+                    "The oversized record gets its own segment, and the commit rotates away from it");
             assertEquals("304", output.property("oversized.second"),
-                    "The oversized segment holds its header and the complete 248-byte record, unsplit, in " + mode);
+                    "The oversized segment holds its header and the complete 248-byte record, unsplit,");
         });
     }
 
     @Test
     void aSpanningTransactionForcesEveryMutationSegmentBeforeTheCommitRecord() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertEquals("4", output.property("spanning.count"),
-                    "The transaction spans three sealed segments in " + mode);
+                    "The transaction spans three sealed segments");
             assertEquals(
                     "FORCE,FORCE,WRITE,FORCE,SYNC_DIRECTORY,WRITE,FORCE,PUBLISH_COMMIT",
                     output.property("spanning.kinds"),
-                    "Every mutation-bearing segment is forced before the commit is written in " + mode);
+                    "Every mutation-bearing segment is forced before the commit is written");
             assertEquals(
                     "segment-0000000000000002.log,segment-0000000000000003.log,"
                             + "segment-0000000000000004.log,segment-0000000000000004.log",
                     output.property("spanning.forced"),
-                    "Both sealed mutation segments and the commit segment are forced, the commit last, in " + mode);
+                    "Both sealed mutation segments and the commit segment are forced, the commit last,");
         });
     }
 
     @Test
     void aLowerSegmentIsImmutableOnceAHigherContiguousSegmentExists() {
-        LogFixtureModes.each(result, (mode, output) -> {
+        IntegrityModes.each(result, (mode, output) -> {
             assertTrue(Integer.parseInt(output.property("sealed.count")) > 1,
-                    "The log rotated at least once in " + mode);
+                    "The log rotated at least once");
             assertEquals("true", output.property("sealed.unchanged"),
-                    "A sealed segment is never rewritten, renamed, or deleted in " + mode);
+                    "A sealed segment is never rewritten, renamed, or deleted");
         });
     }
 }
