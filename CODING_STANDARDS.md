@@ -64,6 +64,8 @@ signature implements when the link is not obvious.
   a checkbox without one is unproven.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
+- A mode-scoped assertion names the mode it does not apply to and why; an early
+  return inside a shared loop reads as a pass.
 - Retained evidence stays byte-for-byte reproducible: no timestamps, absolute
   paths, or hashes in generated manifests.
 
@@ -92,6 +94,8 @@ The named check owns each of these; do not re-review them by eye.
 - Deterministic manifests: `ModuleManifestAcceptanceTest` and
   `ApiManifestAcceptanceTest`.
 - Evidence retention: `verifyAcceptanceEvidence`.
+- The acceptance task declaring every artifact it hands to a suite as an input:
+  `verifyAcceptanceInputs`.
 - A `MutationLogFailure` constant nothing throws, and an engine branch over a
   constant nothing throws: `MutationLogFailureTaxonomyAcceptanceTest`.
 - An implementation ticket that names no governing decision, or a governing

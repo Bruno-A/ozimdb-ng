@@ -1,4 +1,5 @@
 import groovy.json.JsonOutput
+import java.nio.file.Path
 import java.util.Properties
 import org.gradle.api.artifacts.dsl.LockMode
 import org.gradle.process.JavaForkOptions
@@ -6,6 +7,7 @@ import org.ozimdb.buildsupport.CheckApiCompatibility
 import org.ozimdb.buildsupport.RunJmhBenchmark
 import org.ozimdb.buildsupport.UpdateApiBaseline
 import org.ozimdb.buildsupport.VerifyAcceptanceEvidence
+import org.ozimdb.buildsupport.VerifyAcceptanceInputs
 import org.ozimdb.buildsupport.WriteApiManifest
 import org.ozimdb.buildsupport.WriteEnvironmentManifest
 import org.ozimdb.buildsupport.WriteJsonFile
@@ -295,6 +297,16 @@ val writeApiManifest = tasks.register<WriteApiManifest>("writeApiManifest") {
 val moduleJarTasks = moduleProjects.keys.map { project(":$it").tasks.named<Jar>("jar") }
 val benchmarkModulePath = moduleProjects.keys
     .map { project(":$it").tasks.named<Jar>("jar").get().archiveFile.get().asFile.absolutePath }
+
+// The artifacts the acceptance suites prove: the module jars they run on the
+// real module path, the mutation-log fixture they drive as a named module, and
+// the benchmark classes they read. They reach the suites as paths, so the
+// acceptance task has to declare them as inputs to re-run when they change.
+val acceptanceArtifacts = files(
+    moduleJarTasks.map { it.flatMap { jar -> jar.archiveFile } },
+    logFixture.java.destinationDirectory,
+    benchmarkSourceSet.output.classesDirs,
+)
 val writeModuleManifest = tasks.register<WriteModuleManifest>("writeModuleManifest") {
     group = "verification"
     description = "Writes deterministic ModuleDescriptor evidence for all eleven named modules."
@@ -459,10 +471,12 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     dependsOn(":ozimdb-benchmarks:benchmarkClasses")
     dependsOn(":logFixtureClasses")
     dependsOn(writeEnvironmentManifest, writeApiManifest, writeModuleManifest, checkApiCompatibility)
-    // The mutation-log fixture is a named module the suites run in a child JVM,
-    // so its classes are an input of the gate: a fixture change must re-run the
-    // suites that prove it.
-    inputs.dir(logFixture.java.destinationDirectory).withPropertyName("logFixtureClasses")
+    // Every artifact the suites prove reaches them as a path the task hands to
+    // a child JVM, so each one is an input of the gate: a change to a module
+    // jar, to the mutation-log fixture, or to the benchmark classes re-runs the
+    // suites that prove it. Without the declaration the task stays up to date
+    // and reports success without running a single test.
+    inputs.files(acceptanceArtifacts).withPropertyName("acceptanceArtifacts")
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)
@@ -471,6 +485,23 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
         logFixture.java.destinationDirectory.get().asFile.absolutePath,
     )
     moduleSystemProperties(this)
+}
+
+// The check that keeps the acceptance gate honest: every artifact the task
+// hands to a child JVM must be one of its declared inputs. A new artifact that
+// reaches a suite without being declared is a false green waiting to happen.
+val acceptanceArtifactProperties =
+    listOf("ozimdb.logFixtureClasses", "ozimdb.benchmarkClassesDirectory")
+val verifyAcceptanceInputs = tasks.register<VerifyAcceptanceInputs>("verifyAcceptanceInputs") {
+    group = "verification"
+    description = "Checks that every artifact the acceptance task proves is one of its inputs."
+
+    declaredInputs.from(acceptanceTestTask.map { it.inputs.files })
+    handedOverArtifacts.set(acceptanceTestTask.map { task ->
+        task.systemProperties
+            .filterKeys { key -> key.startsWith("ozimdb.module.") || key in acceptanceArtifactProperties }
+            .mapValues { (_, value) -> Path.of(value.toString()).toAbsolutePath().toString() }
+    })
 }
 
 // The fixture runner compiles one inline fixture and runs it in a child JVM on
@@ -570,6 +601,7 @@ val acceptance = tasks.register("acceptance") {
         benchmarkSmoke,
         collectAcceptanceEvidence,
         verifyAcceptanceEvidence,
+        verifyAcceptanceInputs,
         writeAcceptanceSummary,
         writeApiManifest,
         writeModuleManifest,
