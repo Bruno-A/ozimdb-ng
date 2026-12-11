@@ -52,7 +52,7 @@ final class CheckpointFixtureSources {
                 import java.nio.file.Files;
                 import java.nio.file.Path;
                 import java.security.KeyPair;
-                import java.security.KeyPairGenerator;
+                import org.ozimdb.test.key.FixtureSigningKey;
                 import java.util.HashMap;
                 import java.util.List;
                 import java.util.Map;
@@ -98,8 +98,7 @@ final class CheckpointFixtureSources {
                         }
                         mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
                         if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
-                            KeyPairGenerator generator = KeyPairGenerator.getInstance("Ed25519");
-                            keyPair = generator.generateKeyPair();
+                            keyPair = FixtureSigningKey.pair();
                             print("signed.publicKey", hex(keyPair.getPublic().getEncoded()));
                         }
                         SeamTrace trace = "true".equals(options.get("watch"))
@@ -508,6 +507,7 @@ final class CheckpointFixtureSources {
 
     static Map<String, String> sources() {
         return Map.of(
+                SigningKeySource.FILE, SigningKeySource.content(),
                 "org/ozimdb/test/checkpoint/CheckpointMain.java", mainClass(),
                 "org/ozimdb/test/checkpoint/Person.java", personClass());
     }

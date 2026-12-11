@@ -83,7 +83,7 @@ final class SwmrFixtureSources {
                 import java.lang.reflect.Field;
                 import java.nio.file.Path;
                 import java.security.KeyPair;
-                import java.security.KeyPairGenerator;
+                import org.ozimdb.test.key.FixtureSigningKey;
                 import java.time.Duration;
                 import java.util.ArrayList;
                 import java.util.HashMap;
@@ -137,7 +137,7 @@ final class SwmrFixtureSources {
                         }
                         mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
                         if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
-                            keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+                            keyPair = FixtureSigningKey.pair();
                         }
                         String scenario = options.getOrDefault("scenario", "snapshot");
                         try {
@@ -610,6 +610,7 @@ final class SwmrFixtureSources {
 
     static Map<String, String> sources() {
         return Map.of(
+                SigningKeySource.FILE, SigningKeySource.content(),
                 "org/ozimdb/test/swmr/Person.java", personClass(),
                 "org/ozimdb/test/swmr/Address.java", addressClass(),
                 "org/ozimdb/test/swmr/SwmrMain.java", mainClass());
