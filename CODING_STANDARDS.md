@@ -62,6 +62,9 @@ signature implements when the link is not obvious.
   fixture is a real named module on a real module path.
 - Every checked ticket requirement has a named assertion in the acceptance suite;
   a checkbox without one is unproven.
+- A change to a seam or fault-vocabulary type updates every pinned contract list
+  that names it (exact enum or set assertions in the acceptance suites) in the
+  same change, and runs the owning package's suite before the full gate.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
 - A mode-scoped assertion names the mode it does not apply to and why; an early

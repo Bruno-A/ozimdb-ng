@@ -21,6 +21,17 @@ Two trees share this tracker, and ticket numbers are per-tree:
 - An implementation ticket names the decisions that govern it in a `**Governed by:**` line under `**Blocked by:**`, linking the decision tickets by title. A ticket that inherits an error code, a lifecycle state, or a storage rule inherits the decision that owns it, so the implementer reads the accepted contract rather than only the implementation summary. `TicketEvidenceAcceptanceTest` requires the pointer and checks that every decision it names exists.
 - A ticket whose checklist closes named coverage rows (for example rows of the crash-matrix coverage index) names, in its checklist, every suite the index lists as evidence for those rows — not only the primary suite — so no named suite silently keeps partial evidence after the row is recorded as complete.
 
+## Closing an implementation ticket
+
+Apply every step, in order; the ticket is closed when every step is done and the working tree is clean.
+
+1. **Run the owning suites first, then the gate.** Suites for the packages the change touches run targeted (`./gradlew acceptanceTest --tests …`) before the full gate. A change to a seam or fault-vocabulary type also searches the acceptance tests for pinned contract lists naming that type — exact enum/set assertions such as `TestSupportIsolationAcceptanceTest`'s `FAULT_EVENTS` — and updates them in the same change; the full gate is the late way to learn a list exists.
+2. **Update every index the checklist names.** A ticket that closes coverage rows flips each row's Modes to `all three`, clears its Gap cell, and recounts the index summary table and its narrative count.
+3. **Tick, comment, evidence.** Tick each checklist box only with its proof in hand. Append dated `## Comments` recording what landed and every contract amendment. Append the evidence table: every ticked requirement names its proving suite(s), including every suite the coverage index lists for its rows.
+4. **Amend contracts in the same change.** Behaviour or contract changes update the governing ADR, signature addendum, or public API contract now (see `CODING_STANDARDS.md`, Contract first), and the ticket's paragraph in `docs/delivery/implementation-handoff.md` gains the new sentences.
+5. **Run the gate.** `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass, with the test count recorded in the ticket comment.
+6. **Commit, do not push.** Commit on `main` with a semantic prefix (`feat:`, `fix:`, `docs:`, `test:`). A sub-ticket does not tick its parent or umbrella ticket; the parent closes when the maintainer accepts the gate.
+
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
