@@ -21,6 +21,7 @@ public final class HangingFixture {
      * @throws Exception when the sleep is interrupted or the marker cannot be written
      */
     public static void main(String[] args) throws Exception {
+        System.out.println("sleeping=true");
         Thread.sleep(Long.parseLong(args[0]));
         Files.writeString(Path.of(args[1]), "finished");
     }

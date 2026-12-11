@@ -193,6 +193,7 @@ public final class ModulePathProcess {
         private final Process process;
         private final List<String> lines = new ArrayList<>();
         private final Object monitor = new Object();
+        private boolean ended;
 
         private Running(Process process) {
             this.process = process;
@@ -214,6 +215,11 @@ public final class ModulePathProcess {
                 }
             } catch (IOException ignored) {
                 // The child ended; the captured lines stay available.
+            } finally {
+                synchronized (monitor) {
+                    ended = true;
+                    monitor.notifyAll();
+                }
             }
         }
 
@@ -222,7 +228,8 @@ public final class ModulePathProcess {
          *
          * @param prefix the expected line prefix
          * @param timeoutMillis how long to wait
-         * @return {@code true} when the line appeared in time
+         * @return {@code true} when the line appeared in time, {@code false} when the timeout
+         *         elapses or the child ends without printing it
          * @throws InterruptedException if the waiting thread is interrupted
          */
         public boolean awaitLine(String prefix, long timeoutMillis) throws InterruptedException {
@@ -233,6 +240,9 @@ public final class ModulePathProcess {
                         if (line.startsWith(prefix)) {
                             return true;
                         }
+                    }
+                    if (ended) {
+                        return false;
                     }
                     long remaining = deadline - System.nanoTime();
                     if (remaining <= 0) {

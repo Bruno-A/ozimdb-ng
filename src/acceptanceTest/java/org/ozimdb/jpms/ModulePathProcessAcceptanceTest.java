@@ -17,7 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>The timeout is not decoration: before this test, the harness drained the
  * child's output to EOF before waiting, so a deadlocked fixture hung the whole
- * acceptance gate instead of failing it.</p>
+ * acceptance gate instead of failing it. Symmetrically, waiting for a line from
+ * a child that has already ended fails fast instead of burning the whole wait
+ * budget on output that will never arrive.</p>
  */
 class ModulePathProcessAcceptanceTest {
 
@@ -52,6 +54,29 @@ class ModulePathProcessAcceptanceTest {
             } else {
                 System.setProperty("ozimdb.fixtureTimeoutSeconds", previous);
             }
+        }
+    }
+
+    @Test
+    void waitingForALineFromAChildThatHasEndedFailsFast() throws Exception {
+        Path marker = workspace.resolve("exited.marker");
+        try (ModulePathProcess.Running child = ModulePathProcess.runClassPathAsync(
+                List.of(),
+                classPath(),
+                HangingFixture.class.getName(),
+                List.of("0", marker.toString()),
+                List.of())) {
+            assertTrue(child.awaitLine("sleeping=true", 60_000),
+                    "A line the child printed before ending is still awaitable");
+
+            long start = System.nanoTime();
+            boolean appeared = child.awaitLine("ready=true", 60_000);
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+            assertFalse(appeared, "The child never prints the awaited line");
+            assertTrue(elapsedMillis < 30_000,
+                    "Waiting stopped when the child ended (" + elapsedMillis
+                            + " ms) instead of burning the whole 60 s budget");
         }
     }
 
