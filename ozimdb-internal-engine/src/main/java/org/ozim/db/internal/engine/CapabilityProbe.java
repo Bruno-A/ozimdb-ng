@@ -52,7 +52,7 @@ final class CapabilityProbe {
             throw EngineFailures.ioError(profile, directory, "The durability capability probe failed", exception);
         }
         try {
-            if (!Arrays.equals(temporaryContent, Files.readAllBytes(target))) {
+            if (!Arrays.equals(temporaryContent, storage.read(target))) {
                 throw EngineFailures.publicationFailed(
                         profile, target, "The atomic move did not replace the probe target", null);
             }

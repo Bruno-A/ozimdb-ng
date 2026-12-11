@@ -1,7 +1,6 @@
 package org.ozim.db.internal.engine;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import org.ozim.db.api.config.DurabilityProfile;
@@ -45,18 +44,21 @@ record PublishedAuthority(
      * @param directory the database directory
      * @param configured the configured integrity mode
      * @param keys the integrity-key snapshot
+     * @param storage the durable-storage seam the verification reads go through
      * @return the validated authority
      * @throws PublicationException when an artifact is missing or invalid
      * @throws org.ozim.db.api.exception.ConfigurationException when the configured mode differs
      * @throws org.ozim.db.api.exception.IntegrityException when a signed artifact cannot be verified
      */
-    static PublishedAuthority load(Path directory, IntegrityMode configured, IntegrityKeys keys) {
+    static PublishedAuthority load(
+            Path directory, IntegrityMode configured, IntegrityKeys keys, DurableStorage storage) {
         Path manifestFile = directory.resolve(PublicationNames.MANIFEST);
-        Manifest manifest = Manifest.decode(read(manifestFile), PublicationNames.MANIFEST);
+        Manifest manifest =
+                Manifest.decode(read(manifestFile, storage), PublicationNames.MANIFEST);
         Path checkpointFile = CheckpointLayout.fileFor(
                 CheckpointLayout.directory(directory), manifest.checkpointSequence());
         Checkpoint checkpoint = Checkpoint.decode(
-                read(checkpointFile), CheckpointLayout.relativeName(manifest.checkpointSequence()));
+                read(checkpointFile, storage), CheckpointLayout.relativeName(manifest.checkpointSequence()));
         manifest.requireBinds(checkpoint);
         if (manifest.integrityMode() != configured) {
             throw EngineFailures.integrityMismatch(directory, configured, manifest.integrityMode());
@@ -109,9 +111,9 @@ record PublishedAuthority(
         }
     }
 
-    private static byte[] read(Path artifact) {
+    private static byte[] read(Path artifact, DurableStorage storage) {
         try {
-            return Files.readAllBytes(artifact);
+            return storage.read(artifact);
         } catch (java.nio.file.NoSuchFileException exception) {
             throw new PublicationException(
                     PublicationFailure.PUBLICATION_FAILED,

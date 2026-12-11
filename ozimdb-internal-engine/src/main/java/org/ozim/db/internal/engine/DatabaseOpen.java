@@ -53,7 +53,7 @@ final class DatabaseOpen {
             DirectoryClassifier.Result classification = DirectoryClassifier.classify(directory, profile);
             if (classification.outcome() == DirectoryClassifier.Outcome.REOPEN) {
                 PublishedAuthority authority = loadReopen(
-                        directory, configuration.integrityMode(), keys, classification.hasSegments(), profile);
+                        directory, configuration.integrityMode(), keys, classification.hasSegments(), profile, storage);
                 return attach(directory, authority, configuration, keys, storage, lease);
             }
             return create(directory, configuration, keys, storage, lease, profile);
@@ -91,14 +91,19 @@ final class DatabaseOpen {
         } catch (PublicationException exception) {
             throw EngineFailures.map(exception, profile, directory, "The genesis pair could not be published");
         }
-        PublishedAuthority authority = loadReopen(directory, mode, keys, false, profile);
+        PublishedAuthority authority = loadReopen(directory, mode, keys, false, profile, storage);
         return attach(directory, authority, configuration, keys, storage, lease);
     }
 
     private static PublishedAuthority loadReopen(
-            Path directory, IntegrityMode mode, IntegrityKeys keys, boolean hasSegments, DurabilityProfile profile) {
+            Path directory,
+            IntegrityMode mode,
+            IntegrityKeys keys,
+            boolean hasSegments,
+            DurabilityProfile profile,
+            DurableStorage storage) {
         try {
-            return PublishedAuthority.load(directory, mode, keys);
+            return PublishedAuthority.load(directory, mode, keys, storage);
         } catch (PublicationException failure) {
             if (failure.failure() == PublicationFailure.IO_ERROR
                     || failure.failure() == PublicationFailure.AMBIGUOUS_DURABLE_OUTCOME) {

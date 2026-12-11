@@ -89,6 +89,24 @@ class LogScanAcceptanceTest {
     }
 
     @Test
+    void aTrailingZeroRegionIsAnInvalidRecordNeverACrashTail() {
+        IntegrityModes.each(corruptions, (mode, result) -> {
+            assertEquals("INVALID_FRAME", result.property("case.trailingZeros"),
+                    "A preallocated zero region after the last frame is an invalid record");
+            assertEquals("INVALID_FRAME", result.property("case.trailingZeroBytes"),
+                    "Even three trailing zero bytes are never a recoverable crash tail");
+        });
+    }
+
+    @Test
+    void aReadFailureDuringVerificationIsEnvironmentalNeverCorruptionOrSuccess() {
+        IntegrityModes.each(corruptions, (mode, result) ->
+                assertEquals("IO_ERROR", result.property("case.readFailure"),
+                        "A read failure during verification reports IO_ERROR, not a corruption"
+                                + " finding, a valid scan, or a silent skip"));
+    }
+
+    @Test
     void unknownRecordTypesFollowTheSkippableFlagOnly() {
         IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("UNKNOWN_CORE_RECORD", result.property("case.unknownCore"),

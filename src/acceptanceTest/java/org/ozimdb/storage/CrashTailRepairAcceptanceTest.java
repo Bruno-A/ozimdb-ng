@@ -141,7 +141,14 @@ class CrashTailRepairAcceptanceTest {
         for (IntegrityMode mode : MODES) {
             ModulePathProcess.Result fatal = FATAL.get(mode);
             for (String name : List.of(
-                    "bad-crc", "interior", "interior-unterminated", "gap", "duplicate", "duplicate-terminal", "link")) {
+                    "bad-crc",
+                    "interior",
+                    "interior-unterminated",
+                    "gap",
+                    "duplicate",
+                    "duplicate-terminal",
+                    "link",
+                    "trailing-zeros")) {
                 assertEquals(fatal.property(name + ".expected"), fatal.property(name + ".outcome"), name);
                 assertEquals("true", fatal.property(name + ".unchanged"), name);
             }

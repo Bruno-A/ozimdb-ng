@@ -6,7 +6,9 @@ package org.ozim.db.test.support.fault;
  * <p>Every boundary of a durable write, truncation, force, atomic move,
  * directory synchronization, commit publication, and lock release is named, so
  * that a test can select the exact boundary it exercises. Each boundary also
- * names the operation that remains permitted after it.</p>
+ * names the operation that remains permitted after it. The verification read
+ * is named as well: it is not a durable operation, so only its before
+ * boundary exists.</p>
  */
 public enum FaultEvent {
 
@@ -65,7 +67,10 @@ public enum FaultEvent {
     BEFORE_LOCK_RELEASE("retry the release"),
 
     /** After a lock is released. */
-    AFTER_LOCK_RELEASE("close the database");
+    AFTER_LOCK_RELEASE("close the database"),
+
+    /** Before a verification read starts. */
+    BEFORE_READ("retry the read");
 
     private final String nextPermittedOperation;
 

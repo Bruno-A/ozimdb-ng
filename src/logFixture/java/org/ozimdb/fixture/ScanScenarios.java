@@ -6,7 +6,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import org.ozim.db.api.integrity.IntegrityMode;
+import org.ozim.db.internal.storage.seam.DurableStorage;
 import org.ozim.db.internal.storage.seam.NioDurableStorage;
+import org.ozim.db.test.support.fault.FaultEvent;
+import org.ozim.db.test.support.fault.FaultPlan;
+import org.ozim.db.test.support.fault.FaultRecorder;
+import org.ozim.db.test.support.fault.InjectionMode;
+import org.ozim.db.test.support.storage.DurableStorageFaultDriver;
 import org.ozim.db.internal.storage.log.CorruptionDetail;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.log.LogTransaction;
@@ -143,6 +149,20 @@ final class ScanScenarios {
         patchFrameLength(tinyLength, 4L);
         inspect("tinyLength", tinyLength, mode);
 
+        Path trailingZeros = directory.resolve("trailing-zeros");
+        seed(trailingZeros, SEGMENT_SIZE, mode);
+        appendZeroBytes(trailingZeros, 16);
+        inspect("trailingZeros", trailingZeros, mode);
+
+        Path trailingZeroBytes = directory.resolve("trailing-zero-bytes");
+        seed(trailingZeroBytes, SEGMENT_SIZE, mode);
+        appendZeroBytes(trailingZeroBytes, 3);
+        inspect("trailingZeroBytes", trailingZeroBytes, mode);
+
+        Path readFailure = directory.resolve("read-failure");
+        seed(readFailure, SEGMENT_SIZE, mode);
+        inspectWithReadFailure("readFailure", readFailure, mode);
+
         Path interior = directory.resolve("interior");
         seedMulti(interior, mode);
         truncateSegment(interior, 0, 10);
@@ -163,11 +183,13 @@ final class ScanScenarios {
 
         Path uuid = directory.resolve("uuid");
         seed(uuid, SEGMENT_SIZE, mode);
-        inspectWith("uuid", uuid, UUID.fromString("00000000-0000-0000-0000-000000000009"), mode);
+        inspectWith(
+                "uuid", uuid, UUID.fromString("00000000-0000-0000-0000-000000000009"), mode, new NioDurableStorage());
 
         Path mismatchedMode = directory.resolve("mode");
         seed(mismatchedMode, SEGMENT_SIZE, IntegrityMode.NONE);
-        inspectWith("mode", mismatchedMode, LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN);
+        inspectWith(
+                "mode", mismatchedMode, LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN, new NioDurableStorage());
     }
 
     private static void seed(Path directory, long segmentSize, IntegrityMode mode) throws IOException {
@@ -187,12 +209,21 @@ final class ScanScenarios {
     }
 
     private static void inspect(String id, Path directory, IntegrityMode mode) {
-        inspectWith(id, directory, LogFixture.DATABASE_UUID, mode);
+        inspectWith(id, directory, LogFixture.DATABASE_UUID, mode, new NioDurableStorage());
     }
 
-    private static void inspectWith(String id, Path directory, UUID databaseUuid, IntegrityMode mode) {
+    private static void inspectWithReadFailure(String id, Path directory, IntegrityMode mode) {
+        DurableStorage failingRead = new DurableStorageFaultDriver(
+                new NioDurableStorage(),
+                FaultPlan.at(FaultEvent.BEFORE_READ, InjectionMode.BEFORE),
+                new FaultRecorder());
+        inspectWith(id, directory, LogFixture.DATABASE_UUID, mode, failingRead);
+    }
+
+    private static void inspectWith(
+            String id, Path directory, UUID databaseUuid, IntegrityMode mode, DurableStorage storage) {
         MutationLogConfig config = MutationLogConfig.builder(
-                        SegmentLayout.directory(directory), databaseUuid, mode, new NioDurableStorage())
+                        SegmentLayout.directory(directory), databaseUuid, mode, storage)
                 .segmentSizeBytes(SEGMENT_SIZE)
                 .build();
         try {
@@ -242,6 +273,11 @@ final class ScanScenarios {
     private static void truncateSegment(Path directory, int index, int bytes) throws IOException {
         byte[] content = segment(directory, index);
         writeSegment(directory, index, Segments.slice(content, 0, content.length - bytes));
+    }
+
+    private static void appendZeroBytes(Path directory, int count) throws IOException {
+        byte[] content = firstSegment(directory);
+        writeSegment(directory, 0, Segments.concat(content, new byte[count]));
     }
 
     private static void appendPartialBeginFrame(Path directory) throws IOException {

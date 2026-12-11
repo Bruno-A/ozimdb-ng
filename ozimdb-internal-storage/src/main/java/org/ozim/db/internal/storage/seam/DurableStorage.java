@@ -11,6 +11,15 @@ import java.nio.file.Path;
  * move provides atomic visibility rather than power-loss durability. Callers
  * therefore force explicitly and synchronize the directory entry before
  * anything depends on the new name.</p>
+ *
+ * <p>Seven operations are durable operations. The eighth, {@link #read}, is
+ * not: it changes no durable state, and its failure is a definitive
+ * environmental failure. It exists on the seam so the strictly read-only
+ * verification path (the mutation-log scan and the authoritative-pair load)
+ * reports its read failures through the same injectable boundary instead of
+ * reading artifacts outside it. An implementation that owns a dedicated
+ * channel for an artifact must read that artifact through it, never through
+ * a second descriptor.</p>
  */
 public interface DurableStorage {
 
@@ -85,4 +94,17 @@ public interface DurableStorage {
      * @throws IOException if the release fails
      */
     void releaseLock(Path artifact) throws IOException;
+
+    /**
+     * Reads the exact content of an artifact.
+     *
+     * <p>The read creates and changes nothing. A failure therefore proves no
+     * effect: it is an environmental failure, never evidence that the
+     * artifact is corrupt, and callers must not report it as one.</p>
+     *
+     * @param artifact the read artifact
+     * @return the exact bytes of the artifact
+     * @throws IOException if the read fails
+     */
+    byte[] read(Path artifact) throws IOException;
 }

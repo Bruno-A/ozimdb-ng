@@ -55,7 +55,8 @@ class TestSupportIsolationAcceptanceTest {
             "BEFORE_COMMIT_PUBLICATION",
             "AFTER_COMMIT_PUBLICATION",
             "BEFORE_LOCK_RELEASE",
-            "AFTER_LOCK_RELEASE");
+            "AFTER_LOCK_RELEASE",
+            "BEFORE_READ");
 
     @Test
     void noProductionModuleDependsOnTheTestSupportModule() {

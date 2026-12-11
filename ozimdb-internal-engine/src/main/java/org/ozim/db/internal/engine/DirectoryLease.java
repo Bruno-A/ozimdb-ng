@@ -160,6 +160,35 @@ final class DirectoryLease {
         channel.force(true);
     }
 
+    /**
+     * Reads the lock artifact through the dedicated lock channel.
+     *
+     * <p>The read is positional, so it leaves the channel position the write
+     * path owns untouched, and it never opens a second descriptor.</p>
+     *
+     * @return the exact lock metadata bytes
+     * @throws IOException when the read fails
+     */
+    byte[] read() throws IOException {
+        long size = channel.size();
+        if (size > Integer.MAX_VALUE) {
+            throw new IOException("The lock artifact exceeds the addressable range: " + size);
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate((int) size);
+        long position = 0;
+        while (buffer.hasRemaining()) {
+            int read = channel.read(buffer, position);
+            if (read < 0) {
+                break;
+            }
+            position += read;
+        }
+        if (buffer.hasRemaining()) {
+            return java.util.Arrays.copyOf(buffer.array(), (int) position);
+        }
+        return buffer.array();
+    }
+
     boolean isReleased() {
         return released;
     }

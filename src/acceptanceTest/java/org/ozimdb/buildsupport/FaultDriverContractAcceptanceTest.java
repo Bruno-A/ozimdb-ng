@@ -144,6 +144,36 @@ class FaultDriverContractAcceptanceTest {
     }
 
     @Test
+    void aFaultBeforeAReadFailsTheCallerAndRecordsTheBoundary() {
+        RecordingDurableStorage seam = new RecordingDurableStorage();
+        FaultRecorder recorder = new FaultRecorder();
+        DurableStorageFaultDriver driver = new DurableStorageFaultDriver(
+                seam, FaultPlan.at(FaultEvent.BEFORE_READ, InjectionMode.BEFORE), recorder, () -> {
+        });
+
+        assertThrows(IOException.class, () -> driver.read(ARTIFACT));
+
+        FaultRecord record = single(recorder, FaultEvent.BEFORE_READ);
+        assertEquals(VisibleState.UNCHANGED, record.visibleState());
+        assertEquals(List.of(DurableState.UNCHANGED), record.durableStates());
+        assertEquals("retry the read", record.expectedNextPermittedOperation());
+    }
+
+    @Test
+    void anEmptyPlanLetsAReadThroughWithoutRecordingADurableOperation() throws IOException {
+        RecordingDurableStorage seam = new RecordingDurableStorage();
+        FaultRecorder recorder = new FaultRecorder();
+        DurableStorageFaultDriver driver = new DurableStorageFaultDriver(seam, FaultPlan.none(), recorder, () -> {
+        });
+
+        assertEquals(0, driver.read(ARTIFACT).length, "the fake seam has no content to return");
+
+        assertTrue(recorder.isEmpty(), "a successful read records no durable boundary");
+        assertTrue(seam.of(RecordingDurableStorage.Kind.READ).isEmpty(),
+                "a read is not a durable operation and never enters the ordered log");
+    }
+
+    @Test
     void anEmptyPlanLetsEveryOperationThrough() throws IOException {
         RecordingDurableStorage seam = new RecordingDurableStorage();
         FaultRecorder recorder = new FaultRecorder();

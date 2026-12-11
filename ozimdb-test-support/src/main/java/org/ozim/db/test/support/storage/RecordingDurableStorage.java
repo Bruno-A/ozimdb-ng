@@ -17,6 +17,10 @@ import org.ozim.db.internal.storage.seam.DurableStorageOperationException;
  * counters. With a delegate the artifact really changes on disk; without one the
  * recorder is a pure fake.</p>
  *
+ * <p>Reads are the exception to the log: a read changes no durable state, so
+ * it is never recorded as one of the ordered durable operations, although a
+ * pause or an injected failure can still be armed on it.</p>
+ *
  * <p>This class is not compatibility API. It is test infrastructure.</p>
  */
 public final class RecordingDurableStorage implements DurableStorage {
@@ -31,7 +35,10 @@ public final class RecordingDurableStorage implements DurableStorage {
         ATOMIC_MOVE,
         SYNC_DIRECTORY,
         PUBLISH_COMMIT,
-        RELEASE_LOCK
+        RELEASE_LOCK,
+
+        /** A verification read. Injectable, but never recorded in the durable-operation log. */
+        READ
     }
 
     /**
@@ -214,6 +221,14 @@ public final class RecordingDurableStorage implements DurableStorage {
             failuresRemaining = occurrences;
             failureAfter = true;
         }
+    }
+
+    @Override
+    public byte[] read(Path artifact) throws IOException {
+        pauseIfNeeded(Kind.READ, artifact);
+        byte[] content = delegate != null ? delegate.read(artifact) : new byte[0];
+        afterIfNeeded(Kind.READ, artifact);
+        return content;
     }
 
     private void record(Operation operation, byte[] content) {

@@ -35,6 +35,9 @@ import org.ozim.db.test.support.fault.VisibleState;
  * declared byte count and then reports an ambiguous failure, because a caller
  * that observed a partial artifact never observed a completed operation.</p>
  *
+ * <p>A verification read has no durable outcome to record, so a successful
+ * read records nothing; only an injected before-read failure is recorded.</p>
+ *
  * <p>This class is not compatibility API. It is test infrastructure.</p>
  */
 public final class DurableStorageFaultDriver implements DurableStorage, FaultDriver {
@@ -171,6 +174,13 @@ public final class DurableStorageFaultDriver implements DurableStorage, FaultDri
         delegate.publishCommit(artifact, sequence);
         after(FaultEvent.AFTER_COMMIT_PUBLICATION, select(FaultEvent.AFTER_COMMIT_PUBLICATION, artifact).orElse(null),
                 point, VisibleState.COMPLETE, List.of(DurableState.COMPLETE));
+    }
+
+    @Override
+    public byte[] read(Path artifact) throws IOException {
+        FaultPoint point = new FaultPoint(artifact, null, null, null);
+        inject(FaultEvent.BEFORE_READ, point, select(FaultEvent.BEFORE_READ, artifact));
+        return delegate.read(artifact);
     }
 
     @Override

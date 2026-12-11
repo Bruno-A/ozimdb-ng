@@ -44,6 +44,7 @@ final class RecoveryScenarios {
         fatalCase(directory, "duplicate", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR, mode);
         fatalCase(directory, "duplicate-terminal", MutationLogFailure.TRANSACTION_BOUNDARY_ERROR, mode);
         fatalCase(directory, "link", MutationLogFailure.CORRUPTION, mode);
+        fatalCase(directory, "trailing-zeros", MutationLogFailure.INVALID_FRAME, mode);
     }
 
     static void highWater(Path directory, IntegrityMode mode) throws IOException {
@@ -192,6 +193,13 @@ final class RecoveryScenarios {
                 int terminal = offsets.get(offsets.size() - 1);
                 int length = (int) Segments.frameLength(bytes, terminal);
                 Segments.write(segment, Segments.concat(bytes, Segments.slice(bytes, terminal, length)));
+            }
+            case "trailing-zeros" -> {
+                seed(target, SEGMENT_SIZE, mode);
+                List<Path> files = Segments.files(SegmentLayout.directory(target));
+                Path last = files.get(files.size() - 1);
+                byte[] bytes = Segments.read(last);
+                Segments.write(last, Segments.concat(bytes, new byte[3]));
             }
             case "link" -> {
                 seed(target, NARROW_SEGMENT_SIZE, mode);

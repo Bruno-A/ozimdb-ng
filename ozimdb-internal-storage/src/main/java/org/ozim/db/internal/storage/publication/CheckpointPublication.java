@@ -69,7 +69,7 @@ public final class CheckpointPublication {
         long sequence = checkpoint.header().sequence();
         byte[] existing;
         try {
-            existing = Files.readAllBytes(target);
+            existing = storage.read(target);
         } catch (IOException exception) {
             throw new PublicationException(
                     PublicationFailure.IO_ERROR,

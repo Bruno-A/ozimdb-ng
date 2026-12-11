@@ -120,4 +120,10 @@ public final class NioDurableStorage implements DurableStorage {
     public void releaseLock(Path artifact) {
         Objects.requireNonNull(artifact, "Artifact cannot be null");
     }
+
+    @Override
+    public byte[] read(Path artifact) throws IOException {
+        Objects.requireNonNull(artifact, "Artifact cannot be null");
+        return Files.readAllBytes(artifact);
+    }
 }

@@ -34,14 +34,13 @@ and `schema` is `ozimdb.internal.schema`.
 | CP — checkpoint and Manifest publication | 12 | 12 | 0 |
 | LS — close, lease, and process death | 10 | 10 | 0 |
 | RC — unknown outcome and reconciliation | 9 | 9 | 0 |
-| CO — corruption and torn tail | 20 | 18 | 2 |
-| **Total** | **87** | **85** | **2** |
+| CO — corruption and torn tail | 20 | 20 | 0 |
+| **Total** | **87** | **87** | **0** |
 
 The Durable Core gate wants every applicable row proven in all three Integrity
-Modes. Eighty-five rows are; the other two still carry `NONE`-only evidence, or
-none at all, and need their suite to take the mode under test. Both are the
-environmental corruption rows, so the Durable Core sweep is one environmental
-slice away from complete.
+Modes. All eighty-seven rows are: the storage seam, the engine seam, the lease
+seam, and the environmental slice are closed, including the two environmental
+corruption rows, CO-16 and CO-17.
 
 The Modes column records the modes in which the row's evidence runs. Where a row
 names a suite that still owes its mode, the Gap cell names that specific suite,
@@ -176,8 +175,8 @@ narrow segment.
 | CO-13 | `engine.PublishedAuthority.load`, `storage.publication.CheckpointLayout` | `CheckpointPublicationAcceptanceTest`, `CheckpointGenerationAcceptanceTest` | all three | — |
 | CO-14 | `storage.log.Frame`, `storage.log.RecordType` | `LogScanAcceptanceTest` | all three | — |
 | CO-15 | `engine.LockMetadata.encode` | `LeaseSubprocessAcceptanceTest` | all three | — |
-| CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | none | — | no storage-level fixture injects a read or provider failure yet |
-| CO-17 | `storage.log.LogScanner.scan` | `LogScanAcceptanceTest` | `NONE` | only the impossible-length case covers it; no fixture builds a trailing zero region |
+| CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | `LogScanAcceptanceTest`, `FaultDriverContractAcceptanceTest` | all three | — |
+| CO-17 | `storage.log.LogScanner.scan` | `LogScanAcceptanceTest`, `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-18 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-19 | `schema.codec.SchemaValueCodec`, `storage.log.Frame` | `ScalarValueVectorAcceptanceTest`, `SchemaTypeScalarVectorAcceptanceTest`, `ObjectPayloadAcceptanceTest`, `SchemaDefinePayloadAcceptanceTest` | all three | — |
 | CO-20 | `storage.publication.CheckpointContent.chunk`, `schema.codec.CheckpointPayloadCodec`, `engine.LogReplay.replay` | `CheckpointChunkingAcceptanceTest`, `CheckpointCaptureAcceptanceTest`, `ObjectPayloadAcceptanceTest` | all three | — |
@@ -193,11 +192,13 @@ application fixtures read the mode from their options, and the suites that prove
 them run their cases in all three modes; and the subprocess lease fixture takes
 the mode and opens the database in that mode, signing with the shared fixed
 fixture key so a later process verifies the genesis the holder signed. The
-remaining seam is:
+environmental seam is closed too: the verification reads go through the
+durable-storage seam's `read` operation, so the mutation-log fixture injects a
+before-read failure and the scan reports the environmental `IO_ERROR` rather
+than a corruption finding, and the fixture builds trailing zero regions that
+the scan classifies as invalid records the recovery path never truncates. No
+seam remains open.
 
-- No fixture injects a read or provider failure, and no fixture builds a
-  trailing zero region, so the two environmental corruption rows need their own
-  scenarios.
 - The `runFixture` task runs any fixture in seconds, so a suite that takes the
   mode can be exercised while it is written.
 

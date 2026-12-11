@@ -16,7 +16,9 @@ import org.ozim.db.api.integrity.IntegrityMode;
  * <p>The scan walks contiguous segments by ascending sequence, validates every
  * header and frame, drives the BEGIN/mutation/terminal state machine, checks
  * the canonical mutation order and the commit binding, and derives the
- * high-water marks. It never writes, truncates, or renames anything.</p>
+ * high-water marks. It never writes, truncates, or renames anything. Segment
+ * bytes are read through the durable-storage seam, so a read failure is the
+ * environmental {@code IO_ERROR}, never a fabricated corruption finding.</p>
  */
 final class LogScanner {
 
@@ -125,7 +127,7 @@ final class LogScanner {
 
     private byte[] read(Path file, long sequence) {
         try {
-            return Files.readAllBytes(file);
+            return config.storage().read(file);
         } catch (IOException exception) {
             throw new MutationLogException(
                     MutationLogFailure.IO_ERROR,
@@ -161,19 +163,36 @@ final class LogScanner {
         while (position < content.length) {
             int remaining = content.length - position;
             if (remaining < 4) {
+                if (isTrailingZeroRegion(content, position)) {
+                    throw corrupt(
+                            MutationLogFailure.INVALID_FRAME,
+                            segmentSequence,
+                            (long) position,
+                            null,
+                            "a complete frame or a non-zero incomplete final frame",
+                            "a trailing zero region",
+                            "A segment ends in a trailing zero region, which version 1 never"
+                                    + " writes and never preallocates");
+                }
                 endSegment(segmentSequence, position, isFinal, "fewer than four frame-length bytes");
                 return;
             }
             long declared = u32At(content, position);
             if (declared < StorageFormat.MIN_FRAME_LENGTH) {
+                boolean trailingZeros = declared == 0 && isTrailingZeroRegion(content, position);
                 throw corrupt(
                         MutationLogFailure.INVALID_FRAME,
                         segmentSequence,
                         (long) position,
                         null,
-                        "at least " + StorageFormat.MIN_FRAME_LENGTH,
-                        Long.toString(declared),
-                        "A frame is shorter than the minimum frame");
+                        trailingZeros
+                                ? "a complete frame or a non-zero incomplete final frame"
+                                : "at least " + StorageFormat.MIN_FRAME_LENGTH,
+                        trailingZeros ? "a trailing zero region" : Long.toString(declared),
+                        trailingZeros
+                                ? "A segment ends in a trailing zero region, which version 1 never"
+                                        + " writes and never preallocates"
+                                : "A frame is shorter than the minimum frame");
             }
             if (declared > config.maxFrameLengthBytes()) {
                 throw corrupt(
@@ -574,6 +593,15 @@ final class LogScanner {
                         SegmentLayout.relativeName(segmentSequence), byteOffset, segmentSequence, recordTypeId,
                         null, expected, actual),
                 null);
+    }
+
+    private static boolean isTrailingZeroRegion(byte[] content, int position) {
+        for (int index = position; index < content.length; index++) {
+            if (content[index] != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static long u32At(byte[] bytes, int offset) {
