@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
@@ -12,7 +13,8 @@ import org.ozimdb.jpms.ModulePathProcess;
  *
  * <p>A second owner in the same JVM is normalized to the public busy outcome,
  * the lease is released on close, and the diagnostic {@code LOCK} file is
- * retained and never rewritten on a reopen.</p>
+ * retained and never rewritten on a reopen. The fixture takes the Integrity
+ * Mode under test, so every case proves the same outcome in all three modes.</p>
  */
 class DirectoryLeaseAcceptanceTest {
 
@@ -20,45 +22,55 @@ class DirectoryLeaseAcceptanceTest {
     static Path workspace;
 
     @Test
-    void aCompetingOwnerInTheSameJvmFailsWithDatabaseBusy() throws Exception {
-        Path database = parent("busy").resolve("database");
+    void aCompetingOwnerInTheSameJvmFailsWithDatabaseBusy() {
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                    workspace, workspace.resolve("busy"), mode,
+                    (space, directory, options) -> CreationFixture.run(
+                            space, directory.resolve("database"), options),
+                    "leaseMillis=100", "secondOpen=true", "reopen=true");
 
-        ModulePathProcess.Result result = CreationFixture.run(
-                workspace, database, "leaseMillis=100", "secondOpen=true", "reopen=true");
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("DATABASE_BUSY", result.property("second.outcome"),
-                "A live lease excludes a second owner");
-        assertEquals("opened", result.property("reopen.outcome"),
-                "The lease is free after the first handle closes");
+            assertEquals("opened", result.property("outcome"), mode.name());
+            assertEquals("DATABASE_BUSY", result.property("second.outcome"),
+                    "A live lease excludes a second owner");
+            assertEquals("opened", result.property("reopen.outcome"),
+                    "The lease is free after the first handle closes");
+        }
     }
 
     @Test
-    void aZeroLeaseTimeoutFailsImmediatelyWhenTheLeaseIsHeld() throws Exception {
-        Path database = parent("zero").resolve("database");
+    void aZeroLeaseTimeoutFailsImmediatelyWhenTheLeaseIsHeld() {
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            ModulePathProcess.Result result = ApplicationFixtureModes.run(
+                    workspace, workspace.resolve("zero"), mode,
+                    (space, directory, options) -> CreationFixture.run(
+                            space, directory.resolve("database"), options),
+                    "leaseMillis=0", "secondOpen=true");
 
-        ModulePathProcess.Result result = CreationFixture.run(
-                workspace, database, "leaseMillis=0", "secondOpen=true");
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("DATABASE_BUSY", result.property("second.outcome"));
+            assertEquals("opened", result.property("outcome"), mode.name());
+            assertEquals("DATABASE_BUSY", result.property("second.outcome"));
+        }
     }
 
     @Test
-    void lockIsRetainedAndUnchangedAcrossCloseAndReopen() throws Exception {
-        Path database = parent("lock").resolve("database");
-        ModulePathProcess.Result created = CreationFixture.run(workspace, database);
-        assertEquals("opened", created.property("outcome"));
-        assertEquals("true", created.property("lock.exists"));
+    void lockIsRetainedAndUnchangedAcrossCloseAndReopen() {
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            ModulePathProcess.Result created = ApplicationFixtureModes.run(
+                    workspace, workspace.resolve("lock"), mode,
+                    (space, directory, options) -> CreationFixture.run(
+                            space, directory.resolve("database"), options));
+            assertEquals("opened", created.property("outcome"), mode.name());
+            assertEquals("true", created.property("lock.exists"));
 
-        ModulePathProcess.Result reopened = CreationFixture.run(workspace, database, "reopen=true");
+            ModulePathProcess.Result reopened = ApplicationFixtureModes.run(
+                    workspace, workspace.resolve("lock"), mode,
+                    (space, directory, options) -> CreationFixture.run(
+                            space, directory.resolve("database"), options),
+                    "reopen=true");
 
-        assertEquals("opened", reopened.property("outcome"));
-        assertEquals(created.property("lock.hex"), reopened.property("lock.hex"),
-                "The diagnostic LOCK metadata is retained and never rewritten");
-    }
-
-    private static Path parent(String name) throws java.io.IOException {
-        return java.nio.file.Files.createDirectories(workspace.resolve(name));
+            assertEquals("opened", reopened.property("outcome"));
+            assertEquals(created.property("lock.hex"), reopened.property("lock.hex"),
+                    "The diagnostic LOCK metadata is retained and never rewritten");
+        }
     }
 }

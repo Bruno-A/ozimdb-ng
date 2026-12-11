@@ -8,7 +8,10 @@ import java.util.Map;
  * <p>The fixture is a plain class-path consumer of the public API. It can hold
  * the lease while the parent observes it, it can attempt an acquisition that
  * must be excluded, and it can interrupt an acquisition that is waiting for the
- * lease.</p>
+ * lease. Every command takes the Integrity Mode under test as a
+ * {@code mode=} option and opens the database in that mode, signing with the
+ * shared fixed fixture key in signed mode, so a later process that opens the
+ * same directory verifies the genesis the holder signed.</p>
  */
 final class LeaseFixtureSources {
 
@@ -20,11 +23,21 @@ final class LeaseFixtureSources {
                 package org.ozimdb.test.lease;
 
                 import java.nio.file.Path;
+                import java.security.KeyPair;
                 import java.time.Duration;
+                import java.util.HashMap;
+                import java.util.List;
+                import java.util.Map;
                 import java.util.concurrent.atomic.AtomicReference;
                 import org.ozim.db.api.Database;
                 import org.ozim.db.api.DatabaseBuilder;
                 import org.ozim.db.api.exception.OzimdbException;
+                import org.ozim.db.api.integrity.IntegrityConfig;
+                import org.ozim.db.api.integrity.IntegrityMode;
+                import org.ozim.db.api.integrity.KeyId;
+                import org.ozim.db.api.integrity.SigningKey;
+                import org.ozim.db.api.integrity.VerificationKey;
+                import org.ozimdb.test.key.FixtureSigningKey;
 
                 public final class LeaseMain {
 
@@ -34,11 +47,21 @@ final class LeaseFixtureSources {
                     public static void main(String[] args) throws Exception {
                         Path directory = Path.of(args[0]);
                         String command = args[1];
+                        Map<String, String> options = new HashMap<>();
+                        for (int index = 3; index < args.length; index++) {
+                            int equals = args[index].indexOf('=');
+                            if (equals > 0) {
+                                options.put(args[index].substring(0, equals), args[index].substring(equals + 1));
+                            }
+                        }
+                        IntegrityMode mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
+                        print("mode", mode.name());
+                        KeyPair keyPair = mode == IntegrityMode.SIGNED_HASH_CHAIN ? FixtureSigningKey.pair() : null;
                         try {
                             switch (command) {
-                                case "hold" -> hold(directory, Long.parseLong(args[2]));
-                                case "open" -> open(directory, Long.parseLong(args[2]));
-                                case "interrupt" -> interrupt(directory, Long.parseLong(args[2]));
+                                case "hold" -> hold(directory, Long.parseLong(args[2]), mode, keyPair);
+                                case "open" -> open(directory, Long.parseLong(args[2]), mode, keyPair);
+                                case "interrupt" -> interrupt(directory, Long.parseLong(args[2]), mode, keyPair);
                                 default -> throw new IllegalArgumentException("Unknown lease command " + command);
                             }
                             print("scenario.ok", "true");
@@ -49,8 +72,9 @@ final class LeaseFixtureSources {
                         }
                     }
 
-                    private static void hold(Path directory, long holdMillis) {
-                        try (Database database = Database.builder(directory).open()) {
+                    private static void hold(
+                            Path directory, long holdMillis, IntegrityMode mode, KeyPair keyPair) {
+                        try (Database database = builder(directory, null, mode, keyPair).open()) {
                             print("held", "true");
                             Thread.sleep(holdMillis);
                             database.close();
@@ -63,10 +87,9 @@ final class LeaseFixtureSources {
                         }
                     }
 
-                    private static void open(Path directory, long leaseMillis) {
-                        try (Database database = Database.builder(directory)
-                                .leaseTimeout(Duration.ofMillis(leaseMillis))
-                                .open()) {
+                    private static void open(
+                            Path directory, long leaseMillis, IntegrityMode mode, KeyPair keyPair) {
+                        try (Database database = builder(directory, leaseMillis, mode, keyPair).open()) {
                             print("outcome", "opened");
                             print("lock", java.nio.file.Files.exists(directory.resolve("LOCK")) ? "retained" : "absent");
                         } catch (OzimdbException failure) {
@@ -75,9 +98,9 @@ final class LeaseFixtureSources {
                         }
                     }
 
-                    private static void interrupt(Path directory, long leaseMillis) throws Exception {
-                        DatabaseBuilder builder = Database.builder(directory)
-                                .leaseTimeout(Duration.ofMillis(leaseMillis));
+                    private static void interrupt(
+                            Path directory, long leaseMillis, IntegrityMode mode, KeyPair keyPair) throws Exception {
+                        DatabaseBuilder builder = builder(directory, leaseMillis, mode, keyPair);
                         AtomicReference<Throwable> failure = new AtomicReference<>();
                         Thread worker = new Thread(() -> {
                             try (Database database = builder.open()) {
@@ -99,6 +122,30 @@ final class LeaseFixtureSources {
                         }
                     }
 
+                    private static DatabaseBuilder builder(
+                            Path directory, Long leaseMillis, IntegrityMode mode, KeyPair keyPair) {
+                        DatabaseBuilder builder = Database.builder(directory);
+                        if (leaseMillis != null) {
+                            builder = builder.leaseTimeout(Duration.ofMillis(leaseMillis));
+                        }
+                        return withIntegrity(builder, mode, keyPair);
+                    }
+
+                    private static DatabaseBuilder withIntegrity(
+                            DatabaseBuilder builder, IntegrityMode mode, KeyPair keyPair) {
+                        if (mode == IntegrityMode.NONE) {
+                            return builder;
+                        }
+                        IntegrityConfig.Builder integrity = IntegrityConfig.builder().mode(mode);
+                        if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                            KeyId keyId = KeyId.of("fixture-key");
+                            SigningKey signing = new SigningKey(keyId, keyPair.getPrivate(), keyPair.getPublic());
+                            VerificationKey verification = new VerificationKey(keyId, keyPair.getPublic());
+                            integrity = integrity.signer(() -> signing).verifier(() -> List.of(verification));
+                        }
+                        return builder.integrity(integrity.build());
+                    }
+
                     private static void print(String key, Object value) {
                         System.out.println(key + "=" + value);
                     }
@@ -107,6 +154,8 @@ final class LeaseFixtureSources {
     }
 
     static Map<String, String> sources() {
-        return Map.of("org/ozimdb/test/lease/LeaseMain.java", mainClass());
+        return Map.of(
+                SigningKeySource.FILE, SigningKeySource.content(),
+                "org/ozimdb/test/lease/LeaseMain.java", mainClass());
     }
 }

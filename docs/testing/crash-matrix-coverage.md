@@ -27,21 +27,21 @@ and `schema` is `ozimdb.internal.schema`.
 
 | Group | Rows | Three-mode evidence | `NONE`-only evidence |
 |---|---:|---:|---:|
-| CR — creation and genesis publication | 9 | 8 | 1 |
+| CR — creation and genesis publication | 9 | 9 | 0 |
 | TX — mutation append and commit | 11 | 11 | 0 |
 | RT — segment creation, sealing, spanning | 8 | 8 | 0 |
 | TL — simple and spanning aborted tails | 8 | 8 | 0 |
 | CP — checkpoint and Manifest publication | 12 | 12 | 0 |
-| LS — close, lease, and process death | 10 | 7 | 3 |
+| LS — close, lease, and process death | 10 | 10 | 0 |
 | RC — unknown outcome and reconciliation | 9 | 9 | 0 |
-| CO — corruption and torn tail | 20 | 17 | 3 |
-| **Total** | **87** | **80** | **7** |
+| CO — corruption and torn tail | 20 | 18 | 2 |
+| **Total** | **87** | **85** | **2** |
 
 The Durable Core gate wants every applicable row proven in all three Integrity
-Modes. Eighty rows are; the other seven still carry `NONE`-only evidence, or
-none at all, and need their suite to take the mode under test. Five of them are
-the lease rows and two are the environmental corruption rows, so the Durable
-Core sweep is one lease slice and one environmental slice away from complete.
+Modes. Eighty-five rows are; the other two still carry `NONE`-only evidence, or
+none at all, and need their suite to take the mode under test. Both are the
+environmental corruption rows, so the Durable Core sweep is one environmental
+slice away from complete.
 
 The Modes column records the modes in which the row's evidence runs. Where a row
 names a suite that still owes its mode, the Gap cell names it; the Durable Core
@@ -53,7 +53,7 @@ that only adds evidence to those rows does not hold them back.
 | Row | Owner | Evidence | Modes | Gap |
 |---|---|---|---|---|
 | CR-01 | `engine.CapabilityProbe.run` | `CreationFaultAcceptanceTest`, `WindowsPreflightAcceptanceTest` | all three | — |
-| CR-02 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | `NONE` | the subprocess lease layer does not take the mode |
+| CR-02 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | all three | — |
 | CR-03 | `engine.DirectoryLease.writeMetadata`, `engine.LeaseAwareStorage.write` | `CreationFaultAcceptanceTest` | all three | — |
 | CR-04 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
 | CR-05 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
@@ -131,11 +131,11 @@ narrow segment.
 |---|---|---|---|---|
 | LS-01 | `engine.EngineDatabase.close` | `CrashMatrixAcceptanceTest`, `DatabaseCloseAcceptanceTest` | all three | — |
 | LS-02 | `engine.DirectoryLease.release`, `engine.LeaseAwareStorage.releaseLock` | `CrashMatrixAcceptanceTest`, `DatabaseCloseAcceptanceTest` | all three | — |
-| LS-03 | the OS lease over `LOCK` | `LeaseSubprocessAcceptanceTest` | `NONE` | the subprocess lease layer does not take the mode |
-| LS-04 | `engine.LockMetadata.encode`, `engine.DirectoryLease.acquire` | `LeaseSubprocessAcceptanceTest` | `NONE` | as LS-03 |
-| LS-05 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | `NONE` | as LS-03 |
+| LS-03 | the OS lease over `LOCK` | `LeaseSubprocessAcceptanceTest` | all three | — |
+| LS-04 | `engine.LockMetadata.encode`, `engine.DirectoryLease.acquire` | `LeaseSubprocessAcceptanceTest` | all three | — |
+| LS-05 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | all three | — |
 | LS-06 | `engine.EngineDatabase.close`, `engine.DirectoryLease.release` | `CrashMatrixAcceptanceTest`, `DatabaseCloseAcceptanceTest` | all three | — |
-| LS-07 | `engine.DirectoryLease.acquire`, `engine.EngineDatabase.close` | `CrashMatrixAcceptanceTest`, `LeaseSubprocessAcceptanceTest` | all three | the subprocess lease layer does not take the mode yet |
+| LS-07 | `engine.DirectoryLease.acquire`, `engine.EngineDatabase.close` | `CrashMatrixAcceptanceTest`, `LeaseSubprocessAcceptanceTest` | all three | — |
 | LS-08 | `engine.EngineWriteTransaction.close`, `storage.log.MutationLog.abort` | `RecoveryCloseAcceptanceTest` | all three | — |
 | LS-09 | `engine.DatabaseOpen.cleanup` | `RecoveryCloseAcceptanceTest`, `CreationFaultAcceptanceTest` | all three | — |
 | LS-10 | `engine.CheckpointPublisher.close`, `engine.EngineDatabase.close` | `CheckpointLifecycleAcceptanceTest` | all three | — |
@@ -172,7 +172,7 @@ narrow segment.
 | CO-12 | `engine.PublishedAuthority.load`, `storage.publication.Manifest.decode`, `storage.publication.Checkpoint.decode` | `PartialGenesisAcceptanceTest`, `GenesisEnvelopeAcceptanceTest`, `CheckpointFailureAcceptanceTest` | all three | — |
 | CO-13 | `engine.PublishedAuthority.load`, `storage.publication.CheckpointLayout` | `CheckpointPublicationAcceptanceTest`, `CheckpointGenerationAcceptanceTest` | all three | — |
 | CO-14 | `storage.log.Frame`, `storage.log.RecordType` | `LogScanAcceptanceTest` | all three | — |
-| CO-15 | `engine.LockMetadata.encode` | `LeaseSubprocessAcceptanceTest` | `NONE` | the subprocess lease layer does not take the mode |
+| CO-15 | `engine.LockMetadata.encode` | `LeaseSubprocessAcceptanceTest` | all three | — |
 | CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | none | — | no storage-level fixture injects a read or provider failure yet |
 | CO-17 | `storage.log.LogScanner.scan` | `LogScanAcceptanceTest` | `NONE` | only the impossible-length case covers it; no fixture builds a trailing zero region |
 | CO-18 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
@@ -182,15 +182,16 @@ narrow segment.
 ## Closing a gap
 
 A row moves to *three-mode evidence* when its proving suite takes the integrity
-mode under test and runs its cases in all three. The storage seam and the
-engine seam are closed: the mutation-log fixture takes the mode, keeps the chain
-head and the deterministic signing key of that mode, and commits every fixture
-transaction with the extension that mode requires; the class-path application
-fixtures read the mode from their options, and the suites that prove them run
-their cases in all three modes. The remaining seams are:
+mode under test and runs its cases in all three. The storage seam, the engine
+seam, and the lease seam are closed: the mutation-log fixture takes the mode,
+keeps the chain head and the deterministic signing key of that mode, and commits
+every fixture transaction with the extension that mode requires; the class-path
+application fixtures read the mode from their options, and the suites that prove
+them run their cases in all three modes; and the subprocess lease fixture takes
+the mode and opens the database in that mode, signing with the shared fixed
+fixture key so a later process verifies the genesis the holder signed. The
+remaining seam is:
 
-- The subprocess lease layer does not take the mode, so the lease rows need it
-  plumbed through the lease fixture.
 - No fixture injects a read or provider failure, and no fixture builds a
   trailing zero region, so the two environmental corruption rows need their own
   scenarios.
