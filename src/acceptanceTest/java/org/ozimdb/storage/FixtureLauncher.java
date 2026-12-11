@@ -23,7 +23,11 @@ import org.ozimdb.jpms.ModularFixture;
  *
  * <p>Usage: {@code FixtureLauncher <fixture> <workspace> [arguments...]}. The
  * workspace becomes the first argument of the fixture, so the fixture sees the
- * same argument shape it sees in a test.</p>
+ * same argument shape it sees in a test. A fixture whose first argument is a
+ * database directory instead receives {@code <workspace>/database}, which does
+ * not exist yet: open creates the database directory, but its parent must
+ * already exist, and an existing empty directory is not a valid database
+ * directory.</p>
  */
 public final class FixtureLauncher {
 
@@ -32,8 +36,18 @@ public final class FixtureLauncher {
      *
      * @param mainClass the fixture main class
      * @param sources the inline sources of the fixture
+     * @param databaseDirectory whether the fixture's first argument is a database directory
+     *        ({@code <workspace>/database}) rather than the workspace root itself
      */
-    private record Fixture(String mainClass, java.util.function.Supplier<Map<String, String>> sources) {
+    private record Fixture(
+            String mainClass,
+            java.util.function.Supplier<Map<String, String>> sources,
+            boolean databaseDirectory) {
+
+        private Fixture(
+                String mainClass, java.util.function.Supplier<Map<String, String>> sources) {
+            this(mainClass, sources, false);
+        }
     }
 
     private static final Map<String, Fixture> FIXTURES = fixtures();
@@ -71,7 +85,9 @@ public final class FixtureLauncher {
         command.add("--class-path");
         command.add(classes.toString());
         command.add(fixture.mainClass());
-        command.add(workspace.toString());
+        command.add(fixture.databaseDirectory()
+                ? workspace.resolve("database").toString()
+                : workspace.toString());
         command.addAll(Arrays.asList(args).subList(2, args.length));
 
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
@@ -87,19 +103,19 @@ public final class FixtureLauncher {
     private static Map<String, Fixture> fixtures() {
         Map<String, Fixture> fixtures = new LinkedHashMap<>();
         fixtures.put("checkpoint", new Fixture(
-                CheckpointFixture.MAIN, CheckpointFixtureSources::sources));
+                CheckpointFixture.MAIN, CheckpointFixtureSources::sources, true));
         fixtures.put("creation", new Fixture(
-                CreationFixture.MAIN, CreationFixtureSources::sources));
+                CreationFixture.MAIN, CreationFixtureSources::sources, true));
         fixtures.put("crash", new Fixture(
                 CrashMatrixFixture.MAIN, CrashMatrixFixtureSources::sources));
         fixtures.put("lease", new Fixture(
-                LeaseFixture.MAIN, LeaseFixtureSources::sources));
+                LeaseFixture.MAIN, LeaseFixtureSources::sources, true));
         fixtures.put("recovery", new Fixture(
-                RecoveryFixture.MAIN, RecoveryFixtureSources::sources));
+                RecoveryFixture.MAIN, RecoveryFixtureSources::sources, true));
         fixtures.put("swmr", new Fixture(
-                SwmrFixture.MAIN, SwmrFixtureSources::sources));
+                SwmrFixture.MAIN, SwmrFixtureSources::sources, true));
         fixtures.put("tracer", new Fixture(
-                TracerFixture.MAIN, TracerFixtureSources::sources));
+                TracerFixture.MAIN, TracerFixtureSources::sources, true));
         return Map.copyOf(fixtures);
     }
 
