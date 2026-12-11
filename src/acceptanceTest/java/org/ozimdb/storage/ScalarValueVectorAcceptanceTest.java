@@ -3,8 +3,8 @@ package org.ozimdb.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,7 +89,6 @@ class ScalarValueVectorAcceptanceTest {
                         "Encoded bytes of " + vector.key());
             }
         });
-
     }
 
     @Test
@@ -100,7 +99,6 @@ class ScalarValueVectorAcceptanceTest {
                         "Decoded value of " + vector.key());
             }
         });
-
     }
 
     @Test
@@ -111,7 +109,6 @@ class ScalarValueVectorAcceptanceTest {
                         "Re-encoded bytes of " + vector.key());
             }
         });
-
     }
 
     @Test
@@ -127,7 +124,6 @@ class ScalarValueVectorAcceptanceTest {
             assertEquals("INVALID_TEXT", output.property("encodeReject.string.unpaired-surrogate"));
             assertEquals("INVALID_TEXT", output.property("encodeReject.string.bom"));
         });
-
     }
 
     @Test
@@ -138,7 +134,6 @@ class ScalarValueVectorAcceptanceTest {
                         "Encode rejection of " + key);
             }
         });
-
     }
 
     @Test
@@ -151,7 +146,6 @@ class ScalarValueVectorAcceptanceTest {
                         "Decode rejection of " + key);
             }
         });
-
     }
 
     @Test
@@ -188,7 +182,6 @@ class ScalarValueVectorAcceptanceTest {
             assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.truncated-integral"));
             assertEquals("LENGTH_OUT_OF_RANGE", output.property("decodeReject.empty"));
         });
-
     }
 
     private record Vector(String key, String hex, String decoded) {

@@ -42,7 +42,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals("2", output.property("roundtrip.scan.transactionHighWater"));
             assertEquals("1", output.property("roundtrip.scan.oidHighWater"));
         });
-
     }
 
     @Test
@@ -56,7 +55,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals("OBJECT_DELETE", output.property("roundtrip.record.5.type"));
             assertEquals("COMMIT", output.property("roundtrip.record.6.type"));
         });
-
     }
 
     @Test
@@ -66,7 +64,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals(CodecVectors.SIMPLE_OBJECT_PUT, output.property("roundtrip.record.2.payload"));
             assertEquals(CodecVectors.OBJECT_DELETE, output.property("roundtrip.record.5.payload"));
         });
-
     }
 
     @Test
@@ -78,7 +75,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals(CodecVectors.SIMPLE_SCHEMA_DEFINE.substring(CodecVectors.SCHEMA_DEFINE_BODY_OFFSET),
                     output.property("roundtrip.decoded.body"));
         });
-
     }
 
     @Test
@@ -93,7 +89,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals(CodecVectors.SIMPLE_OBJECT_PUT.substring(CodecVectors.OBJECT_PUT_BODY_OFFSET),
                     output.property("roundtrip.decoded.object.body"));
         });
-
     }
 
     @Test
@@ -103,7 +98,6 @@ class ScalarObjectLogRoundTripAcceptanceTest {
             assertEquals("3", output.property("roundtrip.decoded.delete.classId"));
             assertEquals("1", output.property("roundtrip.decoded.delete.schemaVersion"));
         });
-
     }
 
     @Test
@@ -111,6 +105,5 @@ class ScalarObjectLogRoundTripAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals("1", output.property("segment.count"));
         });
-
     }
 }

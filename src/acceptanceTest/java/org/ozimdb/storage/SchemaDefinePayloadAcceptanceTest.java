@@ -40,7 +40,6 @@ class SchemaDefinePayloadAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals(SIMPLE_PAYLOAD, output.property("payload.simple"));
         });
-
     }
 
     @Test
@@ -48,7 +47,6 @@ class SchemaDefinePayloadAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals(FULL_PAYLOAD, output.property("payload.full"));
         });
-
     }
 
     @Test
@@ -62,7 +60,6 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals("7:6e616d65:21:-:0:", output.property("decode.simple.field0"));
             assertEquals("9:616374697665:01:-:0:", output.property("decode.simple.field1"));
         });
-
     }
 
     @Test
@@ -76,7 +73,6 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals("11:74696572:26:-:0:474f4c44,53494c564552", output.property("decode.full.field0"));
             assertEquals("12:73636f7265:22:646563696d616c2d74657874:2:", output.property("decode.full.field1"));
         });
-
     }
 
     @Test
@@ -87,7 +83,6 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals(CodecVectors.FULL_SCHEMA_DEFINE.substring(CodecVectors.SCHEMA_DEFINE_BODY_OFFSET),
                     output.property("decode.full.body"));
         });
-
     }
 
     @Test
@@ -120,6 +115,5 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals("TRAILING_BYTES", output.property("rejectPayload.trailing"));
             assertEquals("LENGTH_OUT_OF_RANGE", output.property("rejectPayload.truncated"));
         });
-
     }
 }

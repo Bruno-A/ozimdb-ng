@@ -74,7 +74,8 @@ class DatabaseCreationAcceptanceTest {
             assertEquals("failed", result.property("outcome"), mode.name());
             assertEquals("INVALID_DATABASE_DIRECTORY", result.property("exception.code"), mode.name());
             assertEquals("open", result.property("exception.operation"), mode.name());
-            assertFalse(Files.exists(database("case-missing", mode)));
+            assertFalse(Files.exists(
+                    workspace.resolve("case-missing").resolve("absent-parent").resolve(mode.name())));
             assertFalse(Files.exists(workspace.resolve("case-missing").resolve("absent-parent")));
         }
     }

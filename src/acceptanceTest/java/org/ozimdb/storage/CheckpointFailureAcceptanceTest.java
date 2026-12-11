@@ -38,7 +38,6 @@ class CheckpointFailureAcceptanceTest {
             assertEquals(4, countOperations(result, "ATOMIC_MOVE", "MANIFEST"),
                     "Genesis, exactly two failed attempts, and the later trigger; there is no retry loop");
         });
-
     }
 
     @Test
@@ -64,7 +63,6 @@ class CheckpointFailureAcceptanceTest {
             assertEquals(1, countOperations(result, "ATOMIC_MOVE", "MANIFEST"),
                     "Only genesis replaced the Manifest; the poisoned checkpoint stops before replacement");
         });
-
     }
 
     private static int countOperations(ModulePathProcess.Result result, String kind, String artifact) {

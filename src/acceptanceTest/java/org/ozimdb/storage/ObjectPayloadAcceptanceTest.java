@@ -43,7 +43,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals(SIMPLE_OBJECT_PAYLOAD, output.property("payload.object.simple"));
             assertEquals(FULL_OBJECT_PAYLOAD, output.property("payload.object.full"));
         });
-
     }
 
     @Test
@@ -51,7 +50,6 @@ class ObjectPayloadAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals(DELETE_PAYLOAD, output.property("payload.delete"));
         });
-
     }
 
     @Test
@@ -64,7 +62,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("7:050000000178", output.property("decode.object.simple.field0"));
             assertEquals("9:0101", output.property("decode.object.simple.field1"));
         });
-
     }
 
     @Test
@@ -77,7 +74,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("11:060000000653494c564552", output.property("decode.object.full.field0"));
             assertEquals("12:040100000004392e3530", output.property("decode.object.full.field1"));
         });
-
     }
 
     @Test
@@ -87,7 +83,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("3", output.property("decode.delete.classId"));
             assertEquals("1", output.property("decode.delete.schemaVersion"));
         });
-
     }
 
     @Test
@@ -98,7 +93,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals(CodecVectors.FULL_OBJECT_PUT.substring(CodecVectors.OBJECT_PUT_BODY_OFFSET),
                     output.property("decode.object.full.body"));
         });
-
     }
 
     @Test
@@ -122,7 +116,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("TRAILING_BYTES", output.property("rejectObject.trailing"));
             assertEquals("LENGTH_OUT_OF_RANGE", output.property("rejectObject.truncated"));
         });
-
     }
 
     @Test
@@ -134,7 +127,6 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("INVALID_IDENTITY", output.property("rejectDelete.schema-version-zero"));
             assertEquals("TRAILING_BYTES", output.property("rejectDelete.trailing"));
         });
-
     }
 
     @Test
@@ -146,6 +138,5 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("VALUE_TYPE_MISMATCH", output.property("encodeReject.object.null-primitive"));
             assertEquals("ENUM_NAME_UNKNOWN", output.property("encodeReject.object.unknown-enum"));
         });
-
     }
 }

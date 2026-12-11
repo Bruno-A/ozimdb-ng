@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.ozim.db.api.integrity.IntegrityMode;
@@ -61,7 +61,6 @@ class CheckpointCaptureAcceptanceTest {
             assertEquals("B0|0", result.property("reopen.other"),
                     "Captured objects are not overwritten by replaying pre-capture history");
         });
-
     }
 
     @Test
@@ -113,7 +112,6 @@ class CheckpointCaptureAcceptanceTest {
                     checkpoint.digest(),
                     "The trailer SHA-256 covers the header and every ordered block");
         });
-
     }
 
     private static byte[] text(String value) {

@@ -169,7 +169,7 @@ class SwmrAcceptanceTest {
                     "session.read", "session.write", "session.close",
                     "read.snapshot", "read.get", "read.query", "read.schemas", "read.indexes", "read.close")) {
                 assertEquals("THREAD_CONFINEMENT_VIOLATION", result.property("confinement." + operation),
-                        "A foreign thread must be rejected by " + operation + "");
+                        "A foreign thread must be rejected by " + operation);
             }
             assertEquals("Owner|1", result.property("confinement.session.stillOpen"),
                     "A rejected session close does not invalidate the session");

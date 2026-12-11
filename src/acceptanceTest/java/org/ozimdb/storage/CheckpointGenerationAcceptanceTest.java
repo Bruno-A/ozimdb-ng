@@ -33,7 +33,6 @@ class CheckpointGenerationAcceptanceTest {
             assertEquals(8, manifest.checkpointSequence());
             assertEquals(1, manifest.transactionId());
         });
-
     }
 
     @Test
@@ -54,6 +53,5 @@ class CheckpointGenerationAcceptanceTest {
             ManifestView manifest = ManifestView.parse(LogBytes.unhex(result.property("manifest.hex")));
             assertEquals(1, manifest.checkpointSequence());
         });
-
     }
 }

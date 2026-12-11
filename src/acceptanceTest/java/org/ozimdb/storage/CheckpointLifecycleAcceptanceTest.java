@@ -35,7 +35,6 @@ class CheckpointLifecycleAcceptanceTest {
             assertEquals(2, checkpoint.transactionHighWater(),
                     "Capture resumes after the ABORT and includes its allocator reservation");
         });
-
     }
 
     @Test
@@ -58,6 +57,5 @@ class CheckpointLifecycleAcceptanceTest {
             assertEquals(2, manifest.checkpointSequence());
             assertEquals(2, manifest.transactionId(), "The second committed transaction triggers the fixture cadence");
         });
-
     }
 }

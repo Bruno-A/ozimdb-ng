@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.ozim.db.api.integrity.IntegrityMode;
@@ -21,7 +21,7 @@ class RecoveryConfirmationAcceptanceTest {
     static Path workspace;
 
     @Test
-    void aCleanReopenConfirmsSegmentsThenCheckpointThenManifestBeforeActivation() throws Exception {
+    void aCleanReopenConfirmsSegmentsThenCheckpointThenManifestBeforeActivation() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("clean"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -40,11 +40,10 @@ class RecoveryConfirmationAcceptanceTest {
                     "FORCE:MANIFEST",
                     "SYNC_DIRECTORY:."));
         });
-
     }
 
     @Test
-    void repairFinishesBeforeTheFullConfirmationPassAndTheNextAppend() throws Exception {
+    void repairFinishesBeforeTheFullConfirmationPassAndTheNextAppend() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("repair"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -65,11 +64,10 @@ class RecoveryConfirmationAcceptanceTest {
                     "FORCE:MANIFEST",
                     "SYNC_DIRECTORY:."));
         });
-
     }
 
     @Test
-    void aCompleteEmptyRotatedSegmentIsAcceptedAndConfirmed() throws Exception {
+    void aCompleteEmptyRotatedSegmentIsAcceptedAndConfirmed() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("empty-segment"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -89,11 +87,10 @@ class RecoveryConfirmationAcceptanceTest {
                     "FORCE:MANIFEST",
                     "SYNC_DIRECTORY:."));
         });
-
     }
 
     @Test
-    void definitiveCorruptionIsClassifiedWithoutAnyDurableMutation() throws Exception {
+    void definitiveCorruptionIsClassifiedWithoutAnyDurableMutation() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("fatal"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -107,11 +104,10 @@ class RecoveryConfirmationAcceptanceTest {
             assertEquals("1", result.property("open.op.count"));
             assertEquals("RELEASE_LOCK", result.property("open.op.0.kind"));
         });
-
     }
 
     @Test
-    void aConfirmationFailureReturnsNoHandleAndALaterOpenRepeatsTheBarriers() throws Exception {
+    void aConfirmationFailureReturnsNoHandleAndALaterOpenRepeatsTheBarriers() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("confirmation-failure"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -124,11 +120,10 @@ class RecoveryConfirmationAcceptanceTest {
             assertTrue(Integer.parseInt(result.property("failure.faults")) > 0);
             assertEquals("A|1", result.property("retry.state"));
         });
-
     }
 
     @Test
-    void aValidCrcDoesNotHideABrokenHashChainLink() throws Exception {
+    void aValidCrcDoesNotHideABrokenHashChainLink() throws IOException {
         ModulePathProcess.Result result = ApplicationFixtureModes.run(
                 workspace, database("chain"), IntegrityMode.HASH_CHAIN,
                 (space, directory, options) -> RecoveryFixture.run(
@@ -142,7 +137,7 @@ class RecoveryConfirmationAcceptanceTest {
     }
 
     @Test
-    void aValidCrcDoesNotHideABrokenSignedCommit() throws Exception {
+    void aValidCrcDoesNotHideABrokenSignedCommit() throws IOException {
         ModulePathProcess.Result result = ApplicationFixtureModes.run(
                 workspace, database("signature"), IntegrityMode.SIGNED_HASH_CHAIN,
                 (space, directory, options) -> RecoveryFixture.run(

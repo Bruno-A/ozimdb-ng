@@ -43,7 +43,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
             assertVector(output, "type.primitive.double", "07");
             assertVector(output, "type.primitive.char", "08");
         });
-
     }
 
     @Test
@@ -58,7 +57,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
             assertVector(output, "type.boxed.double", "17");
             assertVector(output, "type.boxed.character", "18");
         });
-
     }
 
     @Test
@@ -71,7 +69,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
             assertVector(output, "type.simple.byte-array", "25");
             assertVector(output, "type.simple.enum", "26");
         });
-
     }
 
     @Test
@@ -96,7 +93,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
             assertVector(output, "reject.optional", "OUTSIDE_SCALAR_GRAMMAR");
             assertVector(output, "reject.map", "OUTSIDE_SCALAR_GRAMMAR");
         });
-
     }
 
     @Test
@@ -106,7 +102,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
             assertVector(output, "reject.reserved-7f", "UNKNOWN_TAG");
             assertVector(output, "reject.unknown-55", "UNKNOWN_TAG");
         });
-
     }
 
     @Test
@@ -114,7 +109,6 @@ class SchemaTypeScalarVectorAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertVector(output, "reject.trailing", "TRAILING_BYTES");
         });
-
     }
 
     private static void assertVector(ModulePathProcess.Result output, String property, String expected) {

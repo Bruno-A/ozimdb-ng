@@ -5,7 +5,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import org.ozim.db.api.integrity.IntegrityMode;
@@ -96,11 +95,13 @@ final class ApplicationFixtureModes {
             Path root,
             FixtureRunner runner,
             String... options) {
-        Map<IntegrityMode, ModulePathProcess.Result> results = new EnumMap<>(IntegrityMode.class);
-        for (IntegrityMode mode : IntegrityModes.ALL) {
-            results.put(mode, run(workspace, root, mode, runner, options));
+        try {
+            return IntegrityModes.runAll(mode -> run(workspace, root, mode, runner, options));
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("The fixture could not run in every Integrity Mode", failure);
         }
-        return results;
     }
 
     /**

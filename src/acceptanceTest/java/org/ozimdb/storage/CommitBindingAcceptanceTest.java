@@ -112,7 +112,7 @@ class CommitBindingAcceptanceTest {
     void everyCommittedTransactionCarriesTheExtensionItsModeRequires() {
         IntegrityModes.each(result, (mode, output) -> {
             SegmentView view = segment.get(mode);
-            assertEquals(Integer.toString(IntegrityModes.expectedExtensionLength(mode)),
+            assertEquals(Integer.toString(LogFixtureModes.expectedExtensionLength(mode)),
                     output.property("mode.extension.length"),
                     "The fixture builds the extension its mode requires");
             long commits = 0;
@@ -120,7 +120,7 @@ class CommitBindingAcceptanceTest {
                 if (!transaction.terminal().isCommit()) {
                     continue;
                 }
-                IntegrityModes.assertModeExtension(mode, transaction);
+                LogFixtureModes.assertModeExtension(mode, transaction);
                 commits++;
             }
             assertEquals(2, commits, "Both commits carry the mode extension");

@@ -6,11 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Map;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.ozim.db.api.integrity.IntegrityMode;
@@ -25,7 +25,7 @@ class CheckpointSignatureAcceptanceTest {
     static Path workspace;
 
     @Test
-    void signedModeAuthenticatesTheNonGenesisPairWithOneFrozenSignerIdentity() throws Exception {
+    void signedModeAuthenticatesTheNonGenesisPairWithOneFrozenSignerIdentity() {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, workspace,
                 (space, directory, options) -> CheckpointFixture.run(
@@ -36,8 +36,8 @@ class CheckpointSignatureAcceptanceTest {
             assertEquals("true", result.property("scenario.ok"), result.output());
             CheckpointView checkpoint = CheckpointView.parse(LogBytes.unhex(result.property("checkpoint.2.hex")));
             ManifestView manifest = ManifestView.parse(LogBytes.unhex(result.property("manifest.hex")));
-            assertEquals(mode.ordinal(), checkpoint.integrityMode());
-            assertEquals(mode.ordinal(), manifest.integrityMode());
+            assertEquals(expectedModeId(mode), checkpoint.integrityMode());
+            assertEquals(expectedModeId(mode), manifest.integrityMode());
             assertEquals(2, checkpoint.sequence());
             assertEquals(2, manifest.checkpointSequence());
         });
@@ -68,6 +68,14 @@ class CheckpointSignatureAcceptanceTest {
             assertEquals("A1|1", result.property("reopen.person"),
                     "Signed checkpoint-aware reopen verifies both anchors before replay");
         });
+    }
+
+    private static int expectedModeId(IntegrityMode mode) {
+        return switch (mode) {
+            case NONE -> CheckpointView.MODE_NONE;
+            case HASH_CHAIN -> CheckpointView.MODE_HASH_CHAIN;
+            case SIGNED_HASH_CHAIN -> CheckpointView.MODE_SIGNED_HASH_CHAIN;
+        };
     }
 
     private static byte[] assertEnvelope(byte[] envelope) {

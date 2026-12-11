@@ -18,7 +18,7 @@
 
 - 2026-12-10: Split out of ticket 10 during the crash-matrix coverage sweep. The coverage index named the class-path application fixtures as the seam that holds back twenty engine-level rows. Four of those fixtures already read the mode from their options, so the sweep is mostly a loop in the suites plus the missing mode option on the SWMR fixture.
 
-- 2026-12-11: The SWMR fixture now takes the mode. It applies the mode-correct `IntegrityConfig` and signs with the deterministic fixture key in signed mode, so the snapshot, overlay, reader, writer, and confinement scenarios prove the same outcome in all three modes.
+- 2026-12-11: The SWMR fixture now takes the mode. It applies the mode-correct `IntegrityConfig` and signs with a mode-correct signing key in signed mode, so the snapshot, overlay, reader, writer, and confinement scenarios prove the same outcome in all three modes.
 
 - 2026-12-11: The engine seam runs through one harness. `IntegrityModes` owns the three modes, the loop over them, and the failure message that names the mode a case broke in; `ApplicationFixtureModes` runs a class-path application fixture in one mode or in all three, each mode in its own directory, because a database created in one mode is not a database the next mode may open; `LogFixtureModes` does the same for the mutation-log fixture. A suite that runs its fixture in the three modes then asserts the same outcome in each, and a case whose precondition belongs to one mode — a broken chain link, a broken signature, a mode mismatch — names that mode instead of pretending to run everywhere.
 

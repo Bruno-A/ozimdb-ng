@@ -43,6 +43,5 @@ class CheckpointSingleFlightAcceptanceTest {
             assertEquals(3, manifest.checkpointSequence(), "An older capture never replaces a newer Manifest");
             assertEquals(4, manifest.transactionId());
         });
-
     }
 }

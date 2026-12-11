@@ -18,7 +18,7 @@ class PoisonedHandleAcceptanceTest {
     static Path workspace;
 
     @Test
-    void aCommitThatProvablyWroteNothingReportsADefinitiveFailureAndNoPoison() throws Exception {
+    void aCommitThatProvablyWroteNothingReportsADefinitiveFailureAndNoPoison() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("definitive-commit"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -35,11 +35,10 @@ class PoisonedHandleAcceptanceTest {
             assertEquals("3", result.property("reopen.nextTransaction"), "The consumed identity is never reused");
             assertEquals("A|1", result.property("reopen.state"), "The uncommitted change never becomes visible");
         });
-
     }
 
     @Test
-    void aDurableCommitWithFailedPublicationKeepsPinnedReadsUsableAndReopenAppliesTheTerminal() throws Exception {
+    void aDurableCommitWithFailedPublicationKeepsPinnedReadsUsableAndReopenAppliesTheTerminal() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("commit"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -60,11 +59,10 @@ class PoisonedHandleAcceptanceTest {
             assertEquals("B|2", result.property("reopen.state"), "A complete valid COMMIT wins reconciliation");
             assertEquals("3", result.property("reopen.nextTransaction"), "The ambiguous transaction ID is never reused");
         });
-
     }
 
     @Test
-    void poisonDuringCheckpointIoAllowsOverlayInspectionButNoMutationOrTerminal() throws Exception {
+    void poisonDuringCheckpointIoAllowsOverlayInspectionButNoMutationOrTerminal() throws IOException {
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
                 workspace, database("checkpoint"),
                 (space, directory, options) -> RecoveryFixture.run(
@@ -88,7 +86,6 @@ class PoisonedHandleAcceptanceTest {
             assertEquals("1", result.property("reopen.aborts"), "Reopen appends one recovery ABORT for the reserved ID");
             assertEquals("3", result.property("reopen.nextTransaction"));
         });
-
     }
 
     private static void assertOnlyLeaseRelease(ModulePathProcess.Result result, String prefix) {

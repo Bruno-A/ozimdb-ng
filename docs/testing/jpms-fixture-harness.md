@@ -142,6 +142,13 @@ the fixture itself reads the test-support façade. `CreationFixture` and
 `CreationFixtureSources` under `src/acceptanceTest/java/org/ozimdb/storage` are
 the reference.
 
+An application fixture that exercises an integrity mode reads it from its
+options as `mode=NONE`, `mode=HASH_CHAIN`, or `mode=SIGNED_HASH_CHAIN`, and the
+suite that drives it gives every mode its own database directory: a database
+created in one mode is not a database the next mode may open. A fixture that
+reopens a directory it created earlier signs with a fixed key, because a later
+open has to verify the genesis that key signed.
+
 ## Fixture module names
 
 A fixture may take a module name only when no module that fixture requires

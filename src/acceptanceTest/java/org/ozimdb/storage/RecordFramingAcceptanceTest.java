@@ -62,7 +62,7 @@ class RecordFramingAcceptanceTest {
             assertEquals(4, frames.get(1).typeId(), "OBJECT_PUT is type 4");
             assertEquals(5, frames.get(2).typeId(), "OBJECT_DELETE is type 5");
             assertEquals(7, frames.get(3).typeId(), "COMMIT is type 7");
-            assertEquals(250 + IntegrityModes.expectedExtensionLength(mode), view.length(),
+            assertEquals(250 + LogFixtureModes.expectedExtensionLength(mode), view.length(),
                     "The segment ends exactly after the commit frame");
             for (SegmentView.Frame frame : frames) {
                 assertEquals(0, frame.flags(), "Version-1 records carry zero flags");
@@ -139,7 +139,7 @@ class RecordFramingAcceptanceTest {
             List<SegmentView.Frame> mutations = transaction.mutations();
             byte[] digest = SegmentView.mutationDigest(mutations);
             byte[] payload = transaction.terminal().payload();
-            int extension = IntegrityModes.expectedExtensionLength(mode);
+            int extension = LogFixtureModes.expectedExtensionLength(mode);
 
             assertEquals(2, mutations.size(), "Both mutations precede the commit");
             assertEquals(output.property("transaction.digest"), LogBytes.hex(digest),

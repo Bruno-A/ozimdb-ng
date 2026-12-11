@@ -127,12 +127,12 @@ class GenesisPublicationAcceptanceTest {
             assertEquals(expected, manifest.integrityMode(),
                     "The initial Manifest carries the integrity mode under test");
             assertEquals(mode == IntegrityMode.SIGNED_HASH_CHAIN
-                            ? IntegrityModes.ENVELOPE_LENGTH + IntegrityModes.KEY_ID_LENGTH
+                            ? LogFixtureModes.ENVELOPE_LENGTH + LogFixtureModes.KEY_ID_LENGTH
                             : 0,
                     checkpoint.signatureLength(),
                     "Only signed mode signs the genesis checkpoint");
             assertEquals(mode == IntegrityMode.SIGNED_HASH_CHAIN
-                            ? IntegrityModes.ENVELOPE_LENGTH + IntegrityModes.KEY_ID_LENGTH
+                            ? LogFixtureModes.ENVELOPE_LENGTH + LogFixtureModes.KEY_ID_LENGTH
                             : 0,
                     manifest.signatureLength(),
                     "Only signed mode signs the initial Manifest");
