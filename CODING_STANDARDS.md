@@ -66,6 +66,9 @@ signature implements when the link is not obvious.
   samples down, or demotes itself to a warning.
 - A mode-scoped assertion names the mode it does not apply to and why; an early
   return inside a shared loop reads as a pass.
+- A fixture that takes an option with a default echoes the value it actually
+  ran in, and the suite asserts the echo: an option silently dropped back to
+  its default (`mode=NONE`) otherwise passes in every mode while proving one.
 - Retained evidence stays byte-for-byte reproducible: no timestamps, absolute
   paths, or hashes in generated manifests.
 

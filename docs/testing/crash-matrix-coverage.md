@@ -44,9 +44,12 @@ environmental corruption rows, so the Durable Core sweep is one environmental
 slice away from complete.
 
 The Modes column records the modes in which the row's evidence runs. Where a row
-names a suite that still owes its mode, the Gap cell names it; the Durable Core
-crash-matrix cases already prove their own rows in all three modes, so a suite
-that only adds evidence to those rows does not hold them back.
+names a suite that still owes its mode, the Gap cell names that specific suite,
+by name; the Durable Core crash-matrix cases already prove their own rows in
+all three modes, so a suite that only adds evidence to those rows does not hold
+them back — but the Gap cell keeps naming it until it takes the mode too, and
+the ticket that closes the row names every suite in the row's Evidence cell in
+its checklist.
 
 ## CR — creation and genesis publication
 

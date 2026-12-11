@@ -13,6 +13,7 @@
 - [ ] An injected read or provider failure during verification reports the environmental failure and never a corruption finding, a valid result, or a silent skip.
 - [ ] The seam-ownership decision is amended in the same change if the verification path needs a new durable-storage operation to carry the injected failure.
 - [ ] A segment that ends in a trailing zero region is an invalid record and is never treated as a recoverable crash tail or truncated silently.
+- [ ] `LogScanAcceptanceTest`, the suite the coverage index names for CO-17, runs the trailing-zero-region scenario in all three Integrity Modes.
 - [ ] The crash-matrix coverage index records CO-16 and CO-17 as three-mode evidence.
 
 ## Comments

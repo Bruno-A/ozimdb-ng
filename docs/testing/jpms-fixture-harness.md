@@ -37,7 +37,13 @@ path, which is the fast way to exercise a scenario while building it:
 
 The fixture names are `checkpoint`, `creation`, `crash`, `lease`, `recovery`,
 `swmr`, and `tracer`. The workspace directory becomes the fixture's first
-argument, exactly as in a test, and the task clears it before every run. The
+argument, exactly as in a test — and for the fixtures whose first argument is a
+database directory (`checkpoint`, `creation`, `lease`, `recovery`, `swmr`,
+`tracer`), the first argument is `<workspace>/database`, which does not exist
+yet, because open creates the database directory (see the directory contract
+below). The crash fixture is the exception: it takes the workspace root and
+creates its own case directories under it. The task clears the workspace
+before every run. The
 task prints the fixture's `key=value` output and fails on a nonzero exit code
 or a missing `scenario.ok=true` marker.
 
@@ -147,7 +153,25 @@ options as `mode=NONE`, `mode=HASH_CHAIN`, or `mode=SIGNED_HASH_CHAIN`, and the
 suite that drives it gives every mode its own database directory: a database
 created in one mode is not a database the next mode may open. A fixture that
 reopens a directory it created earlier signs with a fixed key, because a later
-open has to verify the genesis that key signed.
+open has to verify the genesis that key signed. Fixtures compile as separate
+modules and cannot share a class through the test class path, so every fixture
+that signs adds the shared `SigningKeySource` file and content to its
+`sources()` map — one fixed key for all of them, which also keeps the retained
+evidence byte-for-byte reproducible.
+
+- **Directory contract for open.** Open *creates* the database directory
+  itself, but its parent must already exist (creating the parent chain first
+  is the caller's job), and a directory that already exists empty is
+  `INVALID_DATABASE_DIRECTORY`, not a creation target. A suite that builds a
+  per-mode directory therefore creates the mode's parent directory and passes
+  the not-yet-existing `database` path under it.
+- **Two-process fixtures loop manually.** `ApplicationFixtureModes` runs one
+  fixture process per mode, so it cannot drive a case where two processes
+  share one database directory (the subprocess lease layer: a holder and a
+  contender, or a killed holder and its successor). Such a suite loops
+  `IntegrityModes.ALL` itself, giving every mode its own directory and
+  passing the same mode to every process that opens it — in signed mode the
+  successor verifies the holder's genesis with the same fixed key.
 
 ## Fixture module names
 

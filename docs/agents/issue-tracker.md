@@ -19,6 +19,7 @@ Two trees share this tracker, and ticket numbers are per-tree:
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 - An implementation ticket names the decisions that govern it in a `**Governed by:**` line under `**Blocked by:**`, linking the decision tickets by title. A ticket that inherits an error code, a lifecycle state, or a storage rule inherits the decision that owns it, so the implementer reads the accepted contract rather than only the implementation summary. `TicketEvidenceAcceptanceTest` requires the pointer and checks that every decision it names exists.
+- A ticket whose checklist closes named coverage rows (for example rows of the crash-matrix coverage index) names, in its checklist, every suite the index lists as evidence for those rows — not only the primary suite — so no named suite silently keeps partial evidence after the row is recorded as complete.
 
 ## When a skill says "publish to the issue tracker"
 
