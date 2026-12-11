@@ -30,6 +30,8 @@
 
 - 2026-12-11: The [crash-matrix coverage index](../../../docs/testing/crash-matrix-coverage.md) records the twenty engine-level rows as three-mode evidence: CR-08, CR-09, TX-01, CP-01, CP-03 to CP-06, CP-08, CP-10 to CP-12, LS-08, LS-10, RC-03, RC-04, CO-12, CO-13, CO-19, and CO-20. Its summary now reads eighty rows with three-mode evidence and seven with `NONE`-only evidence; the remaining seven are the five lease rows and the two environmental corruption rows, so tickets 10c and 10d close the Durable Core sweep.
 
+- 2026-12-11: Follow-up from the spec review: `DatabaseCloseAcceptanceTest` also takes the mode, so LS-01, LS-02, and LS-06 hold on that suite as well as on the crash matrix. LS-07 keeps its three-mode claim on the crash matrix and names the lease suite as still owing its mode, at ticket 10c.
+
 - 2026-12-11: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (370 acceptance tests).
 
 - 2026-12-11: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.

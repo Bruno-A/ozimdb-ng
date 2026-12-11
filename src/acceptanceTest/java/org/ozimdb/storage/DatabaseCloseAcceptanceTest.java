@@ -3,8 +3,10 @@ package org.ozimdb.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
@@ -12,7 +14,8 @@ import org.ozimdb.jpms.ModulePathProcess;
  *
  * <p>Close is idempotent, shared by concurrent callers, retains {@code LOCK},
  * reports {@code DATABASE_CLOSED} afterwards, and reports {@code CLOSE_FAILED}
- * only when the release cannot be proved.</p>
+ * only when the release cannot be proved. The fixture takes the Integrity Mode
+ * under test, so every case proves the same outcome in all three modes.</p>
  */
 class DatabaseCloseAcceptanceTest {
 
@@ -20,61 +23,69 @@ class DatabaseCloseAcceptanceTest {
     static Path workspace;
 
     @Test
-    void closeIsIdempotentAndRetainsTheLock() throws Exception {
-        Path database = parent("normal").resolve("database");
+    void closeIsIdempotentAndRetainsTheLock() {
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, workspace.resolve("normal"),
+                (space, directory, options) -> CreationFixture.run(
+                        space, directory.resolve("database"), options));
 
-        ModulePathProcess.Result result = CreationFixture.run(workspace, database);
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("closed", result.property("close.outcome"));
-        assertEquals("closed", result.property("close.second"), "A repeated close is a no-op");
-        assertEquals("DATABASE_CLOSED", result.property("session.afterClose"));
-        assertEquals("true", result.property("lock.exists"), "LOCK is never deleted by close");
-        assertEquals("true", result.property("manifest.exists"));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("opened", result.property("outcome"));
+            assertEquals("closed", result.property("close.outcome"));
+            assertEquals("closed", result.property("close.second"), "A repeated close is a no-op");
+            assertEquals("DATABASE_CLOSED", result.property("session.afterClose"));
+            assertEquals("true", result.property("lock.exists"), "LOCK is never deleted by close");
+            assertEquals("true", result.property("manifest.exists"));
+        });
     }
 
     @Test
-    void concurrentCloseCallersShareOneCleaner() throws Exception {
-        Path database = parent("concurrent").resolve("database");
+    void concurrentCloseCallersShareOneCleaner() {
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, workspace.resolve("concurrent"),
+                (space, directory, options) -> CreationFixture.run(
+                        space, directory.resolve("database"), options),
+                "close=concurrent", "closeCallers=4");
 
-        ModulePathProcess.Result result = CreationFixture.run(
-                workspace, database, "close=concurrent", "closeCallers=4");
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("4", result.property("close.concurrent.count"));
-        assertEquals("closed,closed,closed,closed", result.property("close.concurrent.outcomes"));
-        assertEquals("true", result.property("lock.exists"));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("opened", result.property("outcome"));
+            assertEquals("4", result.property("close.concurrent.count"));
+            assertEquals("closed,closed,closed,closed", result.property("close.concurrent.outcomes"));
+            assertEquals("true", result.property("lock.exists"));
+        });
     }
 
     @Test
-    void aReleaseThatDidNotTakeEffectIsCloseFailedAndCanBeRetried() throws Exception {
-        Path database = parent("before-release").resolve("database");
+    void aReleaseThatDidNotTakeEffectIsCloseFailedAndCanBeRetried() {
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, workspace.resolve("before-release"),
+                (space, directory, options) -> CreationFixture.run(
+                        space, directory.resolve("database"), options),
+                "fault=BEFORE_LOCK_RELEASE:BEFORE", "close=retry");
 
-        ModulePathProcess.Result result = CreationFixture.run(
-                workspace, database, "fault=BEFORE_LOCK_RELEASE:BEFORE", "close=retry");
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("CLOSE_FAILED", result.property("close.first"),
-                "An unproven release is not a successful close");
-        assertEquals("CLOSE_FAILED", result.property("close.retry"),
-                "A retry while the fault persists still reports CLOSE_FAILED rather than a false success");
-        assertEquals("true", result.property("lock.exists"));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("opened", result.property("outcome"));
+            assertEquals("CLOSE_FAILED", result.property("close.first"),
+                    "An unproven release is not a successful close");
+            assertEquals("CLOSE_FAILED", result.property("close.retry"),
+                    "A retry while the fault persists still reports CLOSE_FAILED rather than a false success");
+            assertEquals("true", result.property("lock.exists"));
+        });
     }
 
     @Test
-    void aReleaseThatTookEffectBeforeTheExceptionCountsAsCleanup() throws Exception {
-        Path database = parent("after-release").resolve("database");
+    void aReleaseThatTookEffectBeforeTheExceptionCountsAsCleanup() {
+        Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(
+                workspace, workspace.resolve("after-release"),
+                (space, directory, options) -> CreationFixture.run(
+                        space, directory.resolve("database"), options),
+                "fault=AFTER_LOCK_RELEASE:AFTER");
 
-        ModulePathProcess.Result result = CreationFixture.run(
-                workspace, database, "fault=AFTER_LOCK_RELEASE:AFTER");
-
-        assertEquals("opened", result.property("outcome"));
-        assertEquals("closed", result.property("close.outcome"),
-                "A post-effect exception with observed cleanup is a successful close");
-        assertEquals("true", result.property("lock.exists"));
-    }
-
-    private static Path parent(String name) throws java.io.IOException {
-        return java.nio.file.Files.createDirectories(workspace.resolve(name));
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("opened", result.property("outcome"));
+            assertEquals("closed", result.property("close.outcome"),
+                    "A post-effect exception with observed cleanup is a successful close");
+            assertEquals("true", result.property("lock.exists"));
+        });
     }
 }

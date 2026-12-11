@@ -135,7 +135,7 @@ narrow segment.
 | LS-04 | `engine.LockMetadata.encode`, `engine.DirectoryLease.acquire` | `LeaseSubprocessAcceptanceTest` | `NONE` | as LS-03 |
 | LS-05 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | `NONE` | as LS-03 |
 | LS-06 | `engine.EngineDatabase.close`, `engine.DirectoryLease.release` | `CrashMatrixAcceptanceTest`, `DatabaseCloseAcceptanceTest` | all three | — |
-| LS-07 | `engine.DirectoryLease.acquire`, `engine.EngineDatabase.close` | `CrashMatrixAcceptanceTest`, `LeaseSubprocessAcceptanceTest` | all three | — |
+| LS-07 | `engine.DirectoryLease.acquire`, `engine.EngineDatabase.close` | `CrashMatrixAcceptanceTest`, `LeaseSubprocessAcceptanceTest` | all three | the subprocess lease layer does not take the mode yet |
 | LS-08 | `engine.EngineWriteTransaction.close`, `storage.log.MutationLog.abort` | `RecoveryCloseAcceptanceTest` | all three | — |
 | LS-09 | `engine.DatabaseOpen.cleanup` | `RecoveryCloseAcceptanceTest`, `CreationFaultAcceptanceTest` | all three | — |
 | LS-10 | `engine.CheckpointPublisher.close`, `engine.EngineDatabase.close` | `CheckpointLifecycleAcceptanceTest` | all three | — |
