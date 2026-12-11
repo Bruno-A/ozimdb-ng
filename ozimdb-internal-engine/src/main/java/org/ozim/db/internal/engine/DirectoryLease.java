@@ -184,7 +184,8 @@ final class DirectoryLease {
             position += read;
         }
         if (buffer.hasRemaining()) {
-            return java.util.Arrays.copyOf(buffer.array(), (int) position);
+            throw new IOException(
+                    "The lock artifact ended after " + position + " of " + size + " bytes");
         }
         return buffer.array();
     }

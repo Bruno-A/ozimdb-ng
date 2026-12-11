@@ -28,14 +28,16 @@
 
 - 2026-12-11: The [crash-matrix coverage index](../../../docs/testing/crash-matrix-coverage.md) records CO-16 and CO-17 as three-mode evidence. Its summary now reads eighty-seven rows with three-mode evidence and none with `NONE`-only evidence, so the Durable Core sweep is complete.
 
+- 2026-12-11: Code-review follow-up. The two-axis review of `aecb166` found the production mapping correct but the CO-16 evidence attribution overstated, so the follow-up closes the gaps it named on the Spec axis: `CreationFaultAcceptanceTest` now injects a before-read failure into a reopen and proves the authoritative-pair load reports public `IO_ERROR` in all three modes and retries cleanly with the manifest unchanged; the mutation-log fixture's last corruption case removes the SUN digest provider in its child JVM and the scan reports `IO_ERROR`; `DirectoryLease.read()` fails closed on a short read instead of returning a truncated array; and the duplicated trailing-zero finding in `LogScanner` is one helper. The review also questioned routing the capability-probe and checkpoint-adoption reads through the seam; that widening stays — every seam-adjacent read goes through the one injectable boundary — and [ADR 0014](../../../docs/adr/0014-durable-storage-seam-ownership.md) now says so. `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (379 acceptance tests).
+
 - 2026-12-11: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass (377 acceptance tests).
 
 - 2026-12-11: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
 
 | Requirement | Evidence |
 | --- | --- |
-| An injected read or provider failure during verification reports the environmental failure and never a corruption finding, a valid result, or a silent skip. | `LogScanAcceptanceTest`, `FaultDriverContractAcceptanceTest` |
+| An injected read or provider failure during verification reports the environmental failure and never a corruption finding, a valid result, or a silent skip. | `LogScanAcceptanceTest`, `CreationFaultAcceptanceTest`, `FaultDriverContractAcceptanceTest` |
 | The seam-ownership decision is amended in the same change if the verification path needs a new durable-storage operation to carry the injected failure. | `TestSupportIsolationAcceptanceTest`, `LogScanAcceptanceTest` |
 | A segment that ends in a trailing zero region is an invalid record and is never treated as a recoverable crash tail or truncated silently. | `LogScanAcceptanceTest`, `CrashTailRepairAcceptanceTest` |
 | `LogScanAcceptanceTest`, the suite the coverage index names for CO-17, runs the trailing-zero-region scenario in all three Integrity Modes. | `LogScanAcceptanceTest` |
-| The crash-matrix coverage index records CO-16 and CO-17 as three-mode evidence. | `LogScanAcceptanceTest`, `CrashTailRepairAcceptanceTest`, `FaultDriverContractAcceptanceTest` |
+| The crash-matrix coverage index records CO-16 and CO-17 as three-mode evidence. | `LogScanAcceptanceTest`, `CreationFaultAcceptanceTest`, `CrashTailRepairAcceptanceTest`, `FaultDriverContractAcceptanceTest` |

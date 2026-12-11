@@ -51,6 +51,36 @@ class CreationFaultAcceptanceTest {
     }
 
     @Test
+    void aReadFailureWhenReopeningReportsIoErrorAndRetries() {
+        for (IntegrityMode mode : IntegrityModes.ALL) {
+            Path root = workspace.resolve("reopen-read-failure");
+
+            ModulePathProcess.Result created = ApplicationFixtureModes.run(
+                    workspace, root, mode, CreationFaultAcceptanceTest::run);
+            assertEquals("opened", created.property("outcome"), "created in " + mode);
+            String manifest = created.property("manifest.hex");
+
+            ModulePathProcess.Result failed = ApplicationFixtureModes.run(
+                    workspace, root, mode, CreationFaultAcceptanceTest::run, "fault=BEFORE_READ:BEFORE");
+            assertEquals("failed", failed.property("outcome"), "reopen read failure in " + mode);
+            assertEquals("IO_ERROR", failed.property("exception.code"),
+                    "A read failure while verifying the authoritative pair is environmental,"
+                            + " never corruption: " + mode);
+            assertEquals("open", failed.property("exception.operation"), mode.name());
+            assertEquals("true", failed.property("lock.exists"), "The lease artifact is retained");
+            assertEquals("true", failed.property("manifest.exists"),
+                    "The authoritative manifest survives a failed verification read");
+
+            ModulePathProcess.Result retried = ApplicationFixtureModes.run(
+                    workspace, root, mode, CreationFaultAcceptanceTest::run);
+            assertEquals("opened", retried.property("outcome"),
+                    "The database still opens once reads succeed: " + mode);
+            assertEquals(manifest, retried.property("manifest.hex"),
+                    "The authoritative manifest is unchanged by the failed read: " + mode);
+        }
+    }
+
+    @Test
     void anUnprovableFailedOpenCleanupReportsCloseFailed() {
         for (IntegrityMode mode : IntegrityModes.ALL) {
             Path root = workspace.resolve("close-failed");

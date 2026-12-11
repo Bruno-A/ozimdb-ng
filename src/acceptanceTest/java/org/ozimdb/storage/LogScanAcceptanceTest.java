@@ -107,6 +107,14 @@ class LogScanAcceptanceTest {
     }
 
     @Test
+    void aProviderFailureDuringVerificationIsEnvironmentalNeverCorruptionOrSuccess() {
+        IntegrityModes.each(corruptions, (mode, result) ->
+                assertEquals("IO_ERROR", result.property("case.providerFailure"),
+                        "A digest provider failure during verification reports IO_ERROR, not a"
+                                + " corruption finding, a valid scan, or a silent skip"));
+    }
+
+    @Test
     void unknownRecordTypesFollowTheSkippableFlagOnly() {
         IntegrityModes.each(corruptions, (mode, result) -> {
             assertEquals("UNKNOWN_CORE_RECORD", result.property("case.unknownCore"),

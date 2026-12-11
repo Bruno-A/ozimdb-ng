@@ -190,6 +190,13 @@ final class ScanScenarios {
         seed(mismatchedMode, SEGMENT_SIZE, IntegrityMode.NONE);
         inspectWith(
                 "mode", mismatchedMode, LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN, new NioDurableStorage());
+
+        // Last case in the scenario: removing the provider affects this child
+        // process, and no later case may run without it.
+        Path providerFailure = directory.resolve("provider-failure");
+        seed(providerFailure, SEGMENT_SIZE, mode);
+        java.security.Security.removeProvider("SUN");
+        inspect("providerFailure", providerFailure, mode);
     }
 
     private static void seed(Path directory, long segmentSize, IntegrityMode mode) throws IOException {

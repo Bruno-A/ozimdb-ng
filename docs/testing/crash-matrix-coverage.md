@@ -175,7 +175,7 @@ narrow segment.
 | CO-13 | `engine.PublishedAuthority.load`, `storage.publication.CheckpointLayout` | `CheckpointPublicationAcceptanceTest`, `CheckpointGenerationAcceptanceTest` | all three | — |
 | CO-14 | `storage.log.Frame`, `storage.log.RecordType` | `LogScanAcceptanceTest` | all three | — |
 | CO-15 | `engine.LockMetadata.encode` | `LeaseSubprocessAcceptanceTest` | all three | — |
-| CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | `LogScanAcceptanceTest`, `FaultDriverContractAcceptanceTest` | all three | — |
+| CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | `LogScanAcceptanceTest`, `CreationFaultAcceptanceTest`, `FaultDriverContractAcceptanceTest` | all three | — |
 | CO-17 | `storage.log.LogScanner.scan` | `LogScanAcceptanceTest`, `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-18 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-19 | `schema.codec.SchemaValueCodec`, `storage.log.Frame` | `ScalarValueVectorAcceptanceTest`, `SchemaTypeScalarVectorAcceptanceTest`, `ObjectPayloadAcceptanceTest`, `SchemaDefinePayloadAcceptanceTest` | all three | — |
