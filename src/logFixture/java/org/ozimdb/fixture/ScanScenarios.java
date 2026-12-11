@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.UUID;
 import org.ozim.db.api.integrity.IntegrityMode;
 import org.ozim.db.internal.storage.seam.NioDurableStorage;
-import org.ozim.db.internal.storage.log.CommitRequest;
 import org.ozim.db.internal.storage.log.CorruptionDetail;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.log.LogTransaction;
@@ -27,12 +26,12 @@ final class ScanScenarios {
     private ScanScenarios() {
     }
 
-    static void scan(Path directory) throws IOException {
+    static void scan(Path directory, IntegrityMode mode) throws IOException {
         Path base = directory.resolve("clean");
-        seed(base, SEGMENT_SIZE);
+        seed(base, SEGMENT_SIZE, mode);
         String before = snapshot(base);
         LogScan result = MutationLog.inspect(LogFixture.config(
-                base, IntegrityMode.NONE, new NioDurableStorage(), SEGMENT_SIZE));
+                base, mode, new NioDurableStorage(), SEGMENT_SIZE));
         LogFixture.print("scan.tail", result.tailState());
         LogFixture.print("scan.commits", result.committedTransactionCount());
         LogFixture.print("scan.mutations", result.mutationRecordCount());
@@ -45,149 +44,150 @@ final class ScanScenarios {
         LogFixture.print("scan.unchanged", before.equals(snapshot(base)));
     }
 
-    static void tail(Path directory) throws IOException {
+    static void tail(Path directory, IntegrityMode mode) throws IOException {
         Path unterminated = directory.resolve("unterminated");
         MutationLog unterminatedLog =
-                LogFixture.open(unterminated, IntegrityMode.NONE, new NioDurableStorage(), SEGMENT_SIZE);
+                LogFixture.open(unterminated, mode, new NioDurableStorage(), SEGMENT_SIZE);
         LogTransaction unterminatedTransaction = unterminatedLog.begin();
         unterminatedTransaction.append(LogFixture.put(1, (byte) 0x01));
         // The scenario models a process death with an unresolved reservation, so the
         // log is deliberately not closed: close refuses to abandon a reservation.
-        inspect("unterminated", unterminated);
+        inspect("unterminated", unterminated, mode);
 
         Path shortCommit = directory.resolve("short-commit");
-        seed(shortCommit, SEGMENT_SIZE);
+        seed(shortCommit, SEGMENT_SIZE, mode);
         truncateLast(shortCommit, 10);
-        inspect("shortCommit", shortCommit);
+        inspect("shortCommit", shortCommit, mode);
 
         Path partialBegin = directory.resolve("partial-begin");
-        seed(partialBegin, SEGMENT_SIZE);
+        seed(partialBegin, SEGMENT_SIZE, mode);
         appendPartialBeginFrame(partialBegin);
-        inspect("partialBegin", partialBegin);
+        inspect("partialBegin", partialBegin, mode);
     }
 
-    static void corruptions(Path directory) throws IOException {
+    static void corruptions(Path directory, IntegrityMode mode) throws IOException {
         Path flippedPayload = directory.resolve("flipped-payload");
-        seed(flippedPayload, SEGMENT_SIZE);
+        seed(flippedPayload, SEGMENT_SIZE, mode);
         byte[] payloadBytes = firstSegment(flippedPayload);
         payloadBytes[100] ^= 0x01;
         writeSegment(flippedPayload, 0, payloadBytes);
-        inspect("flippedPayload", flippedPayload);
+        inspect("flippedPayload", flippedPayload, mode);
 
         Path flippedCrc = directory.resolve("flipped-crc");
-        seed(flippedCrc, SEGMENT_SIZE);
+        seed(flippedCrc, SEGMENT_SIZE, mode);
         byte[] crcBytes = firstSegment(flippedCrc);
         crcBytes[crcBytes.length - 1] ^= 0x01;
         writeSegment(flippedCrc, 0, crcBytes);
-        inspect("flippedCrc", flippedCrc);
+        inspect("flippedCrc", flippedCrc, mode);
 
         Path reserved = directory.resolve("reserved");
-        seed(reserved, SEGMENT_SIZE);
+        seed(reserved, SEGMENT_SIZE, mode);
         byte[] reservedBytes = firstSegment(reserved);
         reservedBytes[33] = 0x01;
         Segments.refreshHeaderCrc(reservedBytes);
         writeSegment(reserved, 0, reservedBytes);
-        inspect("reserved", reserved);
+        inspect("reserved", reserved, mode);
 
         Path unknownCore = directory.resolve("unknown-core");
-        seed(unknownCore, SEGMENT_SIZE);
+        seed(unknownCore, SEGMENT_SIZE, mode);
         appendPatchedFrame(unknownCore, 99, 0, null);
-        inspect("unknownCore", unknownCore);
+        inspect("unknownCore", unknownCore, mode);
 
         Path unknownSkippable = directory.resolve("unknown-skippable");
-        seed(unknownSkippable, SEGMENT_SIZE);
+        seed(unknownSkippable, SEGMENT_SIZE, mode);
         appendPatchedFrame(unknownSkippable, 99, 1, null);
-        inspect("unknownSkippable", unknownSkippable);
+        inspect("unknownSkippable", unknownSkippable, mode);
 
         Path skippableInside = directory.resolve("skippable-inside");
-        seed(skippableInside, SEGMENT_SIZE);
+        seed(skippableInside, SEGMENT_SIZE, mode);
         insertSkippableInsideReservation(skippableInside);
-        inspect("skippableInside", skippableInside);
+        inspect("skippableInside", skippableInside, mode);
 
         Path nonMonotonic = directory.resolve("non-monotonic");
-        seed(nonMonotonic, SEGMENT_SIZE);
+        seed(nonMonotonic, SEGMENT_SIZE, mode);
         patchSecondReservation(nonMonotonic, 1L);
-        inspect("nonMonotonic", nonMonotonic);
+        inspect("nonMonotonic", nonMonotonic, mode);
 
         Path zeroCount = directory.resolve("zero-count");
-        seed(zeroCount, SEGMENT_SIZE);
+        seed(zeroCount, SEGMENT_SIZE, mode);
         dropFirstMutationAndEmptyItsCommit(zeroCount);
-        inspect("zeroCount", zeroCount);
+        inspect("zeroCount", zeroCount, mode);
 
         Path recordFlags = directory.resolve("record-flags");
-        seed(recordFlags, SEGMENT_SIZE);
+        seed(recordFlags, SEGMENT_SIZE, mode);
         patchRecordFlags(recordFlags, 80, 0xFFFF);
-        inspect("recordFlags", recordFlags);
+        inspect("recordFlags", recordFlags, mode);
 
         Path duplicateBegin = directory.resolve("duplicate-begin");
-        seed(duplicateBegin, SEGMENT_SIZE);
+        seed(duplicateBegin, SEGMENT_SIZE, mode);
         insertPatchedBegin(duplicateBegin, 2L);
-        inspect("duplicateBegin", duplicateBegin);
+        inspect("duplicateBegin", duplicateBegin, mode);
 
         Path commitWithoutBegin = directory.resolve("commit-without-begin");
-        seed(commitWithoutBegin, SEGMENT_SIZE);
+        seed(commitWithoutBegin, SEGMENT_SIZE, mode);
         removeBegin(commitWithoutBegin);
-        inspect("commitWithoutBegin", commitWithoutBegin);
+        inspect("commitWithoutBegin", commitWithoutBegin, mode);
 
         Path wrongCount = directory.resolve("wrong-count");
-        seed(wrongCount, SEGMENT_SIZE);
+        seed(wrongCount, SEGMENT_SIZE, mode);
         patchCommitCount(wrongCount, 5);
-        inspect("wrongCount", wrongCount);
+        inspect("wrongCount", wrongCount, mode);
 
         Path hugeLength = directory.resolve("huge-length");
-        seed(hugeLength, SEGMENT_SIZE);
+        seed(hugeLength, SEGMENT_SIZE, mode);
         patchFrameLength(hugeLength, 0xFFFF_FFFFL);
-        inspect("hugeLength", hugeLength);
+        inspect("hugeLength", hugeLength, mode);
 
         Path tinyLength = directory.resolve("tiny-length");
-        seed(tinyLength, SEGMENT_SIZE);
+        seed(tinyLength, SEGMENT_SIZE, mode);
         patchFrameLength(tinyLength, 4L);
-        inspect("tinyLength", tinyLength);
+        inspect("tinyLength", tinyLength, mode);
 
         Path interior = directory.resolve("interior");
-        seedMulti(interior);
+        seedMulti(interior, mode);
         truncateSegment(interior, 0, 10);
-        inspect("interior", interior);
+        inspect("interior", interior, mode);
 
         Path gap = directory.resolve("gap");
-        seedMulti(gap);
+        seedMulti(gap, mode);
         Files.delete(SegmentLayout.fileFor(SegmentLayout.directory(gap), 2));
-        inspect("gap", gap);
+        inspect("gap", gap, mode);
 
         Path link = directory.resolve("link");
-        seedMulti(link);
+        seedMulti(link, mode);
         byte[] linkBytes = segment(link, 1);
         Segments.setU64(linkBytes, 44, 0L);
         Segments.refreshHeaderCrc(linkBytes);
         writeSegment(link, 1, linkBytes);
-        inspect("link", link);
+        inspect("link", link, mode);
 
         Path uuid = directory.resolve("uuid");
-        seed(uuid, SEGMENT_SIZE);
-        inspectWith("uuid", uuid, UUID.fromString("00000000-0000-0000-0000-000000000009"), IntegrityMode.NONE);
+        seed(uuid, SEGMENT_SIZE, mode);
+        inspectWith("uuid", uuid, UUID.fromString("00000000-0000-0000-0000-000000000009"), mode);
 
-        Path mode = directory.resolve("mode");
-        seed(mode, SEGMENT_SIZE);
-        inspectWith("mode", mode, LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN);
+        Path mismatchedMode = directory.resolve("mode");
+        seed(mismatchedMode, SEGMENT_SIZE, IntegrityMode.NONE);
+        inspectWith("mode", mismatchedMode, LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN);
     }
 
-    private static void seed(Path directory, long segmentSize) throws IOException {
-        try (MutationLog log = LogFixture.open(directory, IntegrityMode.NONE, new NioDurableStorage(), segmentSize)) {
+    private static void seed(Path directory, long segmentSize, IntegrityMode mode) throws IOException {
+        IntegrityContext context = IntegrityContext.of(mode);
+        try (MutationLog log = LogFixture.open(directory, mode, new NioDurableStorage(), segmentSize)) {
             LogTransaction first = log.begin();
             first.append(LogFixture.put(1, (byte) 0x01));
-            first.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
+            context.commit(first, 1_700_000_000L);
             LogTransaction second = log.begin();
             second.append(LogFixture.delete(2));
-            second.commit(new CommitRequest(1_700_000_001L, 0, new byte[0]));
+            context.commit(second, 1_700_000_001L);
         }
     }
 
-    private static void seedMulti(Path directory) throws IOException {
-        seed(directory, NARROW_SEGMENT_SIZE);
+    private static void seedMulti(Path directory, IntegrityMode mode) throws IOException {
+        seed(directory, NARROW_SEGMENT_SIZE, mode);
     }
 
-    private static void inspect(String id, Path directory) {
-        inspectWith(id, directory, LogFixture.DATABASE_UUID, IntegrityMode.NONE);
+    private static void inspect(String id, Path directory, IntegrityMode mode) {
+        inspectWith(id, directory, LogFixture.DATABASE_UUID, mode);
     }
 
     private static void inspectWith(String id, Path directory, UUID databaseUuid, IntegrityMode mode) {

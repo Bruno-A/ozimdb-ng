@@ -25,7 +25,6 @@ import org.ozim.db.internal.schema.codec.DecodedDelete;
 import org.ozim.db.internal.schema.codec.DecodedObject;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
-import org.ozim.db.internal.storage.log.CommitRequest;
 import org.ozim.db.internal.storage.log.LogRecord;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.log.LogTransaction;
@@ -575,26 +574,27 @@ final class CodecScenarios {
                 failureOf(() -> SchemaValueCodec.encodeObjectPutBody(object, descriptor)));
     }
 
-    static void logRoundTrip(Path directory) throws IOException {
+    static void logRoundTrip(Path directory, IntegrityMode mode) throws IOException {
         SchemaDescriptor descriptor = simpleDescriptor();
         IRObject object = simpleObject();
+        IntegrityContext context = IntegrityContext.of(mode);
         try (MutationLog log = LogFixture.open(
-                directory, IntegrityMode.NONE, new NioDurableStorage(), 4096)) {
+                directory, mode, new NioDurableStorage(), 4096)) {
             LogTransaction first = log.begin();
             first.append(new MutationRecord.SchemaDefine(
                     3, 1, SchemaValueCodec.encodeSchemaDefineBody(descriptor)));
             first.append(new MutationRecord.ObjectPut(
                     1, 3, 1, 2, SchemaValueCodec.encodeObjectPutBody(object, descriptor)));
-            first.commit(new CommitRequest(1_700_000_000L, 0, new byte[0]));
+            context.commit(first, 1_700_000_000L);
 
             LogTransaction second = log.begin();
             second.append(new MutationRecord.ObjectDelete(1, 3, 1));
-            second.commit(new CommitRequest(1_700_000_001L, 0, new byte[0]));
+            context.commit(second, 1_700_000_001L);
         }
         LogFixture.printSegments(directory);
 
         LogScan scan = MutationLog.inspect(LogFixture.config(
-                directory, IntegrityMode.NONE, new NioDurableStorage(), 4096));
+                directory, mode, new NioDurableStorage(), 4096));
         LogFixture.print("roundtrip.scan.clean", scan.isClean());
         LogFixture.print("roundtrip.scan.records", scan.records().size());
         LogFixture.print("roundtrip.scan.mutations", scan.mutationRecordCount());

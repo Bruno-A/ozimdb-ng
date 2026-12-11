@@ -459,6 +459,10 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     dependsOn(":ozimdb-benchmarks:benchmarkClasses")
     dependsOn(":logFixtureClasses")
     dependsOn(writeEnvironmentManifest, writeApiManifest, writeModuleManifest, checkApiCompatibility)
+    // The mutation-log fixture is a named module the suites run in a child JVM,
+    // so its classes are an input of the gate: a fixture change must re-run the
+    // suites that prove it.
+    inputs.dir(logFixture.java.destinationDirectory).withPropertyName("logFixtureClasses")
     systemProperty("ozimdb.evidenceDirectory", evidenceDirectory.get().asFile.absolutePath)
     systemProperty("ozimdb.repositoryDirectory", rootProject.projectDir.absolutePath)
     systemProperty("ozimdb.benchmarkClassesDirectory", benchmarkSourceSet.output.classesDirs.singleFile.absolutePath)

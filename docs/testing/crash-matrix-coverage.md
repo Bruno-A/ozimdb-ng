@@ -27,20 +27,26 @@ and `schema` is `ozimdb.internal.schema`.
 
 | Group | Rows | Three-mode evidence | `NONE`-only evidence |
 |---|---:|---:|---:|
-| CR — creation and genesis publication | 9 | 2 | 7 |
-| TX — mutation append and commit | 11 | 9 | 2 |
-| RT — segment creation, sealing, spanning | 8 | 0 | 8 |
+| CR — creation and genesis publication | 9 | 6 | 3 |
+| TX — mutation append and commit | 11 | 10 | 1 |
+| RT — segment creation, sealing, spanning | 8 | 8 | 0 |
 | TL — simple and spanning aborted tails | 8 | 8 | 0 |
 | CP — checkpoint and Manifest publication | 12 | 3 | 9 |
 | LS — close, lease, and process death | 10 | 5 | 5 |
-| RC — unknown outcome and reconciliation | 9 | 6 | 3 |
-| CO — corruption and torn tail | 20 | 6 | 14 |
-| **Total** | **87** | **39** | **48** |
+| RC — unknown outcome and reconciliation | 9 | 7 | 2 |
+| CO — corruption and torn tail | 20 | 13 | 7 |
+| **Total** | **87** | **60** | **27** |
 
 The Durable Core gate wants every applicable row proven in all three Integrity
-Modes. Thirty-nine rows are; the other forty-eight still carry `NONE`-only
-evidence and need their suite to take the mode under test. One row, CO-16, has
-no storage-level evidence at all yet.
+Modes. Sixty rows are; the other twenty-seven still carry `NONE`-only evidence,
+or none at all, and need their suite to take the mode under test. One row,
+CO-16, has no storage-level evidence at all yet, and it is the row the
+`NONE`-only column counts without a mode of its own.
+
+The Modes column records the modes in which the row's evidence runs. Where a row
+names a suite that still owes its mode, the Gap cell names it; the Durable Core
+crash-matrix cases already prove their own rows in all three modes, so a suite
+that only adds evidence to those rows does not hold them back.
 
 ## CR — creation and genesis publication
 
@@ -49,10 +55,10 @@ no storage-level evidence at all yet.
 | CR-01 | `engine.CapabilityProbe.run` | `CreationFaultAcceptanceTest`, `WindowsPreflightAcceptanceTest` | all three | — |
 | CR-02 | `engine.DirectoryLease.acquire`, `engine.FairDirectoryLocks.retain` | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` | `NONE` | the subprocess lease layer does not take the mode |
 | CR-03 | `engine.DirectoryLease.writeMetadata`, `engine.LeaseAwareStorage.write` | `CreationFaultAcceptanceTest` | all three | — |
-| CR-04 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | `NONE` | the genesis publication fixture builds unsigned artifacts only |
-| CR-05 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | `NONE` | as CR-04 |
-| CR-06 | `storage.publication.ManifestPublication.replace` | `GenesisPublicationFaultAcceptanceTest` | `NONE` | as CR-04 |
-| CR-07 | `storage.publication.ManifestPublication.replace` | `GenesisPublicationFaultAcceptanceTest` | `NONE` | as CR-04 |
+| CR-04 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
+| CR-05 | `storage.publication.PublicationSequence.publish` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
+| CR-06 | `storage.publication.ManifestPublication.replace` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
+| CR-07 | `storage.publication.ManifestPublication.replace` | `GenesisPublicationFaultAcceptanceTest` | all three | — |
 | CR-08 | `engine.DatabaseOpen.create`, `engine.DirectoryClassifier.classify` | `PartialGenesisAcceptanceTest` | `NONE` | the partial-genesis fixture builds `NONE` artifacts only |
 | CR-09 | `engine.DatabaseOpen.prepareTarget`, `engine.DirectoryClassifier.classify` | `DatabaseCreationAcceptanceTest` | `NONE` | the creation fixture does not take the mode |
 
@@ -70,20 +76,20 @@ no storage-level evidence at all yet.
 | TX-07 | `engine.EngineWriteTransaction.finish` | `CrashMatrixAcceptanceTest`, `SwmrAcceptanceTest` | all three | — |
 | TX-08 | `storage.log.MutationLog.abort`, `engine.EngineWriteTransaction.rollback` | `CrashMatrixAcceptanceTest` | all three | — |
 | TX-09 | `storage.log.MutationLog.commit`, `engine.EngineWriteTransaction.commit` | `CrashMatrixAcceptanceTest`, `CommitBindingAcceptanceTest` | all three | — |
-| TX-10 | `storage.log.LogTransaction.append`, `storage.log.MutationLog.commit` | `CommitBindingAcceptanceTest`, `RecordFramingAcceptanceTest` | `NONE` | the binding fixture commits without the mode extension |
+| TX-10 | `storage.log.LogTransaction.append`, `storage.log.MutationLog.commit` | `CommitBindingAcceptanceTest`, `RecordFramingAcceptanceTest` | all three | — |
 
 ## RT — segment creation, sealing, and spanning transactions
 
 | Row | Owner | Evidence | Modes | Gap |
 |---|---|---|---|---|
-| RT-01 | `storage.log.MutationLog.ensureActiveSegment` | `SegmentRotationAcceptanceTest` | `NONE` | the rotation fixture commits without the mode extension |
-| RT-02 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-03 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-04 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-05 | `storage.log.MutationLog.ensureActiveSegment` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-06 | `storage.log.MutationLog.appendFrame`, `storage.log.MutationLogConfig` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-07 | `storage.log.MutationLog.commit` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
-| RT-08 | `storage.log.MutationLog.rotate`, `storage.log.LogScanner.scan` | `SegmentRotationAcceptanceTest` | `NONE` | as RT-01 |
+| RT-01 | `storage.log.MutationLog.ensureActiveSegment` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-02 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-03 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-04 | `storage.log.MutationLog.rotate` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-05 | `storage.log.MutationLog.ensureActiveSegment` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-06 | `storage.log.MutationLog.appendFrame`, `storage.log.MutationLogConfig` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-07 | `storage.log.MutationLog.commit` | `SegmentRotationAcceptanceTest` | all three | — |
+| RT-08 | `storage.log.MutationLog.rotate`, `storage.log.LogScanner.scan` | `SegmentRotationAcceptanceTest` | all three | — |
 
 The rotation rows need the storage module rather than the engine: the engine's
 segment size is a product default, and only the storage module configures a
@@ -144,7 +150,7 @@ narrow segment.
 | RC-04 | `engine.DatabaseOpen.attach`, `storage.log.MutationLog.openRecovering` | `RecoveryConfirmationAcceptanceTest` | `NONE` | the recovery fixture does not take the mode |
 | RC-05 | `storage.log.MutationLog.openRecovering` | `CrashMatrixAcceptanceTest` | all three | — |
 | RC-06 | `storage.log.HighWaterMarks`, `engine.LogReplay.replay` | `CrashTailRepairAcceptanceTest`, `HighWaterAcceptanceTest` | all three | — |
-| RC-07 | `storage.log.RecordType`, `storage.log.Frame` | `LogScanAcceptanceTest` | `NONE` | the scan fixture does not take the mode |
+| RC-07 | `storage.log.RecordType`, `storage.log.Frame` | `LogScanAcceptanceTest` | all three | — |
 | RC-08 | `storage.log.MutationLog.begin` | `CrashMatrixAcceptanceTest` | all three | — |
 | RC-09 | `engine.PublishedAuthority.confirm` | `CrashMatrixAcceptanceTest`, `RecoveryConfirmationAcceptanceTest` | all three | — |
 
@@ -154,18 +160,18 @@ narrow segment.
 |---|---|---|---|---|
 | CO-01 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-02 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
-| CO-03 | `storage.log.LogScanner.scan`, `storage.log.Frame` | `LogScanAcceptanceTest` | `NONE` | the scan fixture does not take the mode |
+| CO-03 | `storage.log.LogScanner.scan`, `storage.log.Frame` | `LogScanAcceptanceTest` | all three | — |
 | CO-04 | `storage.log.Frame`, `storage.log.Crc32c` | `CrashTailRepairAcceptanceTest` | all three | — |
 | CO-05 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest` | all three | — |
-| CO-06 | `storage.log.MutationLog.commit` | `CommitBindingAcceptanceTest` | `NONE` | the binding fixture commits without the mode extension |
-| CO-07 | `storage.log.MutationLog.commit`, `engine.CommitChainVerifier.verify` | `IntegrityExtensionAcceptanceTest`, `RecoveryConfirmationAcceptanceTest` | `NONE` | as CO-08 |
-| CO-08 | `engine.IntegrityKeys.verify`, `engine.CommitChainVerifier.verify` | `IntegrityExtensionAcceptanceTest`, `CheckpointSignatureAcceptanceTest`, `RecoveryConfirmationAcceptanceTest` | `NONE` | as CO-07 |
-| CO-09 | `storage.log.MutationLog.commit`, `crypto.CommitIntegrityExtension.decode` | `IntegrityExtensionAcceptanceTest`, `GenesisEnvelopeAcceptanceTest` | `NONE` | as CO-07 |
+| CO-06 | `storage.log.MutationLog.commit` | `CommitBindingAcceptanceTest` | all three | — |
+| CO-07 | `storage.log.MutationLog.commit`, `engine.CommitChainVerifier.verify` | `IntegrityExtensionAcceptanceTest`, `RecoveryConfirmationAcceptanceTest` | all three | the recovery fixture does not take the mode yet |
+| CO-08 | `engine.IntegrityKeys.verify`, `engine.CommitChainVerifier.verify` | `IntegrityExtensionAcceptanceTest`, `CheckpointSignatureAcceptanceTest`, `RecoveryConfirmationAcceptanceTest` | all three | the checkpoint and recovery fixtures do not take the mode yet |
+| CO-09 | `storage.log.MutationLog.commit`, `crypto.CommitIntegrityExtension.decode` | `IntegrityExtensionAcceptanceTest`, `GenesisEnvelopeAcceptanceTest` | all three | — |
 | CO-10 | `storage.log.LogScanner.scan` | `CrashTailRepairAcceptanceTest`, `LogScanAcceptanceTest` | all three | — |
-| CO-11 | `engine.PublishedAuthority.load`, `storage.log.LogScanner.scan` | `LogScanAcceptanceTest`, `PartialGenesisAcceptanceTest` | `NONE` | the scan fixture does not take the mode |
+| CO-11 | `engine.PublishedAuthority.load`, `storage.log.LogScanner.scan` | `LogScanAcceptanceTest`, `PartialGenesisAcceptanceTest` | all three | the partial-genesis fixture does not take the mode yet |
 | CO-12 | `engine.PublishedAuthority.load`, `storage.publication.Manifest.decode`, `storage.publication.Checkpoint.decode` | `PartialGenesisAcceptanceTest`, `GenesisEnvelopeAcceptanceTest`, `CheckpointFailureAcceptanceTest` | `NONE` | the checkpoint fixture does not take the mode |
 | CO-13 | `engine.PublishedAuthority.load`, `storage.publication.CheckpointLayout` | `CheckpointPublicationAcceptanceTest`, `CheckpointGenerationAcceptanceTest` | `NONE` | as CO-12 |
-| CO-14 | `storage.log.Frame`, `storage.log.RecordType` | `LogScanAcceptanceTest` | `NONE` | the scan fixture does not take the mode |
+| CO-14 | `storage.log.Frame`, `storage.log.RecordType` | `LogScanAcceptanceTest` | all three | — |
 | CO-15 | `engine.LockMetadata.encode` | `LeaseSubprocessAcceptanceTest` | `NONE` | the subprocess lease layer does not take the mode |
 | CO-16 | `storage.log.LogScanner.scan`, `engine.PublishedAuthority.read` | none | — | no storage-level fixture injects a read or provider failure yet |
 | CO-17 | `storage.log.LogScanner.scan` | `LogScanAcceptanceTest` | `NONE` | only the impossible-length case covers it; no fixture builds a trailing zero region |
@@ -176,15 +182,18 @@ narrow segment.
 ## Closing a gap
 
 A row moves to *three-mode evidence* when its proving suite takes the integrity
-mode under test and runs its cases in all three. The seams the change needs are
-already in place:
+mode under test and runs its cases in all three. The storage seam is closed:
+the mutation-log fixture takes the mode, keeps the chain head and the
+deterministic signing key of that mode, and commits every fixture transaction
+with the extension that mode requires. The remaining seams are:
 
-- The mutation-log fixture takes the mode and keeps the chain head and the
-  deterministic signing key of that mode, so the storage-seam suites can adopt
-  it with one parameter.
 - The class-path application fixtures already read the mode from their
   options, so the engine-level suites need the mode plumbed through their
   scenario switch.
+- The codec scenarios do not run in all three modes yet, so the codec rows
+  CO-19 and CO-20 stay with the engine slice.
+- The subprocess lease layer does not take the mode, so the lease rows need it
+  plumbed through the lease fixture.
 - The `runFixture` task runs any fixture in seconds, so a suite that takes the
   mode can be exercised while it is written.
 

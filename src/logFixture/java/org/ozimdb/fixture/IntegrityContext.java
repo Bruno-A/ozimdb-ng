@@ -1,14 +1,9 @@
 package org.ozimdb.fixture;
 
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import org.ozim.db.api.integrity.IntegrityMode;
-import org.ozim.db.api.integrity.KeyId;
 import org.ozim.db.internal.crypto.integrity.CommitIntegrityExtension;
 import org.ozim.db.internal.crypto.integrity.CommitSignaturePreimage;
-import org.ozim.db.internal.crypto.integrity.Ed25519;
 import org.ozim.db.internal.crypto.integrity.HashChain;
-import org.ozim.db.internal.crypto.integrity.PublicKeyFingerprint;
 import org.ozim.db.internal.crypto.integrity.SignatureEnvelope;
 import org.ozim.db.internal.storage.log.CommitRequest;
 import org.ozim.db.internal.storage.log.LogTransaction;
@@ -24,25 +19,18 @@ import org.ozim.db.internal.storage.log.LogTransaction;
  */
 final class IntegrityContext {
 
-    private static final String ED25519_SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-    private static final String ED25519_PUBLIC = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-    private static final KeyId KEY_ID = KeyId.of("test-key-1");
-
     private final IntegrityMode mode;
-    private final PrivateKey privateKey;
-    private final PublicKey publicKey;
-    private final byte[] fingerprint;
+    private final FixtureKey key;
+    private final byte[] initial;
     private byte[] previous;
 
     private IntegrityContext(IntegrityMode mode) {
         this.mode = mode;
-        this.privateKey = Ed25519.privateKeyFromSeed(Segments.unhex(ED25519_SEED));
-        this.publicKey = Ed25519.publicKeyFromRaw(Segments.unhex(ED25519_PUBLIC));
-        this.fingerprint = PublicKeyFingerprint.of(
-                PublicKeyFingerprint.ALGORITHM_ID_ED25519, Ed25519.rawPublicKey(publicKey));
-        this.previous = mode == IntegrityMode.NONE
+        this.key = FixtureKey.of();
+        this.initial = mode == IntegrityMode.NONE
                 ? HashChain.noneHead()
                 : HashChain.genesis(LogFixture.DATABASE_UUID);
+        this.previous = initial.clone();
     }
 
     /**
@@ -56,15 +44,93 @@ final class IntegrityContext {
     }
 
     /**
+     * Returns the exact commit-extension length the mode requires.
+     *
+     * @return the extension length in bytes
+     */
+    int extensionLength() {
+        return switch (mode) {
+            case NONE -> CommitIntegrityExtension.none().length;
+            case HASH_CHAIN -> CommitIntegrityExtension.CHAINED_LENGTH;
+            case SIGNED_HASH_CHAIN -> CommitIntegrityExtension.signedLength(key.keyIdLength());
+        };
+    }
+
+    /**
+     * Returns the chain head the mode starts from.
+     *
+     * @return a copy of the initial head
+     */
+    byte[] initialHead() {
+        return initial.clone();
+    }
+
+    /**
+     * Returns the current chain head.
+     *
+     * @return a copy of the head
+     */
+    byte[] head() {
+        return previous.clone();
+    }
+
+    /**
+     * Returns the X.509 encoded public key of the fixture key.
+     *
+     * @return the encoded public key
+     */
+    byte[] publicKeyEncoded() {
+        return key.publicKeyEncoded();
+    }
+
+    /**
+     * Returns the domain-separated public-key fingerprint.
+     *
+     * @return a copy of the fingerprint
+     */
+    byte[] fingerprint() {
+        return key.fingerprint();
+    }
+
+    /**
+     * Returns the Key ID of the fixture key.
+     *
+     * @return the Key ID value
+     */
+    String keyId() {
+        return key.keyId().value();
+    }
+
+    /**
+     * Returns the UTF-8 byte length of the Key ID.
+     *
+     * @return the Key ID length in bytes
+     */
+    int keyIdLength() {
+        return key.keyIdLength();
+    }
+
+    /**
      * Commits a transaction with the extension its mode requires.
      *
      * @param transaction the committed transaction
      * @param epochSeconds the commit timestamp epoch seconds
      */
     void commit(LogTransaction transaction, long epochSeconds) {
+        commit(transaction, epochSeconds, 0);
+    }
+
+    /**
+     * Commits a transaction with the extension its mode requires.
+     *
+     * @param transaction the committed transaction
+     * @param epochSeconds the commit timestamp epoch seconds
+     * @param nanoseconds the commit timestamp nanoseconds
+     */
+    void commit(LogTransaction transaction, long epochSeconds, int nanoseconds) {
         if (mode == IntegrityMode.NONE) {
             previous = HashChain.noneHead();
-            transaction.commit(new CommitRequest(epochSeconds, 0, CommitIntegrityExtension.none()));
+            transaction.commit(new CommitRequest(epochSeconds, nanoseconds, CommitIntegrityExtension.none()));
             return;
         }
         byte[] head = HashChain.advance(
@@ -74,20 +140,22 @@ final class IntegrityContext {
                 0,
                 transaction.transactionId(),
                 epochSeconds,
-                0,
+                nanoseconds,
                 transaction.mutationCount(),
                 transaction.mutationDigest());
         byte[] extension = mode == IntegrityMode.HASH_CHAIN
                 ? CommitIntegrityExtension.chained(previous, head)
                 : signedExtension(head, transaction.transactionId());
         previous = head;
-        transaction.commit(new CommitRequest(epochSeconds, 0, extension));
+        transaction.commit(new CommitRequest(epochSeconds, nanoseconds, extension));
     }
 
     private byte[] signedExtension(byte[] head, long transactionId) {
         byte[] preimage = CommitSignaturePreimage.build(
-                LogFixture.DATABASE_UUID, transactionId, head, KEY_ID, fingerprint);
+                LogFixture.DATABASE_UUID, transactionId, head, key.keyId(), key.fingerprint());
         return CommitIntegrityExtension.signed(
-                previous, head, SignatureEnvelope.of(KEY_ID, fingerprint, Ed25519.sign(privateKey, preimage)));
+                previous,
+                head,
+                SignatureEnvelope.of(key.keyId(), key.fingerprint(), key.sign(preimage)));
     }
 }

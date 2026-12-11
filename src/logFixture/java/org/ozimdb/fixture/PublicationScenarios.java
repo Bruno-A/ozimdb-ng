@@ -1,15 +1,10 @@
 package org.ozimdb.fixture;
 
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.time.Instant;
 import org.ozim.db.api.integrity.IntegrityMode;
-import org.ozim.db.api.integrity.KeyId;
 import org.ozim.db.internal.crypto.integrity.CheckpointSignaturePreimage;
-import org.ozim.db.internal.crypto.integrity.Ed25519;
 import org.ozim.db.internal.crypto.integrity.HashChain;
 import org.ozim.db.internal.crypto.integrity.ManifestSignaturePreimage;
-import org.ozim.db.internal.crypto.integrity.PublicKeyFingerprint;
 import org.ozim.db.internal.crypto.integrity.SignatureEnvelope;
 import java.nio.file.Files;
 import org.ozim.db.internal.storage.publication.Checkpoint;
@@ -42,12 +37,6 @@ final class PublicationScenarios {
 
     /** The fixed creation instant of the initial Manifest. */
     static final Instant CREATED_AT = Instant.ofEpochSecond(1_699_999_999L, 987_654_321);
-
-    private static final String ED25519_SEED =
-            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-    private static final String ED25519_PUBLIC =
-            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-    private static final KeyId KEY_ID = KeyId.of("test-key-1");
 
     private PublicationScenarios() {
     }
@@ -100,18 +89,11 @@ final class PublicationScenarios {
         }
     }
 
-    static void publication(java.nio.file.Path databaseDirectory) throws java.io.IOException {
+    static void publication(java.nio.file.Path databaseDirectory, IntegrityMode mode) throws java.io.IOException {
         java.nio.file.Files.createDirectories(
                 org.ozim.db.internal.storage.publication.CheckpointLayout.directory(databaseDirectory));
-        Checkpoint checkpoint = Checkpoint.genesis(
-                LogFixture.DATABASE_UUID, IntegrityMode.NONE, CAPTURED_AT, Checkpoint.unsigned());
-        Manifest manifest = Manifest.initial(
-                LogFixture.DATABASE_UUID,
-                IntegrityMode.NONE,
-                CREATED_AT,
-                checkpoint,
-                HashChain.noneHead(),
-                Manifest.unsigned());
+        Checkpoint checkpoint = genesisCheckpoint(mode);
+        Manifest manifest = genesisManifest(mode, checkpoint);
         org.ozim.db.test.support.storage.RecordingDurableStorage recorder =
                 org.ozim.db.test.support.storage.RecordingDurableStorage.delegatingTo(
                         new org.ozim.db.internal.storage.seam.NioDurableStorage());
@@ -172,62 +154,71 @@ final class PublicationScenarios {
     }
 
     private static void none() {
-        Checkpoint checkpoint = Checkpoint.genesis(
-                LogFixture.DATABASE_UUID, IntegrityMode.NONE, CAPTURED_AT, Checkpoint.unsigned());
-        Manifest manifest = Manifest.initial(
-                LogFixture.DATABASE_UUID,
-                IntegrityMode.NONE,
-                CREATED_AT,
-                checkpoint,
-                HashChain.noneHead(),
-                Manifest.unsigned());
+        Checkpoint checkpoint = genesisCheckpoint(IntegrityMode.NONE);
+        Manifest manifest = genesisManifest(IntegrityMode.NONE, checkpoint);
         report("none", checkpoint, manifest);
     }
 
     private static void hashChain() {
         byte[] chainHead = HashChain.genesis(LogFixture.DATABASE_UUID);
-        Checkpoint checkpoint = Checkpoint.genesis(
-                LogFixture.DATABASE_UUID, IntegrityMode.HASH_CHAIN, CAPTURED_AT, Checkpoint.unsigned());
-        Manifest manifest = Manifest.initial(
-                LogFixture.DATABASE_UUID,
-                IntegrityMode.HASH_CHAIN,
-                CREATED_AT,
-                checkpoint,
-                chainHead,
-                Manifest.unsigned());
+        Checkpoint checkpoint = genesisCheckpoint(IntegrityMode.HASH_CHAIN);
+        Manifest manifest = genesisManifest(IntegrityMode.HASH_CHAIN, checkpoint);
         LogFixture.print("hash.chainHead", Segments.hex(chainHead));
         report("hash", checkpoint, manifest);
     }
 
     private static void signed() {
-        PrivateKey privateKey = Ed25519.privateKeyFromSeed(Segments.unhex(ED25519_SEED));
-        PublicKey publicKey = Ed25519.publicKeyFromRaw(Segments.unhex(ED25519_PUBLIC));
-        byte[] publicKeyEncoded = publicKey.getEncoded();
-        byte[] fingerprint = PublicKeyFingerprint.of(
-                PublicKeyFingerprint.ALGORITHM_ID_ED25519, Ed25519.rawPublicKey(publicKey));
-        Checkpoint.Signer checkpointSigner = prefix -> SignatureEnvelope.of(
-                        KEY_ID,
-                        fingerprint,
-                        Ed25519.sign(privateKey, CheckpointSignaturePreimage.build(prefix, KEY_ID, fingerprint)))
-                .encode();
-        Manifest.Signer manifestSigner = prefix -> SignatureEnvelope.of(
-                        KEY_ID,
-                        fingerprint,
-                        Ed25519.sign(privateKey, ManifestSignaturePreimage.build(prefix, KEY_ID, fingerprint)))
-                .encode();
-        Checkpoint checkpoint = Checkpoint.genesis(
-                LogFixture.DATABASE_UUID, IntegrityMode.SIGNED_HASH_CHAIN, CAPTURED_AT, checkpointSigner);
-        Manifest manifest = Manifest.initial(
+        FixtureKey key = FixtureKey.of();
+        LogFixture.print("signed.publicKey", Segments.hex(key.publicKeyEncoded()));
+        LogFixture.print("signed.publicKeyRaw", Segments.hex(key.rawPublicKey()));
+        LogFixture.print("signed.fingerprint", Segments.hex(key.fingerprint()));
+        Checkpoint checkpoint = genesisCheckpoint(IntegrityMode.SIGNED_HASH_CHAIN);
+        Manifest manifest = genesisManifest(IntegrityMode.SIGNED_HASH_CHAIN, checkpoint);
+        report("signed", checkpoint, manifest);
+    }
+
+    private static Checkpoint genesisCheckpoint(IntegrityMode mode) {
+        return Checkpoint.genesis(LogFixture.DATABASE_UUID, mode, CAPTURED_AT, checkpointSigner(mode));
+    }
+
+    private static Manifest genesisManifest(IntegrityMode mode, Checkpoint checkpoint) {
+        return Manifest.initial(
                 LogFixture.DATABASE_UUID,
-                IntegrityMode.SIGNED_HASH_CHAIN,
+                mode,
                 CREATED_AT,
                 checkpoint,
-                HashChain.genesis(LogFixture.DATABASE_UUID),
-                manifestSigner);
-        LogFixture.print("signed.publicKey", Segments.hex(publicKeyEncoded));
-        LogFixture.print("signed.publicKeyRaw", Segments.hex(Ed25519.rawPublicKey(publicKey)));
-        LogFixture.print("signed.fingerprint", Segments.hex(fingerprint));
-        report("signed", checkpoint, manifest);
+                chainHead(mode),
+                manifestSigner(mode));
+    }
+
+    private static byte[] chainHead(IntegrityMode mode) {
+        return mode == IntegrityMode.NONE
+                ? HashChain.noneHead()
+                : HashChain.genesis(LogFixture.DATABASE_UUID);
+    }
+
+    private static Checkpoint.Signer checkpointSigner(IntegrityMode mode) {
+        if (mode != IntegrityMode.SIGNED_HASH_CHAIN) {
+            return Checkpoint.unsigned();
+        }
+        FixtureKey key = FixtureKey.of();
+        return prefix -> SignatureEnvelope.of(
+                        key.keyId(),
+                        key.fingerprint(),
+                        key.sign(CheckpointSignaturePreimage.build(prefix, key.keyId(), key.fingerprint())))
+                .encode();
+    }
+
+    private static Manifest.Signer manifestSigner(IntegrityMode mode) {
+        if (mode != IntegrityMode.SIGNED_HASH_CHAIN) {
+            return Manifest.unsigned();
+        }
+        FixtureKey key = FixtureKey.of();
+        return prefix -> SignatureEnvelope.of(
+                        key.keyId(),
+                        key.fingerprint(),
+                        key.sign(ManifestSignaturePreimage.build(prefix, key.keyId(), key.fingerprint())))
+                .encode();
     }
 
     private static void decoding() {
@@ -355,7 +346,7 @@ final class PublicationScenarios {
         }
     }
 
-    static void faults(java.nio.file.Path root) throws java.io.IOException {
+    static void faults(java.nio.file.Path root, IntegrityMode mode) throws java.io.IOException {
         Case[] cases = {
             new Case("write-before", FaultEvent.BEFORE_WRITE, InjectionMode.BEFORE),
             new Case("write-after", FaultEvent.AFTER_FULL_WRITE, InjectionMode.AFTER),
@@ -365,17 +356,18 @@ final class PublicationScenarios {
             new Case("sync-before", FaultEvent.BEFORE_DIRECTORY_SYNC, InjectionMode.BEFORE),
         };
         for (Case fault : cases) {
-            checkpointStage(root.resolve("checkpoint-" + fault.name()), fault);
+            checkpointStage(root.resolve("checkpoint-" + fault.name()), fault, mode);
         }
         for (Case fault : cases) {
-            manifestStage(root.resolve("manifest-" + fault.name()), fault);
+            manifestStage(root.resolve("manifest-" + fault.name()), fault, mode);
         }
-        replaceStage(root.resolve("replace"));
+        replaceStage(root.resolve("replace"), mode);
     }
 
-    private static void checkpointStage(java.nio.file.Path directory, Case fault) throws java.io.IOException {
+    private static void checkpointStage(
+            java.nio.file.Path directory, Case fault, IntegrityMode mode) throws java.io.IOException {
         Files.createDirectories(CheckpointLayout.directory(directory));
-        Checkpoint checkpoint = genesisCheckpoint();
+        Checkpoint checkpoint = genesisCheckpoint(mode);
         DurableStorageFaultDriver driver = faultDriver(fault);
         String prefix = "case.checkpoint." + fault.name() + ".";
         String outcome = "ok";
@@ -393,11 +385,12 @@ final class PublicationScenarios {
         }
     }
 
-    private static void manifestStage(java.nio.file.Path directory, Case fault) throws java.io.IOException {
+    private static void manifestStage(
+            java.nio.file.Path directory, Case fault, IntegrityMode mode) throws java.io.IOException {
         Files.createDirectories(CheckpointLayout.directory(directory));
-        Checkpoint checkpoint = genesisCheckpoint();
+        Checkpoint checkpoint = genesisCheckpoint(mode);
         CheckpointPublication.publish(directory, checkpoint, new NioDurableStorage());
-        Manifest manifest = genesisManifest(checkpoint);
+        Manifest manifest = genesisManifest(mode, checkpoint);
         DurableStorageFaultDriver driver = faultDriver(fault);
         String prefix = "case.manifest." + fault.name() + ".";
         String outcome = "ok";
@@ -415,20 +408,20 @@ final class PublicationScenarios {
         }
     }
 
-    private static void replaceStage(java.nio.file.Path directory) throws java.io.IOException {
+    private static void replaceStage(java.nio.file.Path directory, IntegrityMode mode) throws java.io.IOException {
         Files.createDirectories(CheckpointLayout.directory(directory));
-        Checkpoint checkpoint = genesisCheckpoint();
+        Checkpoint checkpoint = genesisCheckpoint(mode);
         CheckpointPublication.publish(directory, checkpoint, new NioDurableStorage());
-        Manifest first = genesisManifest(checkpoint);
+        Manifest first = genesisManifest(mode, checkpoint);
         ManifestPublication.replace(directory, first, new NioDurableStorage());
         byte[] original = Files.readAllBytes(directory.resolve(PublicationNames.MANIFEST));
         Manifest second = Manifest.initial(
                 LogFixture.DATABASE_UUID,
-                IntegrityMode.NONE,
+                mode,
                 CREATED_AT.plusSeconds(1),
                 checkpoint,
-                HashChain.noneHead(),
-                Manifest.unsigned());
+                chainHead(mode),
+                manifestSigner(mode));
         DurableStorageFaultDriver driver = faultDriver(
                 new Case("replace", FaultEvent.BEFORE_ATOMIC_MOVE, InjectionMode.BEFORE));
         String outcome = "ok";
@@ -441,20 +434,6 @@ final class PublicationScenarios {
         LogFixture.print("case.replace.outcome", outcome);
         LogFixture.print("case.replace.manifest",
                 java.util.Arrays.equals(original, current) ? "unchanged" : "changed");
-    }
-
-    private static Checkpoint genesisCheckpoint() {
-        return Checkpoint.genesis(LogFixture.DATABASE_UUID, IntegrityMode.NONE, CAPTURED_AT, Checkpoint.unsigned());
-    }
-
-    private static Manifest genesisManifest(Checkpoint checkpoint) {
-        return Manifest.initial(
-                LogFixture.DATABASE_UUID,
-                IntegrityMode.NONE,
-                CREATED_AT,
-                checkpoint,
-                HashChain.noneHead(),
-                Manifest.unsigned());
     }
 
     private static DurableStorageFaultDriver faultDriver(Case fault) {

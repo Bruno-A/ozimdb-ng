@@ -108,6 +108,10 @@ fixture does exactly that.
 - The fixture prints raw `key=value` lines, including full segment hex. The
   acceptance tests decode those bytes and assert the storage contract itself, so
   no production codec is reused to produce an expected value.
+- The fixture takes the Integrity Mode under test as its third argument and
+  commits every fixture transaction with the extension that mode requires, so
+  one scenario runs in `NONE`, `HASH_CHAIN`, and `SIGNED_HASH_CHAIN` and keeps
+  the same outcome in each.
 - Two small big-endian decoders exist on purpose: one in the fixture, which needs
   to read and patch frame lengths and CRCs to build corrupt artifacts, and one in
   the acceptance suite, which parses the printed hex. They run in different
