@@ -12,6 +12,10 @@ The five canonical triage roles use their default label names. See `docs/agents/
 
 Domain documentation uses a single-context layout. See `docs/agents/domain.md`.
 
+### Serena (MCP / JDT.LS)
+
+Serena is declared in `opencode.json` (local server on 127.0.0.1:9121, started with `serena-up ozimdb-ng`). Known limitation: `find_implementations` returns `[]` for the `org.ozim.db.api.internal` interfaces (`EngineProvider`, `ReflectiveTarget`) — a JDT.LS-side empty answer, not a Serena indexing problem. Use `find_referencing_symbols` instead: it includes the implementing class and its `implements` clause. Generic name_paths need their type parameters (`Predicate<T>`). Details: Serena memory `jdtls-find-implementations-limitation` (`.serena/memories/`, local).
+
 ## Coding standards
 
 Review-enforced judgement calls live in `CODING_STANDARDS.md`; mechanical rules have checks.
