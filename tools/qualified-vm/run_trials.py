@@ -409,7 +409,8 @@ def setup():
     guest_sh_output(
         f"rm -rf {GUEST_HOME}/ozimdb/jars {GUEST_HOME}/ozimdb/fixture-classes && "
         f"mkdir -p {GUEST_HOME}/ozimdb/jars "
-        f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/qualified")
+        f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/qualified "
+        f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/key")
     jars = sorted((SHARE_HOST / "jars").glob("*.jar"))
     if not jars:
         raise RuntimeError("no staged jars; run stage first")
