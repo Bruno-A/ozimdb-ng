@@ -50,10 +50,11 @@ class JavaSourceLayoutAcceptanceTest {
             return false;
         }
         Path current = file.getParent();
-        while (current != null && !current.getFileName().toString().equals("java")) {
+        while (current != null && current.getFileName() != null
+                && !current.getFileName().toString().equals("java")) {
             current = current.getParent();
         }
-        if (current == null) {
+        if (current == null || current.getFileName() == null) {
             return false;
         }
         Path sourceSet = current.getParent();

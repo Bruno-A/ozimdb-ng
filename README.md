@@ -19,7 +19,7 @@ The Gradle 8.14.6 wrapper is pinned and checksum-verified. All Java compilation 
 ```
 
 - `clean acceptance` compiles every module and source set, runs the black-box acceptance tests and benchmark smoke workload, verifies retained evidence, and writes `build/evidence/acceptance.json`.
-- `qualifiedAcceptance` reruns acceptance and writes `build/evidence/qualified-acceptance.json`. At the skeleton stage its status is explicitly `not-qualified`; real platform qualification belongs to later gates.
+- `qualifiedAcceptance` reruns acceptance, then verifies the qualified real-platform trial evidence against the pinned profile in `docs/testing/qualified-profile.json` and writes `build/evidence/qualified-acceptance.json` and `build/evidence/unsupported-platforms.json`. It fails listing every gap until each applicable cell holds at least three independent passed VM-snapshot trials at the same clean Git revision; see `docs/testing/qualified-linux-profile.md` and `tools/qualified-vm/run_trials.py`.
 - `benchmarkFull` runs three independent JMH forks and writes raw JSON/text results plus `build/evidence/benchmark-full-evidence.json`.
 
 Acceptance evidence includes:
@@ -30,6 +30,7 @@ Acceptance evidence includes:
 - `benchmark-smoke.json` and `benchmark-smoke-evidence.json`
 - `benchmark-smoke.txt` — raw JMH text output
 - `acceptance.json` — final gate summary
+- `qualified-acceptance.json` and `unsupported-platforms.json` — the qualified-profile verdict and the platforms carrying no durability claim
 
 Build-cache output reuse is disabled so `clean acceptance` rebuilds from source.
 

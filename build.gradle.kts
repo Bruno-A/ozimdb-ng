@@ -8,6 +8,7 @@ import org.ozimdb.buildsupport.RunJmhBenchmark
 import org.ozimdb.buildsupport.UpdateApiBaseline
 import org.ozimdb.buildsupport.VerifyAcceptanceEvidence
 import org.ozimdb.buildsupport.VerifyAcceptanceInputs
+import org.ozimdb.buildsupport.VerifyQualifiedEvidence
 import org.ozimdb.buildsupport.WriteApiManifest
 import org.ozimdb.buildsupport.WriteEnvironmentManifest
 import org.ozimdb.buildsupport.WriteJsonFile
@@ -91,6 +92,7 @@ val stageBuildSupportToolSources = tasks.register<Sync>("stageBuildSupportToolSo
         buildSupportToolSources.resolve("ApiCompatibility.java"),
         buildSupportToolSources.resolve("ModuleManifest.java"),
         buildSupportToolSources.resolve("JsonSupport.java"),
+        buildSupportToolSources.resolve("QualifiedEvidence.java"),
     )
     into(stagedBuildSupportToolSources)
 }
@@ -609,28 +611,23 @@ val acceptance = tasks.register("acceptance") {
     )
 }
 
-val qualifiedEvidence = linkedMapOf<String, Any>(
-    "schemaVersion" to 1,
-    "status" to "not-qualified",
-    "reason" to "Qualified real-platform evidence is implemented by later gate tickets.",
-    "runtime" to mapOf(
-        "javaVersion" to System.getProperty("java.version"),
-        "javaVendor" to System.getProperty("java.vendor"),
-        "osName" to System.getProperty("os.name"),
-        "osArch" to System.getProperty("os.arch"),
-    ),
-)
-val writeQualifiedAcceptanceEvidence = tasks.register<WriteJsonFile>("writeQualifiedAcceptanceEvidence") {
+val qualifiedTrialsDirectory = rootProject.layout.projectDirectory.dir("qualified-evidence/trials")
+val verifyQualifiedEvidence = tasks.register<VerifyQualifiedEvidence>("verifyQualifiedEvidence") {
     group = "verification"
+    description = "Verifies qualified real-platform trial evidence against the pinned profile; fails while any gap remains."
     dependsOn(acceptance)
-    json.set(JsonOutput.toJson(qualifiedEvidence) + "\n")
-    outputFile.set(evidenceDirectory.map { it.file("qualified-acceptance.json") })
+    profileFile.set(rootProject.layout.projectDirectory.file("docs/testing/qualified-profile.json"))
+    trialsDirectory.set(qualifiedTrialsDirectory)
+    environmentManifest.set(environmentManifestFile)
+    testResultsDirectory.set(evidenceDirectory.map { it.dir("test-results") })
+    evidenceFile.set(evidenceDirectory.map { it.file("qualified-acceptance.json") })
+    unsupportedPlatformsFile.set(evidenceDirectory.map { it.file("unsupported-platforms.json") })
 }
 
 val qualifiedAcceptance = tasks.register("qualifiedAcceptance") {
     group = "verification"
-    description = "Runs acceptance and emits qualified-platform evidence status."
-    dependsOn(acceptance, writeQualifiedAcceptanceEvidence)
+    description = "Runs acceptance and verifies qualified-platform evidence; fails until every applicable cell is qualified."
+    dependsOn(acceptance, verifyQualifiedEvidence)
 }
 
 fun directDependencies(taskName: String): List<String> {
@@ -664,7 +661,7 @@ val buildModel = linkedMapOf<String, Any>(
         ":writeAcceptanceSummary",
         ":writeBuildModel",
         ":writeEnvironmentManifest",
-        ":writeQualifiedAcceptanceEvidence",
+        ":verifyQualifiedEvidence",
         ":verifyAcceptanceEvidence",
         ":stageBuildSupportToolSources",
         ":writeApiManifest",

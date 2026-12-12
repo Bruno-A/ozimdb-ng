@@ -2,6 +2,7 @@ package org.ozimdb.buildsupport;
 
 import groovy.json.JsonOutput;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,6 +99,23 @@ public abstract class WriteEnvironmentManifest extends DefaultTask {
         manifest.put("osArch", getOsArch().get());
         manifest.put("taskRequests", taskRequests);
         manifest.put("cleanRequested", taskRequests.contains("clean"));
+        manifest.put("kernelVersion", System.getProperty("os.version", "unknown"));
+        manifest.put("osRelease", osRelease());
+        manifest.put("cpuModel", cpuModel());
+        MountEntry mount = mountEntry(repository);
+        manifest.put("filesystemType", mount != null ? mount.filesystemType() : fileStoreType(repository));
+        manifest.put("filesystemDevice", mount != null ? mount.device() : "unknown");
+        manifest.put("filesystemMountOptions", mount != null ? mount.options() : "unknown");
+        List<String> jvmArguments = new ArrayList<>();
+        ManagementFactory.getRuntimeMXBean().getInputArguments()
+                .forEach(argument -> jvmArguments.add(sanitize(argument, repository)));
+        manifest.put("gradleJvmInputArguments", jvmArguments);
+        List<String> collectors = new ArrayList<>();
+        ManagementFactory.getGarbageCollectorMXBeans().forEach(bean -> collectors.add(bean.getName()));
+        manifest.put("gradleJvmCollectors", collectors);
+        manifest.put("buildJvmSettingsOutput",
+                sanitize(run(repository, getJavaExecutable().get(), "-XshowSettings:vm", "-version"),
+                        repository));
 
         Path output = getOutputFile().get().getAsFile().toPath();
         Path parent = output.getParent();
@@ -141,6 +159,103 @@ public abstract class WriteEnvironmentManifest extends DefaultTask {
             throw new GradleException("Interrupted while collecting environment evidence", interrupted);
         }
         return output;
+    }
+
+    /**
+     * Removes user- and checkout-specific absolute paths so retained evidence stays
+     * byte-for-byte reproducible across machines.
+     */
+    private static String sanitize(String text, Path repository) {
+        String result = text.replace(Path.of(System.getProperty("user.home", "")).toString(), "<home>");
+        return result.replace(repository.toAbsolutePath().toString(), "<repo>");
+    }
+
+    private record MountEntry(String filesystemType, String device, String options) {
+    }
+
+    private static MountEntry mountEntry(Path repository) {
+        try {
+            Path mountInfo = Path.of("/proc/self/mountinfo");
+            if (!Files.isRegularFile(mountInfo)) {
+                return null;
+            }
+            String repositoryText = repository.toAbsolutePath().toString();
+            MountEntry best = null;
+            int bestLength = -1;
+            for (String line : Files.readAllLines(mountInfo, StandardCharsets.UTF_8)) {
+                String[] sides = line.split(" - ", 2);
+                if (sides.length != 2) {
+                    continue;
+                }
+                String[] left = sides[0].split(" ");
+                String[] right = sides[1].split(" ");
+                if (left.length < 6 || right.length < 2) {
+                    continue;
+                }
+                String mountPoint = left[4].replace("\\040", " ");
+                if ((repositoryText + "/").startsWith(mountPoint.endsWith("/")
+                        ? mountPoint : mountPoint + "/")
+                        && mountPoint.length() > bestLength) {
+                    bestLength = mountPoint.length();
+                    String options = right.length > 2 ? left[5] + "," + right[2] : left[5];
+                    best = new MountEntry(right[0], right[1], options);
+                }
+            }
+            return best;
+        } catch (IOException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String fileStoreType(Path repository) {
+        try {
+            String type = Files.getFileStore(repository).type();
+            return type == null || type.isBlank() ? "unknown" : type;
+        } catch (IOException | RuntimeException ignored) {
+            return "unknown";
+        }
+    }
+
+    private static String osRelease() {
+        try {
+            Path osRelease = Path.of("/etc/os-release");
+            if (Files.isRegularFile(osRelease)) {
+                for (String line : Files.readAllLines(osRelease, StandardCharsets.UTF_8)) {
+                    if (line.startsWith("PRETTY_NAME=")) {
+                        String value = line.substring("PRETTY_NAME=".length())
+                                .replaceAll("^\"|\"$", "").strip();
+                        if (!value.isBlank()) {
+                            return value;
+                        }
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Recorded below as unknown; qualification fails closed on a missing field value.
+        }
+        return "unknown";
+    }
+
+    private static String cpuModel() {
+        try {
+            Path cpuInfo = Path.of("/proc/cpuinfo");
+            if (Files.isRegularFile(cpuInfo)) {
+                for (String line : Files.readAllLines(cpuInfo, StandardCharsets.UTF_8)) {
+                    if (line.startsWith("model name")) {
+                        int colon = line.indexOf(':');
+                        if (colon >= 0) {
+                            String value = line.substring(colon + 1).strip();
+                            if (!value.isBlank()) {
+                                return value;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Recorded below as unknown; qualification fails closed on a missing field value.
+        }
+        return "unknown";
     }
 
     private static String javaVersion(String output) {

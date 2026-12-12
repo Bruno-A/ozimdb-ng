@@ -95,7 +95,7 @@ class BuildSkeletonAcceptanceTest {
         assertTrue(hasArrayItem(model, "verifyAcceptanceEvidenceDependencies", ":checkApiCompatibility"));
         assertTrue(hasArrayItem(model, "apiCompatibilityDependencies", ":writeApiManifest"));
         assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", ":acceptance"));
-        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", ":writeQualifiedAcceptanceEvidence"));
+        assertTrue(hasArrayItem(model, "qualifiedAcceptanceDependencies", ":verifyQualifiedEvidence"));
         assertTrue(hasArrayItem(model, "benchmarkFullDependencies", ":benchmarkFullRun"));
         assertTrue(hasArrayItem(model, "benchmarkFullDependencies", ":writeBenchmarkFullEvidence"));
         assertTrue(hasArrayItem(model, "benchmarkSmokeDependencies", ":benchmarkSmokeRun"));

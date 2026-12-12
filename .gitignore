@@ -7,3 +7,9 @@ bin/
 .classpath
 .project
 .settings/
+qualified-evidence/trials/
+
+# Generated rig staging (jars, extracted fixture sources, baseline record)
+qualified-evidence/share/
+
+__pycache__/

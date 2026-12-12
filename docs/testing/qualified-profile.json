@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "profileId": "virtualbox-ubuntu2404-openjdk17-ext4-virtualdisk",
+  "pin": {
+    "osName": "Linux",
+    "osArch": "amd64",
+    "javaVersion": "17.0.21.1",
+    "kernelVersion": "6.8.0-155-generic",
+    "cpuModel": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "filesystemType": "ext4",
+    "filesystemDevice": "/dev/sda2",
+    "durabilityProfile": "strictLocal",
+    "hypervisor": "VirtualBox 7.0.16",
+    "hostIoCache": "off"
+  },
+  "integrityModes": ["NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"],
+  "trialsPerCell": 3,
+  "applicableRows": [
+    "CR-01", "CR-02", "CR-03", "CR-04", "CR-05", "CR-06", "CR-07", "CR-08",
+    "TX-00", "TX-02", "TX-03", "TX-04", "TX-05", "TX-08", "TX-09",
+    "RT-02", "RT-03", "RT-04", "RT-05", "RT-06", "RT-07",
+    "TL-01", "TL-02", "TL-03", "TL-05", "TL-06", "TL-07", "TL-08",
+    "CP-02", "CP-03", "CP-04", "CP-05", "CP-06", "CP-07", "CP-08",
+    "LS-03",
+    "RC-01", "RC-02", "RC-05", "RC-08", "RC-09"
+  ],
+  "unsupportedPlatforms": [
+    "windows-strict-durable",
+    "tmpfs",
+    "network-filesystem",
+    "fuse",
+    "removable-storage",
+    "unqualified-virtual-storage",
+    "podman-container-rig"
+  ]
+}

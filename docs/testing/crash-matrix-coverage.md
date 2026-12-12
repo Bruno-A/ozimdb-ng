@@ -42,6 +42,17 @@ Modes. All eighty-seven rows are: the storage seam, the engine seam, the lease
 seam, and the environmental slice are closed, including the two environmental
 corruption rows, CO-16 and CO-17.
 
+## Real-platform qualification (ticket 11)
+
+The deterministic evidence above is layer 1. The qualified real-platform layer trials the
+power-loss-reachable subset of these rows — 41 rows, 123 cells over the three Integrity
+Modes, at least three independent VM-snapshot trials per cell — against the pinned guest
+profile in [qualified-linux-profile.md](qualified-linux-profile.md), whose per-row table
+states the basis for every applicable and excluded row. The verifier behind
+`./gradlew qualifiedAcceptance` fails closed until every applicable cell is covered.
+RT-06 has no engine-level trial yet: an oversized record needs the narrow-segment
+storage-level workload.
+
 The Modes column records the modes in which the row's evidence runs. Where a row
 names a suite that still owes its mode, the Gap cell names that specific suite,
 by name; the Durable Core crash-matrix cases already prove their own rows in

@@ -10,6 +10,8 @@ final class BuildSupportTools {
         load(ModuleManifest.class);
         load(ApiCompatibility.class);
         load(ApiCompatibility.Result.class);
+        load(QualifiedEvidence.class);
+        load(QualifiedEvidence.Result.class);
     }
 
     private BuildSupportTools() {
