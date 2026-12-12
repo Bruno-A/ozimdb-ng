@@ -13,3 +13,4 @@ qualified-evidence/trials/
 qualified-evidence/share/
 
 __pycache__/
+qualified-evidence/*.log
