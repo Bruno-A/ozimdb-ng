@@ -299,6 +299,9 @@ class QualifiedFixtureAcceptanceTest {
     private ModulePathProcess.Result runTwoPhase(String id, String event, String artifact,
             int occurrence) throws Exception {
         Path trial = Files.createDirectory(workspace.resolve(id));
+        // Phase 1 crashes mid-mutation-write leaving a short partial frame. The rig
+        // additionally lets the guest settle before snapshotting so the partial
+        // bytes reach the virtual disk; on the host the page cache already shows them.
         ModulePathProcess.Running first = QualifiedFixture.startWorkload(
                 trial, "NONE", "commit", "AFTER_PARTIAL_WRITE", "segment-0000000000000001.log", 6,
                 "minusOne");

@@ -70,6 +70,13 @@ same-handle retry or exception semantics, or whose fixture is constructed by tam
 bytes are not applicable: their durable images, where any exist, are already trialed at the
 row that owns the underlying durable operation, and the Basis column says so.
 
+One image class needs stating explicitly: a VM snapshot discards the guest page cache with
+RAM, so an unforced frame that was still only in cache can leave a zero or torn region
+where a host process-kill showed the complete frame. Where the matrix assigns that image
+the fatal outcome (full-length bad CRC or trailing zero region, TL-04/CO-17), the trial
+verdict accepts `CORRUPTION_DETECTED` alongside the recoverable outcome instead of
+demanding the host-kill image (TX-00, TX-02, TX-03, TX-04, TL-03, TL-05, RC-02).
+
 | Row | Real-platform | Basis |
 |---|---|---|
 | CR-01 | applicable | Power loss during the probe leaves no authoritative artifacts or only recognized probe/`LOCK` residue. |

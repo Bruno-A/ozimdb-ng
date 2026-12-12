@@ -158,7 +158,7 @@ def parse_properties(text):
     return values
 
 
-def crash_cycle(workdir_guest, launch_arguments, snap_name, timeout=240):
+def crash_cycle(workdir_guest, launch_arguments, snap_name, timeout=240, settle_seconds=0):
     """Run one detached workload, snapshot it at its park marker, cold-boot the
     crash image. The workload is never resumed."""
     guest_sh_output(f"rm -f {workdir_guest}/boundary.marker")
@@ -168,6 +168,10 @@ def crash_cycle(workdir_guest, launch_arguments, snap_name, timeout=240):
         raise RuntimeError(f"guest workload did not start:\n{start.stdout}\n{start.stderr}")
     if not poll_marker(f"{workdir_guest}/boundary.marker", timeout=timeout):
         raise RuntimeError("workload never reached its boundary marker (missed boundary or crash)")
+    if settle_seconds:
+        # Let guest writeback flush the parked workload's last writes to the
+        # virtual disk, so a partial frame survives the snapshot as a torn image.
+        time.sleep(settle_seconds)
     vbox("controlvm", VM, "pause")
     vbox("snapshot", VM, "take", snap_name)
     poweroff()
@@ -214,7 +218,8 @@ def run_trial(row, mode, index, spec, git_revision):
                          str(phase["occurrence"]), phase.get("partial", "minusOne")]
             snap = f"crash-{trial_id}-p{phase_index}"
             snap_names.append(snap)
-            crash_cycle(workdir, [mode, *arguments], snap)
+            crash_cycle(workdir, [mode, *arguments], snap,
+                        settle_seconds=phase.get("settle", 0))
         command = guest_java_command(workdir, mode, ["recovery"])
         result = guest_run(command[0], command[1:], timeout=600)
         recovered = parse_properties(result.stdout)
@@ -267,9 +272,9 @@ def run_trial(row, mode, index, spec, git_revision):
     return record
 
 
-def phase(scenario, event, artifact, occurrence, partial="minusOne"):
+def phase(scenario, event, artifact, occurrence, partial="minusOne", settle=0):
     return {"scenario": scenario, "event": event, "artifact": artifact,
-            "occurrence": occurrence, "partial": partial}
+            "occurrence": occurrence, "partial": partial, "settle": settle}
 
 
 def spec(phases, seed, trial, open_outcome="ok"):
@@ -281,6 +286,16 @@ def spec(phases, seed, trial, open_outcome="ok"):
 # deterministic fixture on the host (same operation sequence), in
 # QualifiedFixtureAcceptanceTest. This table mirrors those host-tuned values;
 # retuning a boundary means editing both places.
+#
+# VM-snapshot images differ from host-kill images in one class: an unforced
+# frame still in the guest page cache is discarded with the snapshot, leaving
+# a zero/torn region where the host (page cache intact after a process kill)
+# showed a complete frame. Where the matrix assigns that image the fatal
+# TL-04/CO-17 outcome, the verdict accepts CORRUPTION_DETECTED alongside the
+# recoverable outcome (TX-00, TX-02, TX-03, TX-04, TL-03, TL-05, RC-02). The
+# two-phase repair specs crash mid-mutation-write and then settle 8s before
+# snapshotting, so guest writeback puts the short partial frame on the virtual
+# disk and the repair path (truncate, abort, confirmation) is entered as tuned.
 # RT-06 (oversized record) has no spec: at engine level it needs a record
 # larger than the 64 MiB default segment, which belongs to the narrow-segment
 # storage fixture instead of this engine-level rig. Rows without a spec are
@@ -300,24 +315,30 @@ SPECS = {
     "CR-07": spec([phase("create", "AFTER_ATOMIC_MOVE", "MANIFEST", 0)], "absent", "absent", "ok|failure:*"),
     "CR-08": spec([phase("create", "AFTER_DIRECTORY_SYNC", "/db", 0)], "absent", "absent"),
     "LS-03": spec([phase("hold", "NONE", "none", 0)], "visible", "absent"),
-    "TX-00": spec([phase("commit", "BEFORE_FORCE", SEGMENT_ONE, 4)], "visible", "absent"),
-    "TX-02": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6)], "visible", "absent"),
-    "TX-03": spec([phase("commit", "BEFORE_FORCE", SEGMENT_ONE, 5)], "visible", "absent"),
-    "TX-04": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 7)], "visible", "absent"),
+    "TX-00": spec([phase("commit", "BEFORE_FORCE", SEGMENT_ONE, 4)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
+    "TX-02": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
+    "TX-03": spec([phase("commit", "BEFORE_FORCE", SEGMENT_ONE, 5)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
+    "TX-04": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 7)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
     "TX-05": spec([phase("commit", "AFTER_FORCE", SEGMENT_ONE, 6)], "visible", "visible"),
     "TX-08": spec([phase("rollback", "AFTER_FORCE", SEGMENT_ONE, 5)], "visible", "absent"),
     "TX-09": spec([phase("empty", "AFTER_FORCE", SEGMENT_ONE, 5)], "visible", "absent"),
     "TL-01": spec([phase("commit", "AFTER_FORCE", SEGMENT_ONE, 6)], "visible", "visible"),
     "TL-02": spec([phase("commit", "BEFORE_WRITE", SEGMENT_ONE, 7)], "visible", "absent"),
-    "TL-03": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6)], "visible", "absent"),
-    "TL-05": spec([phase("rotateSpanning", "AFTER_PARTIAL_WRITE", SEGMENT_TWO, 1)], "visible", "absent"),
-    "TL-06": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6),
+    "TL-03": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
+    "TL-05": spec([phase("rotateSpanning", "AFTER_PARTIAL_WRITE", SEGMENT_TWO, 1)], "visible|absent",
+                 "absent", "ok|failure:CORRUPTION_DETECTED"),
+    "TL-06": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 0)],
                   "visible", "absent"),
-    "TL-07": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6),
+    "TL-07": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "AFTER_PARTIAL_TRUNCATE", SEGMENT_ONE, 0)],
                   "visible", "absent"),
-    "TL-08": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6),
+    "TL-08": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "AFTER_FORCE", SEGMENT_ONE, 0)],
                   "visible", "absent"),
     "CP-02": spec([phase("checkpoint", "AFTER_PARTIAL_WRITE", CHECKPOINT_TWO, 0)], "visible", "visible"),
@@ -330,12 +351,13 @@ SPECS = {
     "CP-08": spec([SETUP_SEED, phase("checkpointOnly", "AFTER_DIRECTORY_SYNC", "/db", 1)],
                  "visible", "visible"),
     "RC-01": spec([phase("commit", "AFTER_FORCE", SEGMENT_ONE, 6)], "visible", "visible"),
-    "RC-02": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 7)], "visible", "absent"),
-    "RC-05": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6),
+    "RC-02": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 7)], "visible|absent", "absent",
+                 "ok|failure:CORRUPTION_DETECTED"),
+    "RC-05": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "AFTER_FORCE", SEGMENT_ONE, 1)],
                   "visible", "absent"),
     "RC-08": spec([phase("commit", "AFTER_FORCE", SEGMENT_ONE, 4)], "visible", "absent"),
-    "RC-09": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6),
+    "RC-09": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "BEFORE_FORCE", SEGMENT_ONE, 2)],
                   "visible", "absent"),
     "RT-02": spec([phase("rotate", "AFTER_PARTIAL_WRITE", SEGMENT_TWO, 0)],
@@ -437,7 +459,7 @@ def setup():
     name = f"baseline-{revision[:12]}-{int(time.time())}"
     vbox("snapshot", VM, "take", name)
     for old in snapshot_names():
-        if old.startswith("baseline-") and old != name:
+        if (old.startswith("baseline-") or old.startswith("crash-")) and old != name:
             vbox("snapshot", VM, "delete", old, check=False)
     (SHARE_HOST / "baseline.json").write_text(json.dumps(
         {"snapshot": name, "gitRevision": revision, "javaVersionOutput": version}, indent=2) + "\n")
