@@ -6,6 +6,7 @@
 // the "one engine provider" invariant is proven by the JPMS acceptance tests,
 // not here.
 module ozimdb.internal.engine {
+    requires java.management;
     requires ozimdb.api;
     requires ozimdb.internal.schema;
     requires ozimdb.internal.storage;

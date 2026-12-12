@@ -139,6 +139,24 @@ def guest_java_command(workspace, mode, arguments):
             "org.ozimdb.test.qualified.QualifiedMain", workspace, mode, *arguments]
 
 
+STORAGE_EXCLUDED_JARS = {
+    "ozimdb-internal-engine-0.1.0-SNAPSHOT.jar", "ozimdb-0.1.0-SNAPSHOT.jar",
+    "ozimdb-cli-0.1.0-SNAPSHOT.jar", "ozimdb-examples-0.1.0-SNAPSHOT.jar",
+}
+
+
+def guest_storage_command(workspace, mode, arguments):
+    # The log fixture module takes the name ozimdb.internal.engine, so the real
+    # engine and its aggregate/CLI/examples jars stay off this module path.
+    jars = sorted(p.name for p in (SHARE_HOST / "jars").glob("*.jar")
+                  if p.name not in STORAGE_EXCLUDED_JARS)
+    module_path = ":".join(f"{GUEST_HOME}/ozimdb/jars/{jar}" for jar in jars)
+    module_path += f":{GUEST_HOME}/ozimdb/log-fixture-classes"
+    return [GUEST_JAVA, "--module-path", module_path,
+            "--module", "ozimdb.internal.engine/org.ozimdb.fixture.QualifiedLogMain",
+            workspace, mode, *arguments]
+
+
 def poll_marker(marker_path, timeout=240):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -158,11 +176,13 @@ def parse_properties(text):
     return values
 
 
-def crash_cycle(workdir_guest, launch_arguments, snap_name, timeout=240, settle_seconds=0):
+def crash_cycle(workdir_guest, launch_arguments, snap_name, timeout=240, settle_seconds=0,
+                storage=False):
     """Run one detached workload, snapshot it at its park marker, cold-boot the
     crash image. The workload is never resumed."""
     guest_sh_output(f"rm -f {workdir_guest}/boundary.marker")
-    command = guest_java_command(workdir_guest, launch_arguments[0], launch_arguments[1:])
+    builder = guest_storage_command if storage else guest_java_command
+    command = builder(workdir_guest, launch_arguments[0], launch_arguments[1:])
     start = run(guestcontrol("start", "--exe", command[0], "--", *command[1:]), check=False)
     if start.returncode != 0:
         raise RuntimeError(f"guest workload did not start:\n{start.stdout}\n{start.stderr}")
@@ -216,11 +236,19 @@ def run_trial(row, mode, index, spec, git_revision):
                 continue
             arguments = ["workload", phase["scenario"], phase["event"], phase["artifact"],
                          str(phase["occurrence"]), phase.get("partial", "minusOne")]
+            if spec.get("storage"):
+                arguments.append("256")
             snap = f"crash-{trial_id}-p{phase_index}"
             snap_names.append(snap)
             crash_cycle(workdir, [mode, *arguments], snap,
-                        settle_seconds=phase.get("settle", 0))
-        command = guest_java_command(workdir, mode, ["recovery"])
+                        settle_seconds=phase.get("settle", 0),
+                        storage=bool(spec.get("storage")))
+        if spec.get("storage"):
+            command = guest_storage_command(
+                workdir, mode,
+                ["recovery", "oversized", "NONE", "none", "0", "minusOne", "256"])
+        else:
+            command = guest_java_command(workdir, mode, ["recovery"])
         result = guest_run(command[0], command[1:], timeout=600)
         recovered = parse_properties(result.stdout)
         if result.returncode != 0 or recovered.get("scenario.ok") != "true":
@@ -276,8 +304,8 @@ def phase(scenario, event, artifact, occurrence, partial="minusOne", settle=0):
             "occurrence": occurrence, "partial": partial, "settle": settle}
 
 
-def spec(phases, seed, trial, open_outcome="ok"):
-    return {"phases": phases,
+def spec(phases, seed, trial, open_outcome="ok", storage=False):
+    return {"phases": phases, "storage": storage,
             "expect": {"seed": seed, "trial": trial, "open": open_outcome}}
 
 
@@ -295,10 +323,10 @@ def spec(phases, seed, trial, open_outcome="ok"):
 # two-phase repair specs crash mid-mutation-write and then settle 8s before
 # snapshotting, so guest writeback puts the short partial frame on the virtual
 # disk and the repair path (truncate, abort, confirmation) is entered as tuned.
-# RT-06 (oversized record) has no spec: at engine level it needs a record
-# larger than the 64 MiB default segment, which belongs to the narrow-segment
-# storage fixture instead of this engine-level rig. Rows without a spec are
-# reported by `all` and make it exit nonzero, never a silent skip.
+# RT-06 (oversized record) runs at the storage level with a narrow segment:
+# at engine level it would need a record larger than the 64 MiB default
+# segment. Rows without a spec are reported by `all` and make it exit nonzero,
+# never a silent skip.
 SEGMENT_TWO = "segment-0000000000000002.log"
 CHECKPOINT_TWO = "checkpoint-0000000000000002"
 SETUP_SEED = {"scenario": "setupSeed", "setup": True}
@@ -365,6 +393,8 @@ SPECS = {
     "RT-04": spec([phase("rotate", "AFTER_DIRECTORY_SYNC", "mutations", 2)], "visible", "absent"),
     "RT-05": spec([phase("rotate", "AFTER_DIRECTORY_SYNC", "mutations", 2)], "visible", "absent"),
     "RT-07": spec([phase("rotateSpanning", "AFTER_FORCE", SEGMENT_TWO, 2)], "visible", "visible"),
+    "RT-06": spec([phase("oversized", "AFTER_PARTIAL_WRITE", SEGMENT_TWO, 1, settle=8)],
+                 "visible", "absent", storage=True),
 }
 
 
@@ -416,6 +446,13 @@ def stage():
     run([javac, "--release", "17", "-classpath", ":".join(str(j) for j in jars),
          "-d", str(classes_dir), str(fixture_dir / "Person.java"),
          str(fixture_dir / "QualifiedMain.java"), str(key_dir / "FixtureSigningKey.java")])
+    built_log_fixture = REPO / "build/classes/java/logFixture"
+    if not (built_log_fixture / "module-info.class").is_file():
+        raise RuntimeError("logFixture classes missing; run ./gradlew :compileLogFixtureJava first")
+    log_classes_dir = SHARE_HOST / "log-fixture-classes"
+    if log_classes_dir.exists():
+        shutil.rmtree(log_classes_dir)
+    shutil.copytree(built_log_fixture, log_classes_dir)
     print(f"staged {len(jars)} jars and fixture classes into {SHARE_HOST}")
 
 
@@ -428,10 +465,12 @@ def setup():
     start_vm()
     wait_ready(timeout=600)
     guest_sh_output(
-        f"rm -rf {GUEST_HOME}/ozimdb/jars {GUEST_HOME}/ozimdb/fixture-classes && "
+        f"rm -rf {GUEST_HOME}/ozimdb/jars {GUEST_HOME}/ozimdb/fixture-classes "
+        f"{GUEST_HOME}/ozimdb/log-fixture-classes && "
         f"mkdir -p {GUEST_HOME}/ozimdb/jars "
         f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/qualified "
-        f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/key")
+        f"{GUEST_HOME}/ozimdb/fixture-classes/org/ozimdb/test/key "
+        f"{GUEST_HOME}/ozimdb/log-fixture-classes/org/ozimdb/fixture")
     jars = sorted((SHARE_HOST / "jars").glob("*.jar"))
     if not jars:
         raise RuntimeError("no staged jars; run stage first")
@@ -444,6 +483,13 @@ def setup():
         relative = classes_path.relative_to(SHARE_HOST / "fixture-classes")
         run(guestcontrol("copyto", str(classes_path),
                          f"{GUEST_HOME}/ozimdb/fixture-classes/{relative}"))
+    log_classes = sorted((SHARE_HOST / "log-fixture-classes").rglob("*.class"))
+    if not log_classes:
+        raise RuntimeError("no staged log-fixture classes; run stage first")
+    for classes_path in log_classes:
+        relative = classes_path.relative_to(SHARE_HOST / "log-fixture-classes")
+        run(guestcontrol("copyto", str(classes_path),
+                         f"{GUEST_HOME}/ozimdb/log-fixture-classes/{relative}"))
     # Flush guest page cache before snapshotting: a live snapshot captures the
     # virtual disk, not dirty cache, so unsynced copies would restore as empty.
     guest_sh_output("sync")
