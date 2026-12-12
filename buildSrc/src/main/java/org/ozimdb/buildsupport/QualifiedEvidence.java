@@ -123,7 +123,11 @@ final class QualifiedEvidence {
                 }
                 for (String field : REQUIRED_TRIAL_PROFILE_FIELDS) {
                     Object value = trialProfile.get(field);
-                    if (!(value instanceof String text) || text.isBlank()) {
+                    boolean present = value instanceof String text && !text.isBlank()
+                            || value instanceof List<?> list && !list.isEmpty()
+                            && list.stream().allMatch(item -> item instanceof String text
+                                    && !text.isBlank());
+                    if (!present) {
                         gaps.add(label + ": trial profile field " + field + " is missing");
                         valid = false;
                     }

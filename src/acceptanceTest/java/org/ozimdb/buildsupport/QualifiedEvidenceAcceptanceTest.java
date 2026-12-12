@@ -143,6 +143,27 @@ class QualifiedEvidenceAcceptanceTest {
     }
 
     @Test
+    void verifierAcceptsListValuedJvmProfileFields(@TempDir Path workspace) throws IOException {
+        Path profile = workspace.resolve("profile.json");
+        JsonSupport.writeFile(profile, smallProfile("17.0.9-test"));
+        Path trials = workspace.resolve("trials");
+        for (int index = 1; index <= 3; index++) {
+            writeTrial(trials, "t" + index, "CR-08", "NONE", index, "rev-a", "17.0.9-test", "passed");
+        }
+        Path first = trials.resolve("CR-08-NONE-1.json");
+        Map<String, Object> record = JsonSupport.readObject(first);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> trialProfile = (Map<String, Object>) record.get("profile");
+        trialProfile.put("jvmInputArguments", List.of("--module-path=x"));
+        trialProfile.put("gcCollectors", List.of("G1 Garbage Collector"));
+        JsonSupport.writeFile(first, record);
+
+        QualifiedEvidence.Result result = QualifiedEvidence.verify(profile, trials, "rev-a", true, null);
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.qualified(), "gaps: " + result.gaps());
+    }
+
+    @Test
     void verifierRejectsMismatchedDuplicateFailedAndForeignTrials(@TempDir Path workspace) throws IOException {
         Path profile = workspace.resolve("profile.json");
         JsonSupport.writeFile(profile, smallProfile("17.0.9-test"));

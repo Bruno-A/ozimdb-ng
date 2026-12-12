@@ -248,8 +248,7 @@ def run_trial(row, mode, index, spec, git_revision):
     profile = {}
     for key, value in recovered.items():
         if key.startswith("profile."):
-            profile[key[len("profile."):]] = value.split(";") if key.endswith(
-                ("InputArguments", "Collectors")) else value
+            profile[key[len("profile."):]] = value
     record = {
         "schemaVersion": 1,
         "trialId": trial_id,
@@ -333,7 +332,7 @@ SPECS = {
     "TL-05": spec([phase("rotateSpanning", "AFTER_PARTIAL_WRITE", SEGMENT_TWO, 1)], "visible|absent",
                  "absent", "ok|failure:CORRUPTION_DETECTED"),
     "TL-06": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
-                   phase("reopen", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 0)],
+                   phase("reopen", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 0, settle=8)],
                   "visible", "absent"),
     "TL-07": spec([phase("commit", "AFTER_PARTIAL_WRITE", SEGMENT_ONE, 6, settle=8),
                    phase("reopen", "AFTER_PARTIAL_TRUNCATE", SEGMENT_ONE, 0)],
