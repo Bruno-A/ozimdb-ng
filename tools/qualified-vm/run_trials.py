@@ -431,7 +431,7 @@ def setup():
     if sizes != "0":
         raise RuntimeError(f"{sizes} staged jars arrived empty in the guest")
     version = guest_sh_output(f"{GUEST_JAVA} -version 2>&1 | head -1").strip()
-    _, revision = baseline_name()
+    revision = run(["git", "rev-parse", "HEAD"]).stdout.strip()
     # Unique name per setup: deleting the current snapshot by name does not
     # reliably remove it, and restore by name would pick the oldest duplicate.
     name = f"baseline-{revision[:12]}-{int(time.time())}"
