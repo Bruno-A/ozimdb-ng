@@ -24,6 +24,10 @@ Review-enforced judgement calls live in `CODING_STANDARDS.md`; mechanical rules 
 
 The accepted behaviour lives in the decision tree under `.scratch/ozimdb-mvp/`: `spec.md` is the consolidated contract and `issues/` holds the per-decision tickets. The exact public surface — packages, signatures, error codes, and the mapping from an internal failure to a public `ErrorCode` — is in [docs/api/public-api-contract.md](docs/api/public-api-contract.md). Read the decision tickets that govern the behaviour you are changing, not only the implementation ticket.
 
+## Module map
+
+Production modules live at the repository root, one directory per module (`ozimdb-api`, `ozimdb-internal-schema`, `ozimdb-internal-engine`, `ozimdb-internal-storage`, `ozimdb-internal-crypto`, `ozimdb-internal-query`, `ozimdb-internal-history`, `ozimdb-test-support`, plus aggregates `ozimdb`, `ozimdb-cli`, `ozimdb-examples`, `ozimdb-benchmarks`). The schema codec is `ozimdb-internal-schema/src/main/java/org/ozim/db/internal/schema/codec` and its runtime sits beside it under `.../runtime`; engine wiring is `ozimdb-internal-engine/src/main/java/org/ozim/db/internal/engine`. Acceptance tests live in `src/acceptanceTest/java/org/ozimdb/storage` with their inline fixture sources beside them.
+
 ## Acceptance fixtures
 
 Acceptance fixtures, the named-module harness, and test-side seam hooks: `docs/testing/jpms-fixture-harness.md` — read before adding or changing fixture scenarios, inline fixture sources, or harness/seam hooks.

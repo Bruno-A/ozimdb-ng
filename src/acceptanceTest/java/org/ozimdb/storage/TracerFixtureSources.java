@@ -199,6 +199,7 @@ final class TracerFixtureSources {
                                 options.put(args[index].substring(0, equals), args[index].substring(equals + 1));
                             }
                         }
+                        print("mode.name", options.getOrDefault("mode", "NONE"));
                         String scenario = options.getOrDefault("scenario", "lifecycle");
                         try {
                             switch (scenario) {

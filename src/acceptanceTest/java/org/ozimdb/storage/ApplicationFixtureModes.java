@@ -78,7 +78,12 @@ final class ApplicationFixtureModes {
             String... options) {
         List<String> arguments = new ArrayList<>(List.of(options));
         arguments.add("mode=" + mode.name());
-        return runner.run(workspace, directory, arguments.toArray(new String[0]));
+        ModulePathProcess.Result result = runner.run(workspace, directory, arguments.toArray(new String[0]));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                mode.name(),
+                result.property("mode.name"),
+                "The fixture must echo the integrity mode it actually ran (mode=" + mode.name() + ")");
+        return result;
     }
 
     /**

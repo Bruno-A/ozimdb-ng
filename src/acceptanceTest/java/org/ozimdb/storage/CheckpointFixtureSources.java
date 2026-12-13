@@ -97,6 +97,7 @@ final class CheckpointFixtureSources {
                             }
                         }
                         mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
+                        print("mode.name", mode.name());
                         if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
                             keyPair = FixtureSigningKey.pair();
                             print("signed.publicKey", hex(keyPair.getPublic().getEncoded()));

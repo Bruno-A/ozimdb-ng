@@ -64,6 +64,7 @@ final class CreationFixtureSources {
                             }
                         }
                         IntegrityMode mode = IntegrityMode.valueOf(options.getOrDefault("mode", "NONE"));
+                        print("mode.name", mode.name());
                         long leaseMillis = Long.parseLong(options.getOrDefault("leaseMillis", "10000"));
                         KeyPair keyPair = null;
                         if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {

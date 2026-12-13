@@ -29,7 +29,7 @@ Apply every step, in order; the ticket is closed when every step is done and the
 2. **Update every index the checklist names.** A ticket that closes coverage rows flips each row's Modes to `all three`, clears its Gap cell, and recounts the index summary table and its narrative count.
 3. **Tick, comment, evidence.** Tick each checklist box only with its proof in hand. Append dated `## Comments` recording what landed and every contract amendment. Append the evidence table: every ticked requirement names its proving suite(s), including every suite the coverage index lists for its rows.
 4. **Amend contracts in the same change.** Behaviour or contract changes update the governing ADR, signature addendum, or public API contract now (see `CODING_STANDARDS.md`, Contract first), and the ticket's paragraph in `docs/delivery/implementation-handoff.md` gains the new sentences.
-5. **Run the gate.** `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass, with the test count recorded in the ticket comment.
+5. **Run the gate.** `./gradlew clean acceptance` passes, with the test count recorded in the ticket comment. `./gradlew qualifiedAcceptance` is bound to the revision its trials were recorded at (ticket 11: `5695b68`): at any later revision it fails on that pin alone, by design. Record that deviation in the ticket comment instead of re-claiming qualification; rerunning the rig is a separate operator run (see ticket 29).
 6. **Commit, do not push.** Commit on `main` with a semantic prefix (`feat:`, `fix:`, `docs:`, `test:`). A sub-ticket does not tick its parent or umbrella ticket; the parent closes when the maintainer accepts the gate.
 
 ## When a skill says "publish to the issue tracker"

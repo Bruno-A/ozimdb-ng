@@ -67,6 +67,10 @@ signature implements when the link is not obvious.
   same change, and runs the owning package's suite before the full gate.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
+- A rule enforced at one layer (codec encode/decode, registration-time static
+  validation, log/checkpoint replay validation) is checked at every other layer
+  that accepts the same artifact before the change is accepted; review
+  enumerates the accepting layers for any new validation.
 - A mode-scoped assertion names the mode it does not apply to and why; an early
   return inside a shared loop reads as a pass.
 - A fixture that takes an option with a default echoes the value it actually
