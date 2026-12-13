@@ -42,6 +42,24 @@ class ObjectPayloadAcceptanceTest {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals(SIMPLE_OBJECT_PAYLOAD, output.property("payload.object.simple"));
             assertEquals(FULL_OBJECT_PAYLOAD, output.property("payload.object.full"));
+            assertEquals(CodecVectors.FULL_GRAMMAR_OBJECT_PUT, output.property("payload.object.fullgrammar"));
+        });
+    }
+
+    @Test
+    void theFullGrammarObjectDecodesItsNestedValuesAgainstTheDescriptor() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("5", output.property("decode.object.fullgrammar.oid"));
+            assertEquals("9", output.property("decode.object.fullgrammar.classId"));
+            assertEquals("4", output.property("decode.object.fullgrammar.fields"));
+            assertEquals("1:" + "1101" + "0000000000000000" + "00000000",
+                    output.property("decode.object.fullgrammar.field0"));
+            assertEquals("2:0a00000002060000000141060000000142",
+                    output.property("decode.object.fullgrammar.field1"));
+            assertEquals("3:0c00000001050000000473656c660f0000000000000005",
+                    output.property("decode.object.fullgrammar.field2"));
+            assertEquals(CodecVectors.FULL_GRAMMAR_OBJECT_PUT.substring(CodecVectors.OBJECT_PUT_BODY_OFFSET),
+                    output.property("decode.object.fullgrammar.body"));
         });
     }
 
@@ -113,6 +131,7 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("VALUE_TYPE_MISMATCH", output.property("rejectObject.wrong-width"));
             assertEquals("VALUE_TYPE_MISMATCH", output.property("rejectObject.null-for-primitive"));
             assertEquals("ENUM_NAME_UNKNOWN", output.property("rejectObject.unknown-enum-name"));
+            assertEquals("DESCRIPTOR_MISMATCH", output.property("rejectObject.opaque-version-mismatch"));
             assertEquals("TRAILING_BYTES", output.property("rejectObject.trailing"));
             assertEquals("LENGTH_OUT_OF_RANGE", output.property("rejectObject.truncated"));
         });
@@ -137,6 +156,8 @@ class ObjectPayloadAcceptanceTest {
             assertEquals("VALUE_TYPE_MISMATCH", output.property("encodeReject.object.wrong-type"));
             assertEquals("VALUE_TYPE_MISMATCH", output.property("encodeReject.object.null-primitive"));
             assertEquals("ENUM_NAME_UNKNOWN", output.property("encodeReject.object.unknown-enum"));
+            assertEquals("DESCRIPTOR_MISMATCH", output.property("encodeReject.object.opaque-version-mismatch"));
+            assertEquals("ENUM_NAME_UNKNOWN", output.property("encodeReject.object.nested-enum-unknown"));
         });
     }
 }

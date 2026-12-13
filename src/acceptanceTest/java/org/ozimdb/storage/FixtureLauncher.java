@@ -116,6 +116,8 @@ public final class FixtureLauncher {
                 SwmrFixture.MAIN, SwmrFixtureSources::sources, true));
         fixtures.put("tracer", new Fixture(
                 TracerFixture.MAIN, TracerFixtureSources::sources, true));
+        fixtures.put("graphschema", new Fixture(
+                GraphSchemaFixture.MAIN, GraphSchemaFixtureSources::sources, true));
         return Map.copyOf(fixtures);
     }
 

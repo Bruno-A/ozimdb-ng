@@ -75,6 +75,10 @@ final class PayloadReader {
         return value;
     }
 
+    byte[] captured(int from) {
+        return Arrays.copyOfRange(bytes, from, position);
+    }
+
     boolean hasRemaining() {
         return position < limit;
     }

@@ -10,7 +10,7 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
-import org.ozim.db.internal.schema.runtime.ScalarSchemaRuntime;
+import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
 /**
  * The read transaction of the Durable Core tracer.
@@ -66,7 +66,23 @@ final class EngineReadTransaction implements ReadTransaction {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        Object hydrated = ScalarSchemaRuntime.hydrate(object, descriptor, binding);
+        SchemaRuntime.HydrationContext hydration = new SchemaRuntime.HydrationContext() {
+            @Override
+            public IRObject objectOf(Oid candidate) {
+                return snapshot.object(candidate);
+            }
+
+            @Override
+            public SchemaDescriptor descriptorOf(ClassId candidateClassId, int version) {
+                return snapshot.descriptor(candidateClassId, version);
+            }
+
+            @Override
+            public ClassBinding bindingOf(ClassId candidateClassId) {
+                return snapshot.binding(candidateClassId);
+            }
+        };
+        Object hydrated = SchemaRuntime.hydrateGraph(oid, hydration);
         if (!type.isInstance(hydrated)) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }

@@ -1,15 +1,15 @@
 /**
- * The version-1 scalar schema and value codec.
+ * The version-1 schema and value codec.
  *
- * <p><strong>Scope.</strong> This package owns the scalar subset of the accepted
- * Schema Value Binary Codec contract: the {@code SchemaType} tags for primitives,
- * boxed primitives, and the scalar simple types; the {@code IRValue} tags for
- * null, boolean, integral, floating, decimal, string, enum, UUID, and byte-array
- * values; and the {@code SCHEMA_DEFINE}, {@code OBJECT_PUT}, and
- * {@code OBJECT_DELETE} bodies that sit after the identity prefix storage
- * frames. The eleven temporal kinds, the container and Optional kinds, OID
- * references, opaque adapter values, durable catalog bindings, and migration
- * paths stay with ticket 12 and are rejected here as outside this grammar.</p>
+ * <p><strong>Scope.</strong> This package owns the full accepted Schema Value
+ * Binary Codec contract: the recursive {@code SchemaType} tags (scalar,
+ * temporal, reference, container, Optional, and opaque); every
+ * {@code IRValue} tag including temporal bodies, canonical containers,
+ * Optional, OID references, and opaque adapter values; and the
+ * {@code SCHEMA_DEFINE} descriptor, durable catalog binding, and migration
+ * path bodies plus the checkpoint catalog entries that sit after the
+ * identity prefix storage frames. The scalar subset of ticket 12a is a
+ * strict byte-identical subset of this grammar.</p>
  *
  * <p><strong>Compatibility.</strong> Not compatibility API. It is
  * qualified-exported only to {@code ozimdb.internal.engine}. Its byte layouts
@@ -30,9 +30,8 @@
  * publishes nothing until the whole value has been validated.</p>
  *
  * <p><strong>Extension rules.</strong> The tag tables are closed for storage
- * major version 1. A tag outside the tables is fatal; a version-1 tag this
- * scalar grammar does not yet implement is rejected as
- * {@link org.ozim.db.internal.schema.codec.SchemaValueCodecFailure#OUTSIDE_SCALAR_GRAMMAR}
- * so ticket 12 can extend the grammar without changing a scalar byte.</p>
+ * major version 1. A tag outside the tables is fatal
+ * ({@link org.ozim.db.internal.schema.codec.SchemaValueCodecFailure#UNKNOWN_TAG});
+ * new tags require a new storage major, never an in-place redefinition.</p>
  */
 package org.ozim.db.internal.schema.codec;

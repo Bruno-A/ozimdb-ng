@@ -1,7 +1,7 @@
 package org.ozim.db.internal.schema.codec;
 
 /**
- * The closed failure taxonomy of the scalar schema and value codec.
+ * The closed failure taxonomy of the schema and value codec.
  *
  * <p>Each constant names a definitive outcome. The engine maps a decode failure
  * to {@code CORRUPTION_DETECTED} and an encode failure to the schema or
@@ -18,9 +18,6 @@ public enum SchemaValueCodecFailure {
 
     /** A tag or discriminator outside the version-1 tables was found. */
     UNKNOWN_TAG,
-
-    /** A version-1 tag this scalar grammar does not implement yet. */
-    OUTSIDE_SCALAR_GRAMMAR,
 
     /** Text is not strict BOM-free UTF-8, or contains an unpaired surrogate. */
     INVALID_TEXT,
@@ -54,6 +51,9 @@ public enum SchemaValueCodecFailure {
 
     /** Fields, enum names, or entries are unsorted or duplicated. */
     NONCANONICAL_ORDER,
+
+    /** SchemaType or IRValue recursion exceeds the hard nesting-depth limit of 256. */
+    NESTING_TOO_DEEP,
 
     /** A descriptor body violates a descriptor rule. */
     INVALID_DESCRIPTOR,

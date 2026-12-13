@@ -15,48 +15,25 @@ import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaType;
 
 /**
- * The scalar {@code IRValue} grammar of the version-1 codec.
+ * The scalar leaf grammar of the version-1 codec: the boolean, integral,
+ * floating, decimal, string, enum, UUID, and byte-array tag bodies.
  *
- * <p>Encoding canonicalises NaN and rejects values that cannot be represented in
- * their declared width or plain decimal form. Decoding validates the tag, the
- * width, the canonical form, and the value against the expected
- * {@code SchemaType} before returning anything.</p>
+ * <p>Encoding canonicalises NaN and rejects values that cannot be represented
+ * in their declared width or plain decimal form. Decoding validates the tag,
+ * the width, the canonical form, and the value against the expected
+ * {@code SchemaType} before returning anything. The recursive grammar around
+ * these leaves lives in {@code ValueCodec}; the temporal bodies live in
+ * {@code TemporalCodec}.</p>
  */
-final class ScalarValueCodec {
+final class ScalarLeafCodec {
 
     /** The text prefix a value may not start with. */
     private static final String BYTE_ORDER_MARK = "\uFEFF";
 
-    private ScalarValueCodec() {
+    private ScalarLeafCodec() {
     }
 
-    static byte[] encodeValue(IRValue value) {
-        Objects.requireNonNull(value, "IRValue cannot be null");
-        PayloadWriter writer = new PayloadWriter(32);
-        writeValue(writer, value);
-        return writer.toByteArray();
-    }
-
-    static IRValue decodeValue(byte[] encoded, SchemaType expectedType) {
-        Objects.requireNonNull(encoded, "Encoded IRValue cannot be null");
-        Objects.requireNonNull(expectedType, "Expected SchemaType cannot be null");
-        if (ValueFamily.of(expectedType) == null) {
-            throw CodecFailures.outsideScalarGrammar(
-                    "the SchemaType " + expectedType + " is outside the scalar grammar", null);
-        }
-        PayloadReader reader = new PayloadReader(encoded);
-        IRValue value = readValue(reader, expectedType);
-        if (reader.hasRemaining()) {
-            throw CodecFailures.trailingBytes(reader.position(), "a single scalar value");
-        }
-        return value;
-    }
-
-    static void writeValue(PayloadWriter writer, IRValue value) {
-        if (value instanceof IRValue.NullValue) {
-            writer.u8(0x00);
-            return;
-        }
+    static void writeScalar(PayloadWriter writer, IRValue value) {
         if (value instanceof IRValue.BooleanValue booleanValue) {
             writer.u8(0x01).u8(booleanValue.value() ? 1 : 0);
             return;
@@ -93,63 +70,21 @@ final class ScalarValueCodec {
             writeBlob(writer, bytes.value());
             return;
         }
-        throw CodecFailures.outsideScalarGrammar(
-                "the IRValue tag of " + value.getClass().getSimpleName() + " is outside the scalar grammar", null);
+        throw new IllegalStateException("Not a scalar value: " + value.getClass().getSimpleName());
     }
 
-    static IRValue readValue(PayloadReader reader, SchemaType expected) {
-        long offset = reader.position();
-        int tag = reader.u8();
-        ValueFamily family = ValueFamily.of(expected);
-        if (family == null) {
-            throw CodecFailures.outsideScalarGrammar(
-                    "the SchemaType " + expected + " is outside the scalar grammar", offset);
-        }
-        return switch (tag) {
-            case 0x00 -> readNull(expected, offset);
-            case 0x01 -> readBoolean(reader, family, offset);
-            case 0x02 -> readIntegral(reader, family, offset);
-            case 0x03 -> readFloating(reader, family, offset);
-            case 0x04 -> readDecimal(reader, family, offset);
-            case 0x05 -> readString(reader, family, offset);
-            case 0x06 -> readEnum(reader, family, offset);
-            case 0x07 -> readUuid(reader, family, offset);
-            case 0x08 -> readBytes(reader, family, offset);
-            case 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11 -> throw CodecFailures.outsideScalarGrammar(
-                    "the IRValue tag 0x" + CodecFailures.twoHex(tag) + " is outside the scalar grammar", offset);
-            default -> throw CodecFailures.unknownTag(tag, "a version-1 IRValue tag", offset);
-        };
+    static boolean isScalarValue(IRValue value) {
+        return value instanceof IRValue.BooleanValue
+                || value instanceof IRValue.IntegralValue
+                || value instanceof IRValue.FloatingValue
+                || value instanceof IRValue.DecimalValue
+                || value instanceof IRValue.StringValue
+                || value instanceof IRValue.EnumValue
+                || value instanceof IRValue.UuidValue
+                || value instanceof IRValue.BytesValue;
     }
 
-    static void writeText(PayloadWriter writer, String text) {
-        byte[] bytes = encodeText(text);
-        writer.u32(bytes.length).raw(bytes);
-    }
-
-    static String readText(PayloadReader reader) {
-        long offset = reader.position();
-        long length = reader.u32();
-        if (length > Integer.MAX_VALUE) {
-            throw CodecFailures.lengthOutOfRange("A text length exceeds the addressable range", offset);
-        }
-        byte[] bytes = reader.raw((int) length);
-        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
-        String text;
-        try {
-            text = decoder.decode(ByteBuffer.wrap(bytes)).toString();
-        } catch (CharacterCodingException exception) {
-            throw CodecFailures.invalidText(
-                    "Text must be strict UTF-8 without invalid or surrogate encodings", exception);
-        }
-        if (text.startsWith(BYTE_ORDER_MARK)) {
-            throw CodecFailures.invalidText("A text value must not begin with a byte-order mark", null);
-        }
-        return text;
-    }
-
-    private static IRValue readNull(SchemaType expected, long offset) {
+    static IRValue readNull(SchemaType expected, long offset) {
         if (expected instanceof SchemaType.PrimitiveType) {
             throw CodecFailures.failure(
                     SchemaValueCodecFailure.VALUE_TYPE_MISMATCH,
@@ -162,10 +97,10 @@ final class ScalarValueCodec {
         return IRValue.NullValue.INSTANCE;
     }
 
-    private static IRValue readBoolean(PayloadReader reader, ValueFamily family, long offset) {
-        if (family != ValueFamily.BOOLEAN) {
+    static IRValue readBoolean(PayloadReader reader, SchemaType expected, long offset) {
+        if (ValueFamily.of(expected) != ValueFamily.BOOLEAN) {
             throw CodecFailures.mismatch(
-                    "the boolean tag does not match the SchemaType family " + family, offset);
+                    "the boolean tag does not match the SchemaType family " + expected, offset);
         }
         long valueOffset = reader.position();
         int raw = reader.u8();
@@ -181,11 +116,12 @@ final class ScalarValueCodec {
         return new IRValue.BooleanValue(raw == 1);
     }
 
-    private static IRValue readIntegral(PayloadReader reader, ValueFamily family, long offset) {
-        IRValue.IntegralWidth width = family.integralWidth();
+    static IRValue readIntegral(PayloadReader reader, SchemaType expected, long offset) {
+        ValueFamily family = ValueFamily.of(expected);
+        IRValue.IntegralWidth width = family == null ? null : family.integralWidth();
         if (width == null) {
             throw CodecFailures.mismatch(
-                    "the integral tag does not match the SchemaType family " + family, offset);
+                    "the integral tag does not match the SchemaType family " + expected, offset);
         }
         long widthOffset = reader.position();
         int encodedWidth = reader.u8();
@@ -215,10 +151,11 @@ final class ScalarValueCodec {
         return new IRValue.IntegralValue(width, value);
     }
 
-    private static IRValue readFloating(PayloadReader reader, ValueFamily family, long offset) {
+    static IRValue readFloating(PayloadReader reader, SchemaType expected, long offset) {
+        ValueFamily family = ValueFamily.of(expected);
         if (family != ValueFamily.FLOAT && family != ValueFamily.DOUBLE) {
             throw CodecFailures.mismatch(
-                    "the floating tag does not match the SchemaType family " + family, offset);
+                    "the floating tag does not match the SchemaType family " + expected, offset);
         }
         long widthOffset = reader.position();
         int encodedWidth = reader.u8();
@@ -248,10 +185,11 @@ final class ScalarValueCodec {
         return new IRValue.FloatingValue(IRValue.FloatingWidth.DOUBLE, Double.longBitsToDouble(bits));
     }
 
-    private static IRValue readDecimal(PayloadReader reader, ValueFamily family, long offset) {
+    static IRValue readDecimal(PayloadReader reader, SchemaType expected, long offset) {
+        ValueFamily family = ValueFamily.of(expected);
         if (family != ValueFamily.BIG_DECIMAL && family != ValueFamily.BIG_INTEGER) {
             throw CodecFailures.mismatch(
-                    "the decimal tag does not match the SchemaType family " + family, offset);
+                    "the decimal tag does not match the SchemaType family " + expected, offset);
         }
         long kindOffset = reader.position();
         int encodedKind = reader.u8();
@@ -298,42 +236,74 @@ final class ScalarValueCodec {
         return new IRValue.DecimalValue(IRValue.DecimalKind.BIG_INTEGER, value);
     }
 
-    private static IRValue readString(PayloadReader reader, ValueFamily family, long offset) {
-        if (family != ValueFamily.STRING) {
+    static IRValue readString(PayloadReader reader, SchemaType expected, long offset) {
+        if (ValueFamily.of(expected) != ValueFamily.STRING) {
             throw CodecFailures.mismatch(
-                    "the string tag does not match the SchemaType family " + family, offset);
+                    "the string tag does not match the SchemaType family " + expected, offset);
         }
         return new IRValue.StringValue(readText(reader));
     }
 
-    private static IRValue readEnum(PayloadReader reader, ValueFamily family, long offset) {
-        if (family != ValueFamily.ENUM) {
+    static IRValue readEnum(PayloadReader reader, SchemaType expected, long offset) {
+        if (ValueFamily.of(expected) != ValueFamily.ENUM) {
             throw CodecFailures.mismatch(
-                    "the enum tag does not match the SchemaType family " + family, offset);
+                    "the enum tag does not match the SchemaType family " + expected, offset);
         }
         return new IRValue.EnumValue(readText(reader));
     }
 
-    private static IRValue readUuid(PayloadReader reader, ValueFamily family, long offset) {
-        if (family != ValueFamily.UUID) {
+    static IRValue readUuid(PayloadReader reader, SchemaType expected, long offset) {
+        if (ValueFamily.of(expected) != ValueFamily.UUID) {
             throw CodecFailures.mismatch(
-                    "the UUID tag does not match the SchemaType family " + family, offset);
+                    "the UUID tag does not match the SchemaType family " + expected, offset);
         }
         return new IRValue.UuidValue(new UUID(reader.u64(), reader.u64()));
     }
 
-    private static IRValue readBytes(PayloadReader reader, ValueFamily family, long offset) {
-        if (family != ValueFamily.BYTE_ARRAY) {
+    static IRValue readBytes(PayloadReader reader, SchemaType expected, long offset) {
+        if (ValueFamily.of(expected) != ValueFamily.BYTE_ARRAY) {
             throw CodecFailures.mismatch(
-                    "the byte-array tag does not match the SchemaType family " + family, offset);
+                    "the byte-array tag does not match the SchemaType family " + expected, offset);
         }
+        return new IRValue.BytesValue(readBlob(reader));
+    }
+
+    static byte[] readBlob(PayloadReader reader) {
         long lengthOffset = reader.position();
         long length = reader.u32();
         if (length > Integer.MAX_VALUE) {
             throw CodecFailures.lengthOutOfRange(
                     "A blob length exceeds the addressable range", lengthOffset);
         }
-        return new IRValue.BytesValue(reader.raw((int) length));
+        return reader.raw((int) length);
+    }
+
+    static void writeText(PayloadWriter writer, String text) {
+        byte[] bytes = encodeText(text);
+        writer.u32(bytes.length).raw(bytes);
+    }
+
+    static String readText(PayloadReader reader) {
+        long offset = reader.position();
+        long length = reader.u32();
+        if (length > Integer.MAX_VALUE) {
+            throw CodecFailures.lengthOutOfRange("A text length exceeds the addressable range", offset);
+        }
+        byte[] bytes = reader.raw((int) length);
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        String text;
+        try {
+            text = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException exception) {
+            throw CodecFailures.invalidText(
+                    "Text must be strict UTF-8 without invalid or surrogate encodings", exception);
+        }
+        if (text.startsWith(BYTE_ORDER_MARK)) {
+            throw CodecFailures.invalidText("A text value must not begin with a byte-order mark", null);
+        }
+        return text;
     }
 
     private static void writeIntegral(PayloadWriter writer, IRValue.IntegralValue integral) {
@@ -410,6 +380,7 @@ final class ScalarValueCodec {
     }
 
     private static byte[] encodeText(String text) {
+        Objects.requireNonNull(text, "Text cannot be null");
         if (text.startsWith(BYTE_ORDER_MARK)) {
             throw CodecFailures.invalidText("A text value must not begin with a byte-order mark", null);
         }

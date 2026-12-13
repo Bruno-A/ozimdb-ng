@@ -86,6 +86,87 @@ class SchemaDefinePayloadAcceptanceTest {
     }
 
     @Test
+    void theFullGrammarDescriptorPinsRecursiveTypesAdapterAndNestedVocabulary() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals(CodecVectors.FULL_GRAMMAR_SCHEMA_DEFINE, output.property("payload.fullgrammar"));
+            assertEquals("9", output.property("decode.fullgrammar.classId"));
+            assertEquals("636f6d2e6578616d706c652e4e6f6465", output.property("decode.fullgrammar.javaName"));
+            assertEquals("4", output.property("decode.fullgrammar.fields"));
+            assertEquals("1:63726561746564:27:-:0:", output.property("decode.fullgrammar.field0"));
+            assertEquals("2:74616773:5126:-:0:41,42", output.property("decode.fullgrammar.field1"));
+            assertEquals("3:6c696e6b73:5421400000000000000009:-:0:",
+                    output.property("decode.fullgrammar.field2"));
+            assertEquals("4:746f6b656e:32:62696e2d746f6b656e:3:",
+                    output.property("decode.fullgrammar.field3"));
+            assertEquals(
+                    CodecVectors.FULL_GRAMMAR_SCHEMA_DEFINE.substring(CodecVectors.SCHEMA_DEFINE_BODY_OFFSET),
+                    output.property("decode.fullgrammar.body"));
+        });
+    }
+
+    @Test
+    void descriptorsThatViolateTheRecursiveTypeRulesAreRejectedOnEncode() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.primitive-component"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.nested-opaque"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.nested-enum-no-vocabulary"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.vocabulary-without-enum"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.opaque-no-adapter"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.opaque-no-adapter"));
+        });
+    }
+
+    @Test
+    void bindingAndMigrationPathChangesRideTheSamePayloadGrammar() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals(CodecVectors.BINDING_ONLY_SCHEMA_DEFINE, output.property("payload.bindingonly"));
+            assertEquals("false", output.property("decode.bindingonly.descriptor.present"));
+            assertEquals("true", output.property("decode.bindingonly.binding.present"));
+            assertEquals("3", output.property("decode.bindingonly.binding.classId"));
+            assertEquals("1", output.property("decode.bindingonly.binding.targetVersion"));
+            assertEquals("636f6d2e6578616d706c652e52656e616d6564",
+                    output.property("decode.bindingonly.binding.javaName"));
+            assertEquals("0", output.property("decode.bindingonly.paths"));
+            assertEquals(CodecVectors.DESCRIPTOR_BINDING_PATHS_SCHEMA_DEFINE,
+                    output.property("payload.descriptorbindingpaths"));
+            assertEquals("true", output.property("decode.descriptorbindingpaths.descriptor.present"));
+            assertEquals("true", output.property("decode.descriptorbindingpaths.binding.present"));
+            assertEquals("absent", output.property("decode.descriptorbindingpaths.binding.javaName"));
+            assertEquals("2", output.property("decode.descriptorbindingpaths.paths"));
+            assertEquals("1->2:", output.property("decode.descriptorbindingpaths.path0"));
+            assertEquals("2->4:up-one:2->3,up-two:3->4",
+                    output.property("decode.descriptorbindingpaths.path1"));
+            assertEquals(
+                    CodecVectors.DESCRIPTOR_BINDING_PATHS_SCHEMA_DEFINE.substring(
+                            CodecVectors.SCHEMA_DEFINE_BODY_OFFSET),
+                    output.property("decode.descriptorbindingpaths.body"));
+        });
+    }
+
+    @Test
+    void checkpointMigrationPathEntriesUseKindThree() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("03" + "0000000000000003" + "00000002" + "00000004" + "00000002"
+                            + "00000006" + "75702d6f6e65" + "00000002" + "00000003"
+                            + "00000006" + "75702d74776f" + "00000003" + "00000004",
+                    output.property("checkpoint.path.entry"));
+            assertEquals("true", output.property("checkpoint.path.decoded.present"));
+            assertEquals("3", output.property("checkpoint.path.decoded.classId"));
+            assertEquals("2", output.property("checkpoint.path.decoded.from"));
+            assertEquals("4", output.property("checkpoint.path.decoded.to"));
+            assertEquals("2", output.property("checkpoint.path.decoded.steps"));
+        });
+    }
+
+    @Test
+    void pathsThatAreUnsortedOrDisjointAreRejectedOnEncode() {
+        IntegrityModes.each(result, (mode, output) -> {
+            assertEquals("NONCANONICAL_ORDER", output.property("encodeRejectDefine.paths-unsorted"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("encodeRejectDefine.paths-steps-not-adjacent"));
+        });
+    }
+
+    @Test
     void malformedDescriptorPayloadsAreRejected() {
         IntegrityModes.each(result, (mode, output) -> {
             assertEquals("INVALID_PAYLOAD_VERSION", output.property("rejectPayload.version"));
@@ -93,9 +174,10 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals("INVALID_IDENTITY", output.property("rejectPayload.class-id"));
             assertEquals("INVALID_IDENTITY", output.property("rejectPayload.schema-version"));
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.flags-zero"));
-            assertEquals("OUTSIDE_SCALAR_GRAMMAR", output.property("rejectPayload.flags-binding"));
-            assertEquals("OUTSIDE_SCALAR_GRAMMAR", output.property("rejectPayload.flags-migration"));
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.flags-unknown"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.paths-only-anchor"));
+            assertEquals("NONCANONICAL_ORDER", output.property("rejectPayload.paths-unsorted"));
+            assertEquals("NONCANONICAL_ORDER", output.property("rejectPayload.paths-duplicate"));
             assertEquals("RESERVED_BYTES_NONZERO", output.property("rejectPayload.flags-reserved"));
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.superclass-presence"));
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.java-name-presence"));
@@ -107,7 +189,7 @@ class SchemaDefinePayloadAcceptanceTest {
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.vocabulary-without-enum"));
             assertEquals("NONCANONICAL_ORDER", output.property("rejectPayload.unsorted-enum-names"));
             assertEquals("NONCANONICAL_ORDER", output.property("rejectPayload.duplicate-enum-names"));
-            assertEquals("OUTSIDE_SCALAR_GRAMMAR", output.property("rejectPayload.non-scalar-type"));
+            assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.nested-primitive-component"));
             assertEquals("UNKNOWN_TAG", output.property("rejectPayload.unknown-type"));
             assertEquals("INVALID_DESCRIPTOR", output.property("rejectPayload.adapter-presence"));
             assertEquals("INVALID_IDENTITY", output.property("rejectPayload.adapter-version-zero"));

@@ -1,6 +1,8 @@
 package org.ozim.db.internal.engine;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.ozim.db.api.Oid;
@@ -9,6 +11,8 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.codec.CheckpointSchemaEntry;
 import org.ozim.db.internal.schema.codec.DecodedObject;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.storage.log.HighWaterMarks;
@@ -23,7 +27,8 @@ final class CheckpointReplay {
 
     static Result replay(Checkpoint checkpoint) {
         Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
-        Map<ClassId, Binding> bindings = new TreeMap<>();
+        Map<ClassId, DurableCatalogBinding> bindings = new TreeMap<>();
+        Map<ClassId, List<DurableMigrationPath>> migrationPaths = new TreeMap<>();
         Map<Oid, IRObject> objects = new TreeMap<>();
         int expectedType = CheckpointBlock.TYPE_SCHEMA;
         int previousType = 0;
@@ -35,6 +40,10 @@ final class CheckpointReplay {
         int previousDescriptorVersion = 0;
         ClassId previousBindingClass = null;
         boolean bindingsStarted = false;
+        boolean pathsStarted = false;
+        ClassId previousPathClass = null;
+        int previousPathFrom = 0;
+        int previousPathTo = 0;
 
         for (CheckpointBlock.Frame frame : checkpoint.blocks()) {
             int type = frame.type();
@@ -61,9 +70,31 @@ final class CheckpointReplay {
                 if (type == CheckpointBlock.TYPE_SCHEMA) {
                     sawSchema = true;
                     for (CheckpointSchemaEntry entry : SchemaValueCodec.decodeCheckpointSchemaPayload(payload)) {
-                        if (entry.isDescriptor()) {
-                            if (bindingsStarted) {
-                                throw new LogReplay.ReplayCorruption("Checkpoint descriptors precede every current binding");
+                        if (entry.isPath()) {
+                            pathsStarted = true;
+                            ClassId pathClass = entry.migrationClassId();
+                            DurableMigrationPath path = entry.migrationPath();
+                            if (previousPathClass != null) {
+                                int comparison = pathClass.compareTo(previousPathClass);
+                                if (comparison == 0) {
+                                    comparison = Integer.compare(path.fromVersion(), previousPathFrom);
+                                }
+                                if (comparison == 0) {
+                                    comparison = Integer.compare(path.toVersion(), previousPathTo);
+                                }
+                                if (comparison <= 0) {
+                                    throw new LogReplay.ReplayCorruption(
+                                            "Checkpoint migration paths are unique and canonically ordered");
+                                }
+                            }
+                            migrationPaths.computeIfAbsent(pathClass, key -> new ArrayList<>()).add(path);
+                            previousPathClass = pathClass;
+                            previousPathFrom = path.fromVersion();
+                            previousPathTo = path.toVersion();
+                        } else if (entry.isDescriptor()) {
+                            if (bindingsStarted || pathsStarted) {
+                                throw new LogReplay.ReplayCorruption(
+                                        "Checkpoint descriptors precede every current binding and path");
                             }
                             SchemaDescriptor descriptor = entry.descriptor();
                             if (previousDescriptorClass != null
@@ -75,14 +106,18 @@ final class CheckpointReplay {
                                     .put(descriptor.schemaVersion(), descriptor);
                             previousDescriptorClass = descriptor.classId();
                             previousDescriptorVersion = descriptor.schemaVersion();
-                        } else {
+                        } else if (entry.isBinding()) {
+                            if (pathsStarted) {
+                                throw new LogReplay.ReplayCorruption(
+                                        "Checkpoint bindings precede every migration path");
+                            }
                             bindingsStarted = true;
                             ClassId classId = entry.bindingClassId();
                             if (previousBindingClass != null && classId.compareTo(previousBindingClass) <= 0) {
                                 throw new LogReplay.ReplayCorruption("Checkpoint bindings are unique and canonically ordered");
                             }
-                            bindings.put(classId, new Binding(
-                                    entry.bindingTargetVersion(), entry.bindingJavaBinaryName()));
+                            bindings.put(classId, new DurableCatalogBinding(
+                                    classId, entry.bindingTargetVersion(), entry.bindingJavaBinaryName()));
                             previousBindingClass = classId;
                         }
                     }
@@ -107,9 +142,11 @@ final class CheckpointReplay {
         if (!sawSchema || !sawIndex || !sawObject) {
             throw new LogReplay.ReplayCorruption("A checkpoint carries schema, index-definition, and object blocks");
         }
-        validate(checkpoint, descriptors, bindings, objects);
+        validate(checkpoint, descriptors, bindings, migrationPaths, objects);
         return new Result(
                 descriptors,
+                bindings,
+                migrationPaths,
                 objects,
                 checkpoint.header().transactionId(),
                 new HighWaterMarks(
@@ -122,7 +159,8 @@ final class CheckpointReplay {
     private static void validate(
             Checkpoint checkpoint,
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
-            Map<ClassId, Binding> bindings,
+            Map<ClassId, DurableCatalogBinding> bindings,
+            Map<ClassId, List<DurableMigrationPath>> migrationPaths,
             Map<Oid, IRObject> objects) {
         long descriptorCount = descriptors.values().stream().mapToLong(Map::size).sum();
         if (descriptorCount != checkpoint.header().schemaCount()
@@ -133,11 +171,25 @@ final class CheckpointReplay {
         if (!descriptors.keySet().equals(bindings.keySet())) {
             throw new LogReplay.ReplayCorruption("Every retained Class ID has exactly one current binding");
         }
-        for (Map.Entry<ClassId, Binding> entry : bindings.entrySet()) {
-            SchemaDescriptor target = descriptors.get(entry.getKey()).get(entry.getValue().targetVersion());
-            if (target == null || !java.util.Objects.equals(
-                    target.javaBinaryName(), entry.getValue().javaBinaryName())) {
+        for (DurableCatalogBinding binding : bindings.values()) {
+            SchemaDescriptor target = descriptors.get(binding.classId()).get(binding.targetVersion());
+            if (target == null) {
                 throw new LogReplay.ReplayCorruption("A checkpoint binding must name its retained target descriptor");
+            }
+        }
+        for (ClassId pathClass : migrationPaths.keySet()) {
+            if (!descriptors.containsKey(pathClass)) {
+                throw new LogReplay.ReplayCorruption(
+                        "A checkpoint migration path names a Class ID with no retained descriptor");
+            }
+        }
+        CatalogValidator.validate(descriptors, bindings);
+        for (List<DurableMigrationPath> paths : migrationPaths.values()) {
+            try {
+                SchemaValueCodec.requireValidMigrationPaths(paths);
+            } catch (SchemaValueCodecException exception) {
+                throw new LogReplay.ReplayCorruption(
+                        "Checkpoint migration paths are invalid: " + exception.getMessage(), exception);
             }
         }
         long greatestOid = objects.isEmpty() ? 0 : Collections.max(objects.keySet()).value();
@@ -151,12 +203,11 @@ final class CheckpointReplay {
         return classes != 0 ? classes : Integer.compare(leftVersion, rightVersion);
     }
 
-    private record Binding(int targetVersion, String javaBinaryName) {
-    }
-
     /** The frozen durable state and allocator anchors. */
     record Result(
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<ClassId, DurableCatalogBinding> catalogBindings,
+            Map<ClassId, List<DurableMigrationPath>> migrationPaths,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             HighWaterMarks highWaterMarks) {
@@ -167,6 +218,12 @@ final class CheckpointReplay {
                 descriptorCopy.put(entry.getKey(), Collections.unmodifiableMap(new TreeMap<>(entry.getValue())));
             }
             descriptors = Collections.unmodifiableMap(descriptorCopy);
+            catalogBindings = Collections.unmodifiableMap(new TreeMap<>(catalogBindings));
+            Map<ClassId, List<DurableMigrationPath>> pathCopy = new TreeMap<>();
+            for (Map.Entry<ClassId, List<DurableMigrationPath>> entry : migrationPaths.entrySet()) {
+                pathCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
+            }
+            migrationPaths = Collections.unmodifiableMap(pathCopy);
             objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         }
     }

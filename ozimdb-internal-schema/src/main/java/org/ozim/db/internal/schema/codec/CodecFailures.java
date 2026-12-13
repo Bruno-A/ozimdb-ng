@@ -33,16 +33,6 @@ final class CodecFailures {
                 null);
     }
 
-    static SchemaValueCodecException outsideScalarGrammar(String message, Long offset) {
-        return failure(
-                SchemaValueCodecFailure.OUTSIDE_SCALAR_GRAMMAR,
-                message + "; the scalar codec of ticket 12a does not implement it yet",
-                offset,
-                "a tag inside the scalar grammar",
-                null,
-                null);
-    }
-
     static SchemaValueCodecException trailingBytes(long offset, String structure) {
         return failure(
                 SchemaValueCodecFailure.TRAILING_BYTES,
@@ -145,6 +135,10 @@ final class CodecFailures {
     }
 
     static SchemaValueCodecException noncanonicalOrder(String message, long offset) {
+        return noncanonicalOrder(message, Long.valueOf(offset));
+    }
+
+    static SchemaValueCodecException noncanonicalOrder(String message, Long offset) {
         return failure(
                 SchemaValueCodecFailure.NONCANONICAL_ORDER,
                 message,
@@ -171,6 +165,16 @@ final class CodecFailures {
                 offset,
                 "a declared enum name",
                 name,
+                null);
+    }
+
+    static SchemaValueCodecException tooDeep(Long offset) {
+        return failure(
+                SchemaValueCodecFailure.NESTING_TOO_DEEP,
+                "SchemaType or IRValue recursion exceeds the hard nesting-depth limit of 256",
+                offset,
+                "a nesting depth of at most 256",
+                "a nesting depth above 256",
                 null);
     }
 

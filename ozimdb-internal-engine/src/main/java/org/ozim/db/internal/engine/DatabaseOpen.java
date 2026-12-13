@@ -150,6 +150,8 @@ final class DatabaseOpen {
         }
         DatabaseState state = DatabaseState.initial(
                 replay.descriptors(),
+                replay.catalogBindings(),
+                replay.migrationPaths(),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
                 chainHead(authority, scan, keys, profile, directory));

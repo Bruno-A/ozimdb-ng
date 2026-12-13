@@ -11,22 +11,23 @@ import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaType;
 
 /**
- * The version-1 scalar schema and value codec.
+ * The version-1 schema and value codec.
  *
  * <p>Encoding is all-or-nothing: a value that cannot be represented in its
  * canonical form fails before a byte is published. Decoding is all-or-nothing
  * too: every structure is validated against its enclosing payload and no
  * partially decoded descriptor, object, or value is returned.</p>
  *
- * <p>The scalar grammar of ticket 12a is a strict subset of the accepted version
- * 1 grammar. A version-1 tag outside that subset is rejected as
- * {@link SchemaValueCodecFailure#OUTSIDE_SCALAR_GRAMMAR}; a byte outside the
- * version-1 tables at all is rejected as
+ * <p>The scalar grammar of ticket 12a is a strict byte-identical subset of
+ * the accepted version-1 grammar implemented here; a byte outside the
+ * version-1 tables is rejected as
  * {@link SchemaValueCodecFailure#UNKNOWN_TAG}.</p>
  *
- * <p>The type table is in {@code SchemaTypeTags}, the value grammar in
- * {@code ScalarValueCodec}, and the descriptor and object grammar in
- * {@code PayloadCodec}; this class is the single public seam over them.</p>
+ * <p>The type table is in {@code SchemaTypeTags}, the scalar leaves in
+ * {@code ScalarLeafCodec}, the recursive value grammar in {@code ValueCodec},
+ * the temporal bodies in {@code TemporalCodec}, and the descriptor and object
+ * grammar in {@code PayloadCodec}; this class is the single public seam over
+ * them.</p>
  */
 public final class SchemaValueCodec {
 
@@ -34,58 +35,86 @@ public final class SchemaValueCodec {
     }
 
     /**
-     * Encodes one scalar {@code SchemaType} as its single version-1 tag byte.
+     * Encodes one {@code SchemaType} in the version-1 grammar: a scalar or
+     * temporal simple type is its single tag byte, a reference carries its
+     * target Class ID, and a container type carries its component types
+     * recursively.
      *
      * @param type the type
-     * @return the encoded tag
+     * @return the encoded type
      * @throws NullPointerException when {@code type} is null
-     * @throws SchemaValueCodecException with {@code OUTSIDE_SCALAR_GRAMMAR} when
-     *     the type is a temporal, container, reference, or opaque type, or with
-     *     {@code UNKNOWN_TAG} for the deprecated targetless OID-reference token
+     * @throws SchemaValueCodecException with {@code UNKNOWN_TAG} for the
+     *     deprecated targetless OID-reference token, or with
+     *     {@code NESTING_TOO_DEEP} beyond the hard nesting-depth limit of 256
      */
     public static byte[] encodeSchemaType(SchemaType type) {
         Objects.requireNonNull(type, "SchemaType cannot be null");
-        return new byte[] {(byte) SchemaTypeTags.tagOf(type)};
+        PayloadWriter writer = new PayloadWriter(16);
+        SchemaTypeTags.writeType(writer, type);
+        return writer.toByteArray();
     }
 
     /**
-     * Decodes exactly one scalar {@code SchemaType} tag.
+     * Decodes exactly one {@code SchemaType}.
      *
-     * @param encoded the encoded tag
+     * @param encoded the encoded type
      * @return the type
      * @throws NullPointerException when {@code encoded} is null
      * @throws SchemaValueCodecException with {@code UNKNOWN_TAG} for a byte
-     *     outside the version-1 tables, {@code OUTSIDE_SCALAR_GRAMMAR} for a
-     *     version-1 type outside the scalar grammar, or {@code TRAILING_BYTES}
-     *     when more than one byte is supplied
+     *     outside the version-1 tables, {@code NESTING_TOO_DEEP} beyond the hard
+     *     nesting-depth limit of 256, or {@code TRAILING_BYTES} when bytes
+     *     remain after the type
      */
     public static SchemaType decodeSchemaType(byte[] encoded) {
         Objects.requireNonNull(encoded, "Encoded SchemaType cannot be null");
         PayloadReader reader = new PayloadReader(encoded);
-        long offset = reader.position();
-        int tag = reader.u8();
-        SchemaType type = SchemaTypeTags.ofTag(tag, offset);
+        SchemaType type = SchemaTypeTags.readType(reader);
         if (reader.hasRemaining()) {
-            throw CodecFailures.trailingBytes(reader.position(), "a single SchemaType tag");
+            throw CodecFailures.trailingBytes(reader.position(), "a single SchemaType");
         }
         return type;
     }
 
     /**
-     * Encodes one scalar {@code IRValue}.
+     * Returns the temporal kind of a temporal simple type.
+     *
+     * @param type the schema type
+     * @return its temporal kind, or {@code null} when the type is not temporal
+     * @throws NullPointerException when {@code type} is null
+     */
+    public static IRValue.TemporalKind temporalKindOf(SchemaType type) {
+        Objects.requireNonNull(type, "SchemaType cannot be null");
+        return type instanceof SchemaType.SimpleType simple ? TemporalCodec.kindOfSimple(simple) : null;
+    }
+
+    /**
+     * Validates migration paths against the catalog rules: ascending source
+     * and target versions, unique paths, and step chains that meet exactly.
+     *
+     * @param paths the paths to validate
+     * @throws NullPointerException when {@code paths} is null
+     * @throws SchemaValueCodecException when a path rule is violated
+     */
+    public static void requireValidMigrationPaths(java.util.List<DurableMigrationPath> paths) {
+        Objects.requireNonNull(paths, "Migration paths cannot be null");
+        PayloadCodec.requireValidPaths(paths);
+    }
+
+    /**
+     * Encodes one {@code IRValue}.
      *
      * @param value the value
      * @return the encoded value
      * @throws NullPointerException when {@code value} is null
      * @throws SchemaValueCodecException when the value cannot be represented in
-     *     its canonical scalar form
+     *     its canonical form
      */
     public static byte[] encodeValue(IRValue value) {
-        return ScalarValueCodec.encodeValue(value);
+        return ValueCodec.encodeValue(value);
     }
 
     /**
-     * Decodes exactly one scalar {@code IRValue} against its declared type.
+     * Decodes exactly one {@code IRValue} against its declared type.
      *
      * @param encoded the encoded value
      * @param expectedType the declared field type
@@ -95,11 +124,12 @@ public final class SchemaValueCodec {
      *     match the declared type
      */
     public static IRValue decodeValue(byte[] encoded, SchemaType expectedType) {
-        return ScalarValueCodec.decodeValue(encoded, expectedType);
+        return ValueCodec.decodeValue(encoded, expectedType);
     }
 
     /**
-     * Encodes the body of one {@code SCHEMA_DEFINE} payload.
+     * Encodes the body of one {@code SCHEMA_DEFINE} payload carrying only a
+     * descriptor body.
      *
      * <p>The body starts at the change flags: the payload version prefix, Class
      * ID, and schema version are framed by the mutation log.</p>
@@ -107,22 +137,40 @@ public final class SchemaValueCodec {
      * @param descriptor the descriptor
      * @return the encoded body
      * @throws NullPointerException when {@code descriptor} is null
-     * @throws SchemaValueCodecException when a field type is outside the scalar
-     *     grammar or a descriptor rule is violated
+     * @throws SchemaValueCodecException when a descriptor rule is violated
      */
     public static byte[] encodeSchemaDefineBody(SchemaDescriptor descriptor) {
         return PayloadCodec.encodeSchemaDefineBody(descriptor);
     }
 
     /**
+     * Encodes the body of one {@code SCHEMA_DEFINE} payload from its change
+     * kinds. At least one of descriptor or binding must be present; migration
+     * paths ride along only with one of them. A {@code null} argument leaves
+     * its flag unset.
+     *
+     * @param descriptor the descriptor body, or {@code null} for a binding-only rename
+     * @param binding the catalog binding body, or {@code null} when unchanged
+     * @param migrationPaths the additive migration paths, or {@code null} when none are published
+     * @return the encoded body
+     * @throws NullPointerException when {@code migrationPaths} elements are null
+     * @throws SchemaValueCodecException when a change-body rule is violated
+     */
+    public static byte[] encodeSchemaDefineBody(
+            SchemaDescriptor descriptor, DurableCatalogBinding binding,
+            List<DurableMigrationPath> migrationPaths) {
+        return PayloadCodec.encodeSchemaDefineBody(descriptor, binding, migrationPaths);
+    }
+
+    /**
      * Decodes one complete {@code SCHEMA_DEFINE} payload.
      *
      * @param payload the payload bytes, including the version prefix and identity
-     * @return the descriptor
+     * @return every change body the payload carries
      * @throws NullPointerException when {@code payload} is null
      * @throws SchemaValueCodecException when the payload is malformed
      */
-    public static SchemaDescriptor decodeSchemaDefinePayload(byte[] payload) {
+    public static DecodedSchemaDefine decodeSchemaDefinePayload(byte[] payload) {
         return PayloadCodec.decodeSchemaDefinePayload(payload);
     }
 
@@ -137,7 +185,7 @@ public final class SchemaValueCodec {
      * @return the encoded body
      * @throws NullPointerException when an argument is null
      * @throws SchemaValueCodecException when the object does not match the
-     *     descriptor or a value is outside the scalar grammar
+     *     descriptor or a value violates a descriptor rule
      */
     public static byte[] encodeObjectPutBody(IRObject object, SchemaDescriptor descriptor) {
         return PayloadCodec.encodeObjectPutBody(object, descriptor);
@@ -203,12 +251,24 @@ public final class SchemaValueCodec {
     /**
      * Encodes one tagged checkpoint current {@code CatalogBindingFull} entry.
      *
-     * @param current the current descriptor of the bound Class ID
+     * @param binding the current durable catalog binding
      * @return the encoded entry
-     * @throws NullPointerException when the descriptor is null
+     * @throws NullPointerException when the binding is null
      */
-    public static byte[] encodeCheckpointBinding(SchemaDescriptor current) {
-        return CheckpointPayloadCodec.encodeBinding(current);
+    public static byte[] encodeCheckpointBinding(DurableCatalogBinding binding) {
+        return CheckpointPayloadCodec.encodeBinding(binding);
+    }
+
+    /**
+     * Encodes one tagged checkpoint {@code MigrationPathFull} entry.
+     *
+     * @param classId the Class ID the path belongs to
+     * @param path the retained migration path
+     * @return the encoded entry
+     * @throws NullPointerException when an argument is null
+     */
+    public static byte[] encodeCheckpointMigrationPath(ClassId classId, DurableMigrationPath path) {
+        return CheckpointPayloadCodec.encodePath(classId, path);
     }
 
     /**

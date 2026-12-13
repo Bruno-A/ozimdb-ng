@@ -12,6 +12,8 @@ import org.ozim.db.api.Oid;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.storage.log.HighWaterMarks;
 import org.ozim.db.internal.storage.publication.Checkpoint;
@@ -253,9 +255,13 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 schemaCount++;
             }
         }
-        for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : state.descriptors().entrySet()) {
-            SchemaDescriptor current = entry.getValue().get(state.currentVersion(entry.getKey()));
-            schemaEntries.add(SchemaValueCodec.encodeCheckpointBinding(current));
+        for (DurableCatalogBinding binding : state.catalogBindings().values()) {
+            schemaEntries.add(SchemaValueCodec.encodeCheckpointBinding(binding));
+        }
+        for (Map.Entry<ClassId, List<DurableMigrationPath>> entry : state.migrationPaths().entrySet()) {
+            for (DurableMigrationPath path : entry.getValue()) {
+                schemaEntries.add(SchemaValueCodec.encodeCheckpointMigrationPath(entry.getKey(), path));
+            }
         }
         List<byte[]> objectEntries = new ArrayList<>();
         for (Map.Entry<Oid, IRObject> entry : state.objects().entrySet()) {

@@ -29,11 +29,12 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.FieldSelection;
-import org.ozim.db.internal.schema.runtime.ScalarSchemaRuntime;
+import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 import org.ozim.db.internal.storage.log.AbortReason;
 import org.ozim.db.internal.storage.log.CommitRequest;
 import org.ozim.db.internal.storage.log.LogTransaction;
@@ -69,6 +70,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final TransactionId transactionId;
 
     private final Map<ClassId, SchemaDescriptor> stagedDescriptors = new TreeMap<>();
+    private final Map<ClassId, DurableCatalogBinding> stagedCatalogBindings = new TreeMap<>();
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
     private final Map<Class<?>, ClassId> stagedRuntimeBindings = new LinkedHashMap<>();
     private final Map<Oid, IRObject> stagedPuts = new TreeMap<>();
@@ -194,14 +196,17 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (classId == null) {
             throw EngineFailures.classNotRegistered("persist", type);
         }
-        int version = currentVersion(classId);
-        SchemaDescriptor descriptor = requireDescriptor(classId, version);
-        ClassBinding binding = requireBinding(classId);
-        IRObject object = capture(root, descriptor, binding);
-        Oid oid = Oid.of(logTransaction.allocateOid());
-        stagedPuts.put(oid, object);
-        loaded.put(oid, root);
-        identity.put(root, oid);
+        WriteCaptureContext session = new WriteCaptureContext(this);
+        Oid oid;
+        try {
+            oid = SchemaRuntime.captureGraph(root, session);
+        } catch (SchemaException exception) {
+            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
+                rollbackOnly = true;
+            }
+            throw exception;
+        }
+        session.merge();
         return oid;
     }
 
@@ -229,12 +234,16 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (attached != null && !attached.equals(oid)) {
             throw EngineFailures.ambiguousAttachment(database.directory(), database.databaseUuid(), id(), attached);
         }
-        SchemaDescriptor descriptor = requireDescriptor(existing.classId(), existing.schemaVersion());
-        ClassBinding binding = requireBinding(existing.classId());
-        IRObject captured = capture(replacement, descriptor, binding);
-        stagedPuts.put(oid, captured);
-        loaded.put(oid, replacement);
-        identity.put(replacement, oid);
+        WriteCaptureContext session = new WriteCaptureContext(this);
+        try {
+            SchemaRuntime.captureGraph(replacement, oid, session);
+        } catch (SchemaException exception) {
+            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
+                rollbackOnly = true;
+            }
+            throw exception;
+        }
+        session.merge();
     }
 
     @Override
@@ -353,164 +362,48 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     SchemaRegistration register(SchemaDefinition... definitions) {
-        requireActive("register");
-        requireWritable();
-        if (definitions == null || definitions.length == 0) {
-            throw new IllegalArgumentException("A schema registration requires at least one definition");
-        }
-        List<PlannedRegistration> plans = new ArrayList<>(definitions.length);
-        Set<Class<?>> types = new HashSet<>();
-        Set<ClassId> claimed = new HashSet<>();
-        long nextClassId = maximumClassId();
-        for (SchemaDefinition definition : definitions) {
-            if (definition == null) {
-                throw new IllegalArgumentException("A schema definition cannot be null");
-            }
-            Class<?> type = ApiInternals.schemaDefinitionType(definition);
-            if (!types.add(type)) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", null, null, "The type " + type.getTypeName() + " is registered more than once");
-            }
-            ClassId classId = resolveRegistrationClassId(definition, type, claimed, nextClassId);
-            if (!claimed.add(classId)) {
+        return new SchemaRegistrar(this).register(definitions);
+    }
+
+    DatabaseState baseState() {
+        return base;
+    }
+
+    java.util.Set<ClassId> stagedClassIds() {
+        return new java.util.TreeSet<>(stagedDescriptors.keySet());
+    }
+
+    void stageRegistration(
+            ClassId classId, Class<?> type, SchemaDescriptor descriptor, ClassBinding binding,
+            boolean newDescriptor) {
+        if (newDescriptor) {
+            SchemaDescriptor clash = stagedDescriptors.putIfAbsent(classId, descriptor);
+            if (clash != null && !clash.equals(descriptor)) {
                 throw EngineFailures.invalidSchemaDefinition(
                         "register", classId, null,
-                        "Two definitions of this registration resolve to the same Class ID");
+                        "The Class ID is staged with a different descriptor");
             }
-            nextClassId = Math.max(nextClassId, classId.value());
-            List<FieldSelection> selections = selections(definition, classId);
-            SchemaDescriptor existing = descriptor(classId, currentVersion(classId));
-            SchemaDescriptor descriptor = ScalarSchemaRuntime.resolve(type, classId, existing, selections);
-            ClassBinding binding = ScalarSchemaRuntime.bind(type, descriptor, selections);
-            plans.add(new PlannedRegistration(type, classId, existing == null, descriptor, binding));
-        }
-
-        Map<Class<?>, ClassId> bindings = new LinkedHashMap<>();
-        for (PlannedRegistration plan : plans) {
-            if (plan.newDescriptor) {
-                SchemaDescriptor clash = stagedDescriptors.putIfAbsent(plan.classId, plan.descriptor);
-                if (clash != null && !clash.equals(plan.descriptor)) {
-                    throw EngineFailures.invalidSchemaDefinition(
-                            "register", plan.classId, null,
-                            "The Class ID is staged with a different descriptor");
-                }
+            if (clash == null) {
+                stagedCatalogBindings.put(classId, new DurableCatalogBinding(
+                        classId, descriptor.schemaVersion(), descriptor.javaBinaryName()));
             }
-            stagedBindings.put(plan.classId, plan.binding);
-            stagedRuntimeBindings.put(plan.type, plan.classId);
-            bindings.put(plan.type, plan.classId);
         }
-        return ApiInternals.schemaRegistration(bindings);
+        stagedBindings.put(classId, binding);
+        stagedRuntimeBindings.put(type, classId);
     }
 
-    private List<FieldSelection> selections(SchemaDefinition definition, ClassId classId) {
-        int unsupported = ApiInternals.schemaDefinitionAdapterCount(definition)
-                + ApiInternals.schemaDefinitionRenameCount(definition)
-                + ApiInternals.schemaDefinitionMigrationCount(definition);
-        if (unsupported > 0) {
-            throw EngineFailures.invalidSchemaDefinition(
-                    "register", classId, null,
-                    "Adapter, rename, and migration declarations arrive with later tickets; "
-                            + "the scalar tracer accepts persisted field selections only");
-        }
-        List<FieldSelection> selections = new ArrayList<>();
-        Set<String> names = new HashSet<>();
-        int count = ApiInternals.schemaDefinitionFieldCount(definition);
-        for (int index = 0; index < count; index++) {
-            FieldId fieldId = ApiInternals.schemaDefinitionFieldId(definition, index);
-            Field field = ApiInternals.schemaDefinitionField(definition, index);
-            FieldAccessor<?, ?> accessor = ApiInternals.schemaDefinitionAccessor(definition, index);
-            if (field == null) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, fieldId,
-                        "An accessor-only selection is a record component; record support arrives with ticket 13. "
-                                + "Declare the persisted POJO field with field(Field, FieldAccessor).");
-            }
-            if (!names.add(field.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, fieldId,
-                        "The field " + field.getName() + " is selected more than once");
-            }
-            selections.add(new FieldSelection(fieldId, field, accessor));
-        }
-        int transientCount = ApiInternals.schemaDefinitionTransientCount(definition);
-        for (int index = 0; index < transientCount; index++) {
-            Field transientField = ApiInternals.schemaDefinitionTransientField(definition, index);
-            if (transientField == null) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
-                        "An accessor-only transientField is invalid in the MVP; declare the backing field");
-            }
-            if (names.contains(transientField.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
-                        "The field " + transientField.getName() + " is both persisted and transient");
-            }
-        }
-        return selections;
+    Oid allocateOid() {
+        return Oid.of(logTransaction.allocateOid());
     }
 
-    private ClassId resolveRegistrationClassId(
-            SchemaDefinition definition, Class<?> type, Set<ClassId> claimed, long nextClassId) {
-        ClassId requested = ApiInternals.schemaDefinitionClassId(definition);
-        if (requested != null) {
-            SchemaDescriptor existing = descriptor(requested, currentVersion(requested));
-            if (existing != null && !Objects.equals(existing.javaBinaryName(), type.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", requested, null,
-                        "The Class ID is already bound to " + existing.javaBinaryName());
-            }
-            return requested;
-        }
-        ClassId bound = resolveClassId(type);
-        if (bound != null) {
-            return bound;
-        }
-        ClassId byName = uniqueClassIdByName(type, claimed);
-        if (byName != null) {
-            return byName;
-        }
-        long candidate = nextClassId;
-        while (classIdExists(ClassId.of(candidate + 1)) || claimed.contains(ClassId.of(candidate + 1))) {
-            candidate++;
-        }
-        return ClassId.of(candidate + 1);
+    Oid attachedOid(Object instance) {
+        return identity.get(instance);
     }
 
-    private ClassId uniqueClassIdByName(Class<?> type, Set<ClassId> claimed) {
-        ClassId match = null;
-        for (ClassId classId : allClassIds()) {
-            if (claimed.contains(classId)) {
-                continue;
-            }
-            SchemaDescriptor descriptor = descriptor(classId, currentVersion(classId));
-            if (descriptor != null && type.getName().equals(descriptor.javaBinaryName())) {
-                if (match != null) {
-                    throw EngineFailures.invalidSchemaDefinition(
-                            "register", classId, null,
-                            "More than one Class ID retains the Java binary name " + type.getName());
-                }
-                match = classId;
-            }
-        }
-        return match;
-    }
-
-    private Set<ClassId> allClassIds() {
-        Set<ClassId> classIds = new TreeSet<>(base.descriptors().keySet());
-        classIds.addAll(stagedDescriptors.keySet());
-        return classIds;
-    }
-
-    private boolean classIdExists(ClassId classId) {
-        return base.descriptors().containsKey(classId) || stagedDescriptors.containsKey(classId);
-    }
-
-    private long maximumClassId() {
-        long maximum = base.maximumClassId();
-        for (ClassId classId : stagedDescriptors.keySet()) {
-            maximum = Math.max(maximum, classId.value());
-        }
-        return maximum;
+    void stageCaptured(Object instance, Oid oid, IRObject object) {
+        stagedPuts.put(oid, object);
+        identity.put(instance, oid);
+        loaded.put(oid, instance);
     }
 
     private List<MutationRecord> mutations() {
@@ -520,7 +413,8 @@ final class EngineWriteTransaction implements WriteTransaction {
             records.add(new MutationRecord.SchemaDefine(
                     descriptor.classId().value(),
                     descriptor.schemaVersion(),
-                    SchemaValueCodec.encodeSchemaDefineBody(descriptor)));
+                    SchemaValueCodec.encodeSchemaDefineBody(
+                            descriptor, stagedCatalogBindings.get(entry.getKey()), null)));
         }
         Set<Oid> oids = new TreeSet<>(stagedPuts.keySet());
         oids.addAll(stagedDeletes.keySet());
@@ -553,6 +447,8 @@ final class EngineWriteTransaction implements WriteTransaction {
             descriptors.computeIfAbsent(entry.getKey(), key -> new TreeMap<>())
                     .put(descriptor.schemaVersion(), descriptor);
         }
+        Map<ClassId, DurableCatalogBinding> catalogBindings = new TreeMap<>(base.catalogBindings());
+        catalogBindings.putAll(stagedCatalogBindings);
         Map<ClassId, ClassBinding> bindings = new LinkedHashMap<>(base.bindings());
         bindings.putAll(stagedBindings);
         Map<Class<?>, ClassId> runtimeBindings = new LinkedHashMap<>(base.runtimeBindings());
@@ -562,6 +458,8 @@ final class EngineWriteTransaction implements WriteTransaction {
         objects.putAll(stagedPuts);
         return new DatabaseState(
                 descriptors,
+                catalogBindings,
+                base.migrationPaths(),
                 bindings,
                 runtimeBindings,
                 objects,
@@ -575,7 +473,23 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        Object hydrated = ScalarSchemaRuntime.hydrate(object, descriptor, binding);
+        SchemaRuntime.HydrationContext hydration = new SchemaRuntime.HydrationContext() {
+            @Override
+            public IRObject objectOf(Oid candidate) {
+                return visibleObject(candidate);
+            }
+
+            @Override
+            public SchemaDescriptor descriptorOf(ClassId candidateClassId, int version) {
+                return descriptor(candidateClassId, version);
+            }
+
+            @Override
+            public ClassBinding bindingOf(ClassId candidateClassId) {
+                return binding(candidateClassId);
+            }
+        };
+        Object hydrated = SchemaRuntime.hydrateGraph(oid, hydration);
         if (!type.isInstance(hydrated)) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }
@@ -595,12 +509,12 @@ final class EngineWriteTransaction implements WriteTransaction {
         return base.object(oid);
     }
 
-    private ClassId resolveClassId(Class<?> type) {
+    ClassId resolveClassId(Class<?> type) {
         ClassId staged = stagedRuntimeBindings.get(type);
         return staged != null ? staged : base.classId(type);
     }
 
-    private SchemaDescriptor descriptor(ClassId classId, int version) {
+    SchemaDescriptor descriptor(ClassId classId, int version) {
         SchemaDescriptor staged = stagedDescriptors.get(classId);
         if (staged != null && staged.schemaVersion() == version) {
             return staged;
@@ -608,12 +522,12 @@ final class EngineWriteTransaction implements WriteTransaction {
         return base.descriptor(classId, version);
     }
 
-    private int currentVersion(ClassId classId) {
+    int currentVersion(ClassId classId) {
         SchemaDescriptor staged = stagedDescriptors.get(classId);
         return staged != null ? staged.schemaVersion() : base.currentVersion(classId);
     }
 
-    private ClassBinding binding(ClassId classId) {
+    ClassBinding binding(ClassId classId) {
         ClassBinding staged = stagedBindings.get(classId);
         return staged != null ? staged : base.binding(classId);
     }
@@ -624,25 +538,6 @@ final class EngineWriteTransaction implements WriteTransaction {
             throw new IllegalStateException("No retained descriptor for Class ID " + classId + " version " + version);
         }
         return descriptor;
-    }
-
-    private ClassBinding requireBinding(ClassId classId) {
-        ClassBinding binding = binding(classId);
-        if (binding == null) {
-            throw new IllegalStateException("No runtime binding exists for Class ID " + classId + "; register the class explicitly");
-        }
-        return binding;
-    }
-
-    private IRObject capture(Object root, SchemaDescriptor descriptor, ClassBinding binding) {
-        try {
-            return ScalarSchemaRuntime.capture(root, descriptor, binding);
-        } catch (SchemaException exception) {
-            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
-                rollbackOnly = true;
-            }
-            throw exception;
-        }
     }
 
     private RuntimeException mapFailure(MutationLogException failure, TransactionId transactionId, String message) {

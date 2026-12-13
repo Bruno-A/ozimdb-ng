@@ -1,12 +1,15 @@
 /**
- * The scalar runtime binding and hydration surface of the schema milestone.
+ * The schema runtime binding, registration, capture, and hydration surface.
  *
  * <p>Registration turns one explicit {@code SchemaDefinition} into a durable
- * {@code SchemaDescriptor} plus a runtime binding of accessors. Capture reads a
- * mutable POJO through those accessors, and hydration constructs a fresh POJO
- * shell and writes its persisted fields. Only scalar leaves and no-arg POJOs are
- * supported here: references, containers, records, adapters, renames, and
- * migration paths arrive with their own tickets.</p>
+ * {@code SchemaDescriptor} plus a runtime binding of accessors, resolving
+ * recursive types, flattened superclass fields, and adapter identities
+ * against the retained catalog and the same registration batch. Capture
+ * reads a managed graph through those bindings into class-independent
+ * intermediate objects; hydration constructs fresh shells, fills them
+ * through the exact backing fields, and restores shared and cyclic identity.
+ * Records arrive with ticket 13, renames and schema evolution with ticket
+ * 16, and migration execution with ticket 17.</p>
  *
  * <p>This package is qualified-exported to {@code ozimdb.internal.engine} only.
  * It never declares or relies on an {@code opens} directive; a named-module

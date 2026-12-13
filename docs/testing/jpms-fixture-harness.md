@@ -35,11 +35,12 @@ path, which is the fast way to exercise a scenario while building it:
 ./gradlew runFixture -Pfixture=crash -Pargs="NONE tx-begin-force-before run"
 ```
 
-The fixture names are `checkpoint`, `creation`, `crash`, `lease`, `recovery`,
-`swmr`, and `tracer`. The workspace directory becomes the fixture's first
-argument, exactly as in a test — and for the fixtures whose first argument is a
-database directory (`checkpoint`, `creation`, `lease`, `recovery`, `swmr`,
-`tracer`), the first argument is `<workspace>/database`, which does not exist
+The fixture names are `checkpoint`, `creation`, `crash`, `graphschema`, `lease`,
+`recovery`, `swmr`, and `tracer`. The workspace directory becomes the fixture's
+first argument, exactly as in a test — and for the fixtures whose first argument
+is a database directory (`checkpoint`, `creation`, `graphschema`, `lease`,
+`recovery`, `swmr`, `tracer`), the first argument is `<workspace>/database`,
+which does not exist
 yet, because open creates the database directory (see the directory contract
 below). The crash fixture is the exception: it takes the workspace root and
 creates its own case directories under it. The task clears the workspace

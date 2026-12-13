@@ -58,11 +58,98 @@ final class PayloadCodec {
     }
 
     static byte[] encodeSchemaDefineBody(SchemaDescriptor descriptor) {
-        Objects.requireNonNull(descriptor, "SchemaDescriptor cannot be null");
+        return encodeSchemaDefineBody(descriptor, null, null);
+    }
+
+    static byte[] encodeSchemaDefineBody(
+            SchemaDescriptor descriptor, DurableCatalogBinding binding,
+            List<DurableMigrationPath> migrationPaths) {
+        if (descriptor == null && binding == null) {
+            throw CodecFailures.invalidDescriptor(
+                    "A SCHEMA_DEFINE carrying migration paths also carries a descriptor or a binding",
+                    null, null);
+        }
+        if (descriptor != null && binding != null
+                && (!descriptor.classId().equals(binding.classId())
+                        || descriptor.schemaVersion() != binding.targetVersion())) {
+            throw CodecFailures.invalidDescriptor(
+                    "A descriptor and its catalog binding in one SCHEMA_DEFINE target the same version",
+                    null, null);
+        }
+        if (migrationPaths != null) {
+            if (migrationPaths.isEmpty()) {
+                throw CodecFailures.invalidDescriptor(
+                        "A SCHEMA_DEFINE migration-path flag carries at least one path", null, null);
+            }
+            requireValidPaths(migrationPaths);
+        }
+        int flags = (descriptor != null ? CHANGE_FLAG_DESCRIPTOR : 0)
+                | (binding != null ? CHANGE_FLAG_BINDING : 0)
+                | (migrationPaths != null ? CHANGE_FLAG_MIGRATION_PATHS : 0);
         PayloadWriter writer = new PayloadWriter(128);
-        writer.u16(CHANGE_FLAG_DESCRIPTOR).u16(0);
-        writeDescriptorBody(writer, descriptor);
+        writer.u16(flags).u16(0);
+        if (descriptor != null) {
+            writeDescriptorBody(writer, descriptor);
+        }
+        if (binding != null) {
+            writeBindingBody(writer, binding);
+        }
+        if (migrationPaths != null) {
+            writer.u32(migrationPaths.size());
+            for (DurableMigrationPath path : migrationPaths) {
+                writeMigrationPathBody(writer, path);
+            }
+        }
         return writer.toByteArray();
+    }
+
+    static void writeBindingBody(PayloadWriter writer, DurableCatalogBinding binding) {
+        if (binding.javaBinaryName() == null) {
+            writer.u8(OPTION_ABSENT);
+        } else {
+            writer.u8(OPTION_PRESENT);
+            ScalarLeafCodec.writeText(writer, binding.javaBinaryName());
+        }
+    }
+
+    static void writeMigrationPathBody(PayloadWriter writer, DurableMigrationPath path) {
+        writer.u32(path.fromVersion()).u32(path.toVersion()).u32(path.steps().size());
+        for (DurableMigrationStep step : path.steps()) {
+            ScalarLeafCodec.writeText(writer, step.upcasterId());
+            writer.u32(step.fromVersion()).u32(step.toVersion());
+        }
+    }
+
+    static void requireValidPaths(List<DurableMigrationPath> paths) {
+        DurableMigrationPath previous = null;
+        for (DurableMigrationPath path : paths) {
+            if (previous != null) {
+                int comparison = Integer.compare(path.fromVersion(), previous.fromVersion());
+                if (comparison == 0) {
+                    comparison = Integer.compare(path.toVersion(), previous.toVersion());
+                }
+                if (comparison <= 0) {
+                    throw CodecFailures.noncanonicalOrder(
+                            "Migration paths are sorted by source and target version and unique", null);
+                }
+            }
+            int expectedFrom = path.fromVersion();
+            for (DurableMigrationStep step : path.steps()) {
+                if (step.fromVersion() != expectedFrom) {
+                    throw CodecFailures.invalidDescriptor(
+                            "Migration steps must meet exactly: a step starts at version "
+                                    + expectedFrom + " but starts at " + step.fromVersion(),
+                            null, null);
+                }
+                expectedFrom = step.toVersion();
+            }
+            if (!path.steps().isEmpty() && expectedFrom != path.toVersion()) {
+                throw CodecFailures.invalidDescriptor(
+                        "Migration steps must end at the path target version " + path.toVersion(),
+                        null, null);
+            }
+            previous = path;
+        }
     }
 
     static void writeDescriptorBody(PayloadWriter writer, SchemaDescriptor descriptor) {
@@ -75,7 +162,7 @@ final class PayloadCodec {
             writer.u8(OPTION_ABSENT);
         } else {
             writer.u8(OPTION_PRESENT);
-            ScalarValueCodec.writeText(writer, descriptor.javaBinaryName());
+            ScalarLeafCodec.writeText(writer, descriptor.javaBinaryName());
         }
         writer.u32(descriptor.fields().size());
         for (FieldDescriptor field : descriptor.fields()) {
@@ -83,11 +170,11 @@ final class PayloadCodec {
         }
     }
 
-    static SchemaDescriptor decodeSchemaDefinePayload(byte[] payload) {
+    static DecodedSchemaDefine decodeSchemaDefinePayload(byte[] payload) {
         Objects.requireNonNull(payload, "Encoded SCHEMA_DEFINE payload cannot be null");
         PayloadReader reader = new PayloadReader(payload);
         requirePayloadPrefix(reader);
-        long classId = readPositiveIdentity(reader, "Class ID");
+        long classIdValue = readPositiveIdentity(reader, "Class ID");
         int schemaVersion = readPositiveVersion(reader, "schema version");
         long flagsOffset = reader.position();
         int changeFlags = reader.u16();
@@ -100,10 +187,13 @@ final class PayloadCodec {
                     "0x" + Integer.toHexString(changeFlags),
                     null);
         }
-        if ((changeFlags & (CHANGE_FLAG_BINDING | CHANGE_FLAG_MIGRATION_PATHS)) != 0) {
-            throw CodecFailures.outsideScalarGrammar(
-                    "a SCHEMA_DEFINE carrying catalog bindings or migration paths is outside the scalar grammar",
-                    flagsOffset);
+        boolean hasDescriptor = (changeFlags & CHANGE_FLAG_DESCRIPTOR) != 0;
+        boolean hasBinding = (changeFlags & CHANGE_FLAG_BINDING) != 0;
+        boolean hasPaths = (changeFlags & CHANGE_FLAG_MIGRATION_PATHS) != 0;
+        if (hasPaths && !hasDescriptor && !hasBinding) {
+            throw CodecFailures.invalidDescriptor(
+                    "A SCHEMA_DEFINE carrying migration paths also carries a descriptor or a binding",
+                    flagsOffset, null);
         }
         long reservedOffset = reader.position();
         if (reader.u16() != 0) {
@@ -115,11 +205,89 @@ final class PayloadCodec {
                     "non-zero",
                     null);
         }
-        SchemaDescriptor descriptor = readDescriptorBody(reader, ClassId.of(classId), schemaVersion);
+        ClassId classId = ClassId.of(classIdValue);
+        SchemaDescriptor descriptor = hasDescriptor
+                ? readDescriptorBody(reader, classId, schemaVersion)
+                : null;
+        DurableCatalogBinding binding = hasBinding ? readBindingBody(reader, classId, schemaVersion) : null;
+        List<DurableMigrationPath> migrationPaths = hasPaths ? readMigrationPaths(reader) : List.of();
         if (reader.hasRemaining()) {
             throw CodecFailures.trailingBytes(reader.position(), "a SCHEMA_DEFINE payload");
         }
-        return descriptor;
+        try {
+            return new DecodedSchemaDefine(classId, schemaVersion, descriptor, binding, migrationPaths);
+        } catch (IllegalArgumentException exception) {
+            throw CodecFailures.invalidDescriptor(
+                    "The SCHEMA_DEFINE change bodies violate a catalog rule", null, exception);
+        }
+    }
+
+    private static DurableCatalogBinding readBindingBody(
+            PayloadReader reader, ClassId classId, int schemaVersion) {
+        String javaBinaryName = null;
+        if (readPresence(reader, "Java binary name") == OPTION_PRESENT) {
+            javaBinaryName = ScalarLeafCodec.readText(reader);
+        }
+        return new DurableCatalogBinding(classId, schemaVersion, javaBinaryName);
+    }
+
+    private static List<DurableMigrationPath> readMigrationPaths(PayloadReader reader) {
+        long countOffset = reader.position();
+        long count = reader.u32();
+        if (count == 0) {
+            throw CodecFailures.invalidDescriptor(
+                    "A SCHEMA_DEFINE migration-path flag carries at least one path",
+                    countOffset, null);
+        }
+        if (count > Integer.MAX_VALUE || count > reader.remaining() / 12) {
+            throw CodecFailures.lengthOutOfRange(
+                    "The migration path count does not fit the enclosing payload", countOffset);
+        }
+        List<DurableMigrationPath> paths = new ArrayList<>((int) count);
+        for (long index = 0; index < count; index++) {
+            paths.add(readMigrationPathBody(reader));
+        }
+        requireValidPaths(paths);
+        return List.copyOf(paths);
+    }
+
+    static DurableMigrationPath readMigrationPathBody(PayloadReader reader) {
+        int fromVersion = readPositiveVersion(reader, "migration source version");
+        int toVersion = readPositiveVersion(reader, "migration target version");
+        long countOffset = reader.position();
+        long stepCount = reader.u32();
+        if (stepCount > Integer.MAX_VALUE || stepCount > reader.remaining() / 12) {
+            throw CodecFailures.lengthOutOfRange(
+                    "The migration step count does not fit the enclosing payload", countOffset);
+        }
+        List<DurableMigrationStep> steps = new ArrayList<>((int) stepCount);
+        for (long index = 0; index < stepCount; index++) {
+            long idOffset = reader.position();
+            String upcasterId = ScalarLeafCodec.readText(reader);
+            if (upcasterId.isBlank()) {
+                throw CodecFailures.failure(
+                        SchemaValueCodecFailure.INVALID_IDENTITY,
+                        "An upcaster ID is non-blank opaque text",
+                        idOffset,
+                        "a non-blank upcaster ID",
+                        upcasterId,
+                        null);
+            }
+            int stepFrom = readPositiveVersion(reader, "upcaster source version");
+            int stepTo = readPositiveVersion(reader, "upcaster target version");
+            try {
+                steps.add(new DurableMigrationStep(upcasterId, stepFrom, stepTo));
+            } catch (IllegalArgumentException exception) {
+                throw CodecFailures.invalidDescriptor(
+                        "A migration step violates a step rule", idOffset, exception);
+            }
+        }
+        try {
+            return new DurableMigrationPath(fromVersion, toVersion, steps);
+        } catch (IllegalArgumentException exception) {
+            throw CodecFailures.invalidDescriptor(
+                    "A migration path violates a path rule", null, exception);
+        }
     }
 
     static SchemaDescriptor readDescriptorBody(PayloadReader reader, ClassId classId, int schemaVersion) {
@@ -129,7 +297,7 @@ final class PayloadCodec {
         }
         String javaBinaryName = null;
         if (readPresence(reader, "Java binary name") == OPTION_PRESENT) {
-            javaBinaryName = ScalarValueCodec.readText(reader);
+            javaBinaryName = ScalarLeafCodec.readText(reader);
         }
         long countOffset = reader.position();
         long fieldCount = reader.u32();
@@ -250,37 +418,42 @@ final class PayloadCodec {
     }
 
     private static void writeField(PayloadWriter writer, FieldDescriptor field) {
+        requireValidFieldType(field.type(), true);
+        if (field.type() == SchemaType.SimpleType.OPAQUE && field.adapterId() == null) {
+            throw CodecFailures.invalidDescriptor(
+                    "An OPAQUE field requires custom adapter metadata", null, null);
+        }
         writer.u64(field.fieldId().value());
-        ScalarValueCodec.writeText(writer, field.name());
-        writer.u8(SchemaTypeTags.tagOf(field.type()));
+        ScalarLeafCodec.writeText(writer, field.name());
+        SchemaTypeTags.writeType(writer, field.type());
         if (field.adapterId() == null) {
             writer.u8(OPTION_ABSENT);
         } else {
             writer.u8(OPTION_PRESENT);
-            ScalarValueCodec.writeText(writer, field.adapterId().value());
+            ScalarLeafCodec.writeText(writer, field.adapterId().value());
             writer.u32(field.adapterVersion());
         }
         List<String> names = field.enumNames();
-        if ((field.type() == SchemaType.SimpleType.ENUM) != !names.isEmpty()) {
+        if (containsEnumLeaf(field.type(), 0) != !names.isEmpty()) {
             throw CodecFailures.invalidDescriptor(
-                    "An ENUM field carries one vocabulary and every other field carries none", null, null);
+                    "A field with an enum leaf carries one vocabulary and every other field carries none",
+                    null, null);
         }
         writer.u32(names.size());
         for (String name : names) {
-            ScalarValueCodec.writeText(writer, name);
+            ScalarLeafCodec.writeText(writer, name);
         }
     }
 
     private static FieldDescriptor readField(PayloadReader reader, long fieldId) {
-        String name = ScalarValueCodec.readText(reader);
-        long typeOffset = reader.position();
-        int tag = reader.u8();
-        SchemaType type = SchemaTypeTags.ofTag(tag, typeOffset);
+        String name = ScalarLeafCodec.readText(reader);
+        SchemaType type = SchemaTypeTags.readType(reader);
+        requireValidFieldType(type, true);
         AdapterId adapterId = null;
         int adapterVersion = 0;
         if (readPresence(reader, "adapter identity") == OPTION_PRESENT) {
             long adapterOffset = reader.position();
-            String adapterText = ScalarValueCodec.readText(reader);
+            String adapterText = ScalarLeafCodec.readText(reader);
             if (adapterText.isBlank()) {
                 throw CodecFailures.failure(
                         SchemaValueCodecFailure.INVALID_IDENTITY,
@@ -293,6 +466,10 @@ final class PayloadCodec {
             adapterId = AdapterId.of(adapterText);
             adapterVersion = readPositiveVersion(reader, "adapter version");
         }
+        if (type == SchemaType.SimpleType.OPAQUE && adapterId == null) {
+            throw CodecFailures.invalidDescriptor(
+                    "An OPAQUE field requires custom adapter metadata", null, null);
+        }
         long countOffset = reader.position();
         long enumCount = reader.u32();
         if (enumCount > Integer.MAX_VALUE || enumCount > reader.remaining() / 4) {
@@ -303,7 +480,7 @@ final class PayloadCodec {
         String previous = null;
         for (long index = 0; index < enumCount; index++) {
             long nameOffset = reader.position();
-            String enumName = ScalarValueCodec.readText(reader);
+            String enumName = ScalarLeafCodec.readText(reader);
             if (previous != null && Arrays.compareUnsigned(
                     previous.getBytes(StandardCharsets.UTF_8),
                     enumName.getBytes(StandardCharsets.UTF_8)) >= 0) {
@@ -313,9 +490,10 @@ final class PayloadCodec {
             names.add(enumName);
             previous = enumName;
         }
-        if ((type == SchemaType.SimpleType.ENUM) != !names.isEmpty()) {
+        if (containsEnumLeaf(type, 0) != !names.isEmpty()) {
             throw CodecFailures.invalidDescriptor(
-                    "An ENUM field carries one vocabulary and every other field carries none", null, null);
+                    "A field with an enum leaf carries one vocabulary and every other field carries none",
+                    null, null);
         }
         try {
             return new FieldDescriptor(FieldId.of(fieldId), name, type, adapterId, adapterVersion, names);
@@ -396,73 +574,88 @@ final class PayloadCodec {
         }
     }
 
-    private static void writeFieldValue(PayloadWriter writer, IRValue value, FieldDescriptor field) {
-        ValueFamily family = ValueFamily.of(field.type());
-        if (family == null) {
-            throw CodecFailures.outsideScalarGrammar(
-                    "the SchemaType " + field.type() + " is outside the scalar grammar", null);
-        }
-        if (value instanceof IRValue.NullValue) {
-            if (field.type() instanceof SchemaType.PrimitiveType) {
-                throw CodecFailures.failure(
-                        SchemaValueCodecFailure.VALUE_TYPE_MISMATCH,
-                        "A null value is invalid for the primitive SchemaType " + field.type(),
-                        null,
-                        "a non-null primitive value",
-                        "null",
-                        null);
-            }
-            writer.u8(0x00);
-            return;
-        }
-        if (!valueMatches(family, value)) {
-            throw CodecFailures.mismatch(
-                    "the value " + value.getClass().getSimpleName() + " does not match the " + family
-                            + " SchemaType",
-                    null);
-        }
-        if (value instanceof IRValue.EnumValue enumValue && !field.enumNames().contains(enumValue.value())) {
-            throw CodecFailures.enumNameUnknown(enumValue.value(), null);
-        }
-        ScalarValueCodec.writeValue(writer, value);
+    private static void requireValidFieldType(SchemaType type, boolean topLevel) {
+        requireValidFieldType(type, topLevel, 0);
     }
 
-    private static boolean valueMatches(ValueFamily family, IRValue value) {
-        if (value instanceof IRValue.BooleanValue) {
-            return family == ValueFamily.BOOLEAN;
+    private static void requireValidFieldType(SchemaType type, boolean topLevel, int depth) {
+        if (depth > SchemaTypeTags.MAX_NESTING_DEPTH) {
+            throw CodecFailures.tooDeep(null);
         }
-        if (value instanceof IRValue.IntegralValue integral) {
-            return family.integralWidth() == integral.width();
+        if (type instanceof SchemaType.SimpleType simple) {
+            if (simple == SchemaType.SimpleType.OPAQUE && !topLevel) {
+                throw CodecFailures.invalidDescriptor(
+                        "An OPAQUE type is top-level only and cannot be nested in a container type",
+                        null, null);
+            }
+            return;
         }
-        if (value instanceof IRValue.FloatingValue floating) {
-            return family == ValueFamily.FLOAT && floating.width() == IRValue.FloatingWidth.FLOAT
-                    || family == ValueFamily.DOUBLE && floating.width() == IRValue.FloatingWidth.DOUBLE;
+        if (type instanceof SchemaType.ArrayType array) {
+            requireValidFieldType(array.element(), false, depth + 1);
+            return;
         }
-        if (value instanceof IRValue.DecimalValue decimal) {
-            return family == ValueFamily.BIG_DECIMAL && decimal.kind() == IRValue.DecimalKind.BIG_DECIMAL
-                    || family == ValueFamily.BIG_INTEGER && decimal.kind() == IRValue.DecimalKind.BIG_INTEGER;
+        if (type instanceof SchemaType.ListType list) {
+            requireCollectionComponent(list.element());
+            requireValidFieldType(list.element(), false, depth + 1);
+            return;
         }
-        if (value instanceof IRValue.StringValue) {
-            return family == ValueFamily.STRING;
+        if (type instanceof SchemaType.SetType set) {
+            requireCollectionComponent(set.element());
+            requireValidFieldType(set.element(), false, depth + 1);
+            return;
         }
-        if (value instanceof IRValue.EnumValue) {
-            return family == ValueFamily.ENUM;
+        if (type instanceof SchemaType.MapType map) {
+            requireCollectionComponent(map.key());
+            requireCollectionComponent(map.value());
+            requireValidFieldType(map.key(), false, depth + 1);
+            requireValidFieldType(map.value(), false, depth + 1);
+            return;
         }
-        if (value instanceof IRValue.UuidValue) {
-            return family == ValueFamily.UUID;
+        if (type instanceof SchemaType.OptionalType optional) {
+            requireCollectionComponent(optional.value());
+            requireValidFieldType(optional.value(), false, depth + 1);
         }
-        if (value instanceof IRValue.BytesValue) {
-            return family == ValueFamily.BYTE_ARRAY;
+    }
+
+    private static void requireCollectionComponent(SchemaType component) {
+        if (component instanceof SchemaType.PrimitiveType) {
+            throw CodecFailures.invalidDescriptor(
+                    "List, Set, Map, and Optional component types use wrapper or reference types, "
+                            + "never primitive types",
+                    null, null);
+        }
+    }
+
+    private static boolean containsEnumLeaf(SchemaType type, int depth) {
+        if (depth > SchemaTypeTags.MAX_NESTING_DEPTH) {
+            throw CodecFailures.tooDeep(null);
+        }
+        if (type == SchemaType.SimpleType.ENUM) {
+            return true;
+        }
+        if (type instanceof SchemaType.ArrayType array) {
+            return containsEnumLeaf(array.element(), depth + 1);
+        }
+        if (type instanceof SchemaType.ListType list) {
+            return containsEnumLeaf(list.element(), depth + 1);
+        }
+        if (type instanceof SchemaType.SetType set) {
+            return containsEnumLeaf(set.element(), depth + 1);
+        }
+        if (type instanceof SchemaType.MapType map) {
+            return containsEnumLeaf(map.key(), depth + 1) || containsEnumLeaf(map.value(), depth + 1);
+        }
+        if (type instanceof SchemaType.OptionalType optional) {
+            return containsEnumLeaf(optional.value(), depth + 1);
         }
         return false;
     }
 
+    private static void writeFieldValue(PayloadWriter writer, IRValue value, FieldDescriptor field) {
+        ValueCodec.writeTypedValue(writer, value, field.type(), FieldValueContext.of(field));
+    }
+
     private static IRValue readFieldValue(PayloadReader reader, FieldDescriptor field) {
-        long offset = reader.position();
-        IRValue value = ScalarValueCodec.readValue(reader, field.type());
-        if (value instanceof IRValue.EnumValue enumValue && !field.enumNames().contains(enumValue.value())) {
-            throw CodecFailures.enumNameUnknown(enumValue.value(), offset);
-        }
-        return value;
+        return ValueCodec.readValue(reader, field.type(), FieldValueContext.of(field));
     }
 }

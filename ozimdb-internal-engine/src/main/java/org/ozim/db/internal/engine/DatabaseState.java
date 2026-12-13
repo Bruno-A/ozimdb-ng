@@ -12,6 +12,8 @@ import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 
 /**
@@ -26,6 +28,8 @@ import org.ozim.db.internal.schema.runtime.ClassBinding;
 final class DatabaseState {
 
     private final Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors;
+    private final Map<ClassId, DurableCatalogBinding> catalogBindings;
+    private final Map<ClassId, List<DurableMigrationPath>> migrationPaths;
     private final Map<ClassId, ClassBinding> bindings;
     private final Map<Class<?>, ClassId> runtimeBindings;
     private final Map<Oid, IRObject> objects;
@@ -34,12 +38,16 @@ final class DatabaseState {
 
     DatabaseState(
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<ClassId, DurableCatalogBinding> catalogBindings,
+            Map<ClassId, List<DurableMigrationPath>> migrationPaths,
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         this.descriptors = copyDescriptors(descriptors);
+        this.catalogBindings = Collections.unmodifiableMap(new TreeMap<>(catalogBindings));
+        this.migrationPaths = copyMigrationPaths(migrationPaths);
         this.bindings = Collections.unmodifiableMap(new LinkedHashMap<>(bindings));
         this.runtimeBindings = Collections.unmodifiableMap(new LinkedHashMap<>(runtimeBindings));
         this.objects = Collections.unmodifiableMap(new TreeMap<>(objects));
@@ -49,15 +57,26 @@ final class DatabaseState {
 
     static DatabaseState initial(
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<ClassId, DurableCatalogBinding> catalogBindings,
+            Map<ClassId, List<DurableMigrationPath>> migrationPaths,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         return new DatabaseState(
-                descriptors, Map.of(), Map.of(), objects, lastCommittedTransactionId, chainHead);
+                descriptors, catalogBindings, migrationPaths,
+                Map.of(), Map.of(), objects, lastCommittedTransactionId, chainHead);
     }
 
     Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors() {
         return descriptors;
+    }
+
+    Map<ClassId, DurableCatalogBinding> catalogBindings() {
+        return catalogBindings;
+    }
+
+    Map<ClassId, List<DurableMigrationPath>> migrationPaths() {
+        return migrationPaths;
     }
 
     Map<ClassId, ClassBinding> bindings() {
@@ -82,6 +101,10 @@ final class DatabaseState {
     }
 
     int currentVersion(ClassId classId) {
+        DurableCatalogBinding binding = catalogBindings.get(classId);
+        if (binding != null) {
+            return binding.targetVersion();
+        }
         Map<Integer, SchemaDescriptor> versions = descriptors.get(classId);
         return versions == null || versions.isEmpty()
                 ? 0
@@ -114,6 +137,15 @@ final class DatabaseState {
 
     static IndexCatalog emptyIndexCatalog() {
         return ApiInternals.indexCatalog(List.of());
+    }
+
+    private static Map<ClassId, List<DurableMigrationPath>> copyMigrationPaths(
+            Map<ClassId, List<DurableMigrationPath>> source) {
+        Map<ClassId, List<DurableMigrationPath>> copy = new TreeMap<>();
+        for (Map.Entry<ClassId, List<DurableMigrationPath>> entry : source.entrySet()) {
+            copy.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        return Collections.unmodifiableMap(copy);
     }
 
     private static Map<ClassId, Map<Integer, SchemaDescriptor>> copyDescriptors(

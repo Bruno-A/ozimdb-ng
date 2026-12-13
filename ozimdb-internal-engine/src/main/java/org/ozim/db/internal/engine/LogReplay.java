@@ -2,6 +2,7 @@ package org.ozim.db.internal.engine;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -12,10 +13,14 @@ import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.codec.DecodedDelete;
 import org.ozim.db.internal.schema.codec.DecodedObject;
 import org.ozim.db.internal.schema.codec.DecodedObjectIdentity;
+import org.ozim.db.internal.schema.codec.DecodedSchemaDefine;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.storage.log.LogRecord;
 import org.ozim.db.internal.storage.log.LogScan;
+import org.ozim.db.internal.storage.log.RecordType;
 
 /**
  * Replays the committed transactions of the version-1 mutation log.
@@ -28,6 +33,8 @@ import org.ozim.db.internal.storage.log.LogScan;
 final class LogReplay {
 
     private final Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
+    private final Map<ClassId, DurableCatalogBinding> catalogBindings = new TreeMap<>();
+    private final Map<ClassId, List<DurableMigrationPath>> migrationPaths = new TreeMap<>();
     private final Map<Oid, IRObject> objects = new TreeMap<>();
     private final List<LogRecord> pending = new ArrayList<>();
     private long lastCommittedTransactionId;
@@ -35,6 +42,9 @@ final class LogReplay {
 
     private LogReplay(CheckpointReplay.Result checkpoint) {
         descriptors.putAll(checkpoint.descriptors());
+        catalogBindings.putAll(checkpoint.catalogBindings());
+        checkpoint.migrationPaths().forEach((classId, paths) ->
+                migrationPaths.put(classId, new ArrayList<>(paths)));
         objects.putAll(checkpoint.objects());
         lastCommittedTransactionId = checkpoint.lastCommittedTransactionId();
         checkpointTransactionId = checkpoint.lastCommittedTransactionId();
@@ -45,7 +55,12 @@ final class LogReplay {
         for (LogRecord record : scan.records()) {
             replay.accept(record);
         }
-        return new ReplayResult(replay.descriptors, replay.objects, replay.lastCommittedTransactionId);
+        return new ReplayResult(
+                replay.descriptors,
+                replay.catalogBindings,
+                replay.migrationPaths,
+                replay.objects,
+                replay.lastCommittedTransactionId);
     }
 
     private void accept(LogRecord record) {
@@ -54,8 +69,13 @@ final class LogReplay {
             case SCHEMA_DEFINE, OBJECT_PUT, OBJECT_DELETE, INDEX_DEFINE, INDEX_DROP -> pending.add(record);
             case COMMIT -> {
                 if (record.transactionId() > checkpointTransactionId) {
+                    boolean schemaChanged = pending.stream()
+                            .anyMatch(mutation -> mutation.type() == RecordType.SCHEMA_DEFINE);
                     for (LogRecord mutation : pending) {
                         apply(mutation);
+                    }
+                    if (schemaChanged) {
+                        validateCatalog();
                     }
                     lastCommittedTransactionId = record.transactionId();
                 }
@@ -84,20 +104,48 @@ final class LogReplay {
     }
 
     private void applySchemaDefine(byte[] payload) {
-        SchemaDescriptor descriptor;
+        DecodedSchemaDefine decoded;
         try {
-            descriptor = SchemaValueCodec.decodeSchemaDefinePayload(payload);
+            decoded = SchemaValueCodec.decodeSchemaDefinePayload(payload);
         } catch (SchemaValueCodecException exception) {
             throw new ReplayCorruption("A committed SCHEMA_DEFINE payload is malformed: " + exception.getMessage(),
                     exception);
         }
-        Map<Integer, SchemaDescriptor> versions =
-                descriptors.computeIfAbsent(descriptor.classId(), key -> new TreeMap<>());
-        SchemaDescriptor previous = versions.putIfAbsent(descriptor.schemaVersion(), descriptor);
-        if (previous != null && !previous.equals(descriptor)) {
-            throw new ReplayCorruption(
-                    "The same Class ID and schema version carry two different descriptors: " + descriptor.classId());
+        SchemaDescriptor descriptor = decoded.descriptor();
+        if (descriptor != null) {
+            Map<Integer, SchemaDescriptor> versions =
+                    descriptors.computeIfAbsent(descriptor.classId(), key -> new TreeMap<>());
+            SchemaDescriptor previous = versions.putIfAbsent(descriptor.schemaVersion(), descriptor);
+            if (previous != null && !previous.equals(descriptor)) {
+                throw new ReplayCorruption(
+                        "The same Class ID and schema version carry two different descriptors: "
+                                + descriptor.classId());
+            }
         }
+        if (decoded.binding() != null) {
+            catalogBindings.put(decoded.binding().classId(), decoded.binding());
+        }
+        if (!decoded.migrationPaths().isEmpty()) {
+            List<DurableMigrationPath> retained = migrationPaths.computeIfAbsent(
+                    decoded.classId(), key -> new ArrayList<>());
+            for (DurableMigrationPath path : decoded.migrationPaths()) {
+                boolean duplicate = retained.stream().anyMatch(existing ->
+                        existing.fromVersion() == path.fromVersion()
+                                && existing.toVersion() == path.toVersion());
+                if (duplicate) {
+                    throw new ReplayCorruption(
+                            "A committed SCHEMA_DEFINE republishes a retained migration path: "
+                                    + decoded.classId() + " " + path.fromVersion() + "->" + path.toVersion());
+                }
+                retained.add(path);
+            }
+            retained.sort(Comparator.comparingInt(DurableMigrationPath::fromVersion)
+                    .thenComparingInt(DurableMigrationPath::toVersion));
+        }
+    }
+
+    private void validateCatalog() {
+        CatalogValidator.validate(descriptors, catalogBindings);
     }
 
     private void applyObjectPut(byte[] payload) {
@@ -146,11 +194,15 @@ final class LogReplay {
      * The reconstructed durable state.
      *
      * @param descriptors the retained descriptors by Class ID and version
+     * @param catalogBindings the current durable catalog bindings by Class ID
+     * @param migrationPaths the retained migration paths by Class ID
      * @param objects the live objects by OID
      * @param lastCommittedTransactionId the last committed transaction identity, {@code 0} before any commit
      */
     record ReplayResult(
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
+            Map<ClassId, DurableCatalogBinding> catalogBindings,
+            Map<ClassId, List<DurableMigrationPath>> migrationPaths,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId) {
 
@@ -160,6 +212,12 @@ final class LogReplay {
                 descriptorCopy.put(entry.getKey(), Collections.unmodifiableMap(new TreeMap<>(entry.getValue())));
             }
             descriptors = Collections.unmodifiableMap(descriptorCopy);
+            catalogBindings = Collections.unmodifiableMap(new TreeMap<>(catalogBindings));
+            Map<ClassId, List<DurableMigrationPath>> pathCopy = new TreeMap<>();
+            for (Map.Entry<ClassId, List<DurableMigrationPath>> entry : migrationPaths.entrySet()) {
+                pathCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
+            }
+            migrationPaths = Collections.unmodifiableMap(pathCopy);
             objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         }
     }

@@ -14,6 +14,7 @@ final class CheckpointPayloadCodec {
 
     private static final int DESCRIPTOR_ENTRY = 1;
     private static final int BINDING_ENTRY = 2;
+    private static final int PATH_ENTRY = 3;
 
     private CheckpointPayloadCodec() {
     }
@@ -28,18 +29,23 @@ final class CheckpointPayloadCodec {
         return writer.toByteArray();
     }
 
-    static byte[] encodeBinding(SchemaDescriptor current) {
-        Objects.requireNonNull(current, "The current SchemaDescriptor cannot be null");
+    static byte[] encodeBinding(DurableCatalogBinding binding) {
+        Objects.requireNonNull(binding, "The durable catalog binding cannot be null");
         PayloadWriter writer = new PayloadWriter(64)
                 .u8(BINDING_ENTRY)
-                .u64(current.classId().value())
-                .u32(current.schemaVersion());
-        if (current.javaBinaryName() == null) {
-            writer.u8(0);
-        } else {
-            writer.u8(1);
-            ScalarValueCodec.writeText(writer, current.javaBinaryName());
-        }
+                .u64(binding.classId().value())
+                .u32(binding.targetVersion());
+        PayloadCodec.writeBindingBody(writer, binding);
+        return writer.toByteArray();
+    }
+
+    static byte[] encodePath(ClassId classId, DurableMigrationPath path) {
+        Objects.requireNonNull(classId, "Path Class ID cannot be null");
+        Objects.requireNonNull(path, "Migration path cannot be null");
+        PayloadWriter writer = new PayloadWriter(64)
+                .u8(PATH_ENTRY)
+                .u64(classId.value());
+        PayloadCodec.writeMigrationPathBody(writer, path);
         return writer.toByteArray();
     }
 
@@ -85,9 +91,13 @@ final class CheckpointPayloadCodec {
                 int version = PayloadCodec.readPositiveVersion(reader, "binding target version");
                 String binaryName = null;
                 if (PayloadCodec.readPresence(reader, "Java binary name") == 1) {
-                    binaryName = ScalarValueCodec.readText(reader);
+                    binaryName = ScalarLeafCodec.readText(reader);
                 }
                 entries.add(CheckpointSchemaEntry.binding(classId, version, binaryName));
+            } else if (kind == PATH_ENTRY) {
+                ClassId classId = ClassId.of(PayloadCodec.readPositiveIdentity(reader, "Class ID"));
+                entries.add(CheckpointSchemaEntry.path(
+                        classId, PayloadCodec.readMigrationPathBody(reader)));
             } else {
                 throw CodecFailures.failure(
                         SchemaValueCodecFailure.UNKNOWN_TAG,

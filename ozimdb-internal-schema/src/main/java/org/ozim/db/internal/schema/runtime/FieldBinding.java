@@ -1,6 +1,7 @@
 package org.ozim.db.internal.schema.runtime;
 
 import java.lang.reflect.Field;
+import org.ozim.db.api.adapter.TypeAdapter;
 import org.ozim.db.api.query.FieldAccessor;
 import org.ozim.db.api.schema.FieldId;
 
@@ -14,8 +15,10 @@ import org.ozim.db.api.schema.FieldId;
  * @param fieldId the stable Field ID
  * @param field the exact backing field
  * @param accessor the registered getter or component accessor
+ * @param adapter the executable custom adapter of the field, or {@code null} for a built-in mapping
  */
-public record FieldBinding(FieldId fieldId, Field field, FieldAccessor<?, ?> accessor) {
+public record FieldBinding(
+        FieldId fieldId, Field field, FieldAccessor<?, ?> accessor, TypeAdapter<?> adapter) {
 
     /**
      * Validates the binding.

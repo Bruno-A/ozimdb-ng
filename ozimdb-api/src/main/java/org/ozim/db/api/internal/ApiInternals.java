@@ -552,6 +552,34 @@ public final class ApiInternals {
     }
 
     /**
+     * Returns the accessor of one adapter selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the field accessor the adapter is declared for
+     */
+    public static FieldAccessor<?, ?> schemaDefinitionAdapterAccessor(
+            SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "adapters").get(index);
+        return (FieldAccessor<?, ?>) call(
+                selection.getClass(), selection, "accessor", FieldAccessor.class);
+    }
+
+    /**
+     * Returns the adapter of one adapter selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the declared type adapter
+     */
+    public static TypeAdapter<?> schemaDefinitionAdapter(
+            SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "adapters").get(index);
+        return (TypeAdapter<?>) call(
+                selection.getClass(), selection, "adapter", TypeAdapter.class);
+    }
+
+    /**
      * Returns the rename selection count of one schema definition.
      *
      * @param definition the definition

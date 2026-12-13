@@ -92,6 +92,7 @@ public final class LogFixture {
             case "repair-highwater" -> RecoveryScenarios.highWater(directory, mode);
             case "integrity" -> IntegrityScenarios.integrity(directory, mode);
             case "codec-log-roundtrip" -> CodecScenarios.logRoundTrip(directory, mode);
+            case "codec-catalog-log" -> CodecScenarios.catalogLogRoundTrip(directory, mode);
             case "genesis-publication" -> PublicationScenarios.publication(directory.resolve("publication"), mode);
             case "genesis-faults" -> PublicationScenarios.faults(directory.resolve("faults"), mode);
             default -> throw new IllegalArgumentException("Unknown scenario " + scenario);
