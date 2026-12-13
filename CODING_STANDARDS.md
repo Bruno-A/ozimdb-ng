@@ -74,6 +74,16 @@ signature implements when the link is not obvious.
   its default (`mode=NONE`) otherwise passes in every mode while proving one.
 - Retained evidence stays byte-for-byte reproducible: no timestamps, absolute
   paths, or hashes in generated manifests.
+- A long evidence run (VM trials, full benchmark bundles) is bound to one
+  committed revision: freeze the code before launching. A mid-run rig or
+  verifier fix needs an explicit provenance decision — rerun the affected rows
+  at the same baseline with the deviation disclosed in the ticket, or rerun
+  everything — never a silent edit under a running gate.
+- VM-snapshot semantics differ from host process-kill semantics for unforced
+  writes: a frame still in the guest page cache is discarded with RAM at the
+  snapshot, where a killed host process leaves the cache intact. Tune park
+  boundaries in the rig itself (host tuning proves runner mechanics only), and
+  force or settle guest state that must survive the snapshot point.
 
 ## Examples and test support
 

@@ -215,6 +215,35 @@ def matches(expected, actual):
     return False
 
 
+def assemble_record(trial_id, row, mode, index, git_revision, outcome, detail,
+                    cycle_seconds, boundary, recovered):
+    """Builds one trial record from parsed recovery output.
+
+    Kept pure (no VM access) so test_run_trials.py can pin the record shape the
+    Java verifier consumes; the two must not drift apart again.
+    """
+    profile = {}
+    for key, value in recovered.items():
+        if key.startswith("profile."):
+            profile[key[len("profile."):]] = value
+    return {
+        "schemaVersion": 1,
+        "trialId": trial_id,
+        "row": row,
+        "integrityMode": mode,
+        "trialIndex": index,
+        "gitRevision": git_revision,
+        "outcome": outcome,
+        "detail": detail,
+        "cycleSeconds": cycle_seconds,
+        "boundary": boundary,
+        "harness": {"hypervisor": "VirtualBox 7.0.16", "hostIoCache": "off"},
+        "recovered": {k[len("recovered."):]: v for k, v in recovered.items()
+                      if k.startswith("recovered.")},
+        "profile": profile,
+    }
+
+
 def run_trial(row, mode, index, spec, git_revision):
     trial_id = f"{row}-{mode}-{index}"
     workdir = f"{GUEST_HOME}/work/{trial_id}"
@@ -279,26 +308,8 @@ def run_trial(row, mode, index, spec, git_revision):
         for snap in snap_names:
             vbox("snapshot", VM, "delete", snap, check=False)
 
-    profile = {}
-    for key, value in recovered.items():
-        if key.startswith("profile."):
-            profile[key[len("profile."):]] = value
-    record = {
-        "schemaVersion": 1,
-        "trialId": trial_id,
-        "row": row,
-        "integrityMode": mode,
-        "trialIndex": index,
-        "gitRevision": git_revision,
-        "outcome": outcome,
-        "detail": detail,
-        "cycleSeconds": round(time.time() - started, 1),
-        "boundary": spec["phases"],
-        "harness": {"hypervisor": "VirtualBox 7.0.16", "hostIoCache": "off"},
-        "recovered": {k[len("recovered."):]: v for k, v in recovered.items()
-                      if k.startswith("recovered.")},
-        "profile": profile,
-    }
+    record = assemble_record(trial_id, row, mode, index, git_revision, outcome, detail,
+                             round(time.time() - started, 1), spec["phases"], recovered)
     TRIALS_DIR.mkdir(parents=True, exist_ok=True)
     path = TRIALS_DIR / f"{trial_id}.json"
     path.write_text(json.dumps(record, indent=2) + "\n")
@@ -499,10 +510,7 @@ def setup():
     # Flush guest page cache before snapshotting: a live snapshot captures the
     # virtual disk, not dirty cache, so unsynced copies would restore as empty.
     guest_sh_output("sync")
-    sizes = guest_sh_output(
-        f"ls -l {GUEST_HOME}/ozimdb/jars | awk 'NR > 1 && $5 == 0 {{c++}} END {{print c+0}}'").strip()
-    if sizes != "0":
-        raise RuntimeError(f"{sizes} staged jars arrived empty in the guest")
+    verify_guest_jars()
     version = guest_sh_output(f"{GUEST_JAVA} -version 2>&1 | head -1").strip()
     revision = run(["git", "rev-parse", "HEAD"]).stdout.strip()
     # Unique name per setup: deleting the current snapshot by name does not
@@ -516,6 +524,29 @@ def setup():
         {"snapshot": name, "gitRevision": revision, "javaVersionOutput": version}, indent=2) + "\n")
     print(f"baseline snapshot {name} taken; guest java: {version}")
     print("pin this exact javaVersion in docs/testing/qualified-profile.json")
+    # Post-restore smoke check: the snapshot just taken must restore with the
+    # staged jars intact (guards the page-cache-before-snapshot trap).
+    restore_snapshot(name)
+    start_vm()
+    wait_ready(timeout=600)
+    verify_guest_jars()
+    poweroff()
+
+
+def verify_guest_jars():
+    import hashlib
+
+    expected = {}
+    for jar in sorted((SHARE_HOST / "jars").glob("*.jar")):
+        expected[jar.name] = hashlib.md5(jar.read_bytes()).hexdigest()
+    listing = guest_sh_output(f"md5sum {GUEST_HOME}/ozimdb/jars/*.jar")
+    actual = {}
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            actual[Path(parts[1]).name] = parts[0]
+    if actual != expected:
+        raise RuntimeError(f"staged jars do not match in the guest: expected {expected}, got {actual}")
 
 
 def canary():
@@ -592,6 +623,10 @@ def main(argv):
               f"in {record['cycleSeconds']}s")
         return 0 if record["outcome"] == "passed" else 1
     if command == "all":
+        dirty = run(["git", "status", "--porcelain"]).stdout.strip()
+        if dirty:
+            print("refusing to run trials on a dirty tree:\n" + dirty, file=sys.stderr)
+            return 1
         if canary_with_retries() != 0:
             print("canary failed; no trial counts until the rig is sound", file=sys.stderr)
             return 1

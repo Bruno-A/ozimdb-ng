@@ -45,6 +45,34 @@ Every applicable cell — one row in one Integrity Mode — needs at least three
 trials. Deterministic fault injection stays the primary evidence layer; these trials are the
 separate real-platform layer and neither substitutes for the other.
 
+## Rig operation
+
+Hard-won operating facts for `tools/qualified-vm/run_trials.py`; keep this list current
+when a rig session teaches a new one.
+
+- Guest creation: VirtualBox's unattended preseed templates predate Ubuntu's subiquity
+  installer and do not drive a 24.04 server install. Use the NoCloud route instead: a
+  `CIDATA` ISO carrying `user-data`/`meta-data` as the second CD, boot the install ISO,
+  interrupt GRUB (`e` repeatedly from ~4s after reset), switch to the command line (`c`),
+  then `set root=(cd)`, `linux /casper/vmlinuz autoinstall ds=nocloud-net;s=/dev/sr1 ---`,
+  `initrd /casper/initrd`, `boot`.
+- Never put a shared-folder fstab entry in the guest before the share exists on the host:
+  the boot then lands in emergency mode. The share is only needed during `setup`.
+- Baseline snapshot names must be unique per setup. Deleting the current snapshot by
+  name does not reliably remove it, and restore-by-name picks the oldest duplicate —
+  which silently restores stale guest state. `setup` writes the live name and revision
+  to `qualified-evidence/share/baseline.json`.
+- File transfer: `copyto` with an explicit destination file per source (the
+  `--target-directory` form misbehaves on VirtualBox 7.0.16), and `cp` from a vboxsf
+  share can produce empty files. Verify md5s in the guest after transfer, `sync` before
+  snapshotting (a live snapshot captures the virtual disk, not guest page cache), and
+  `setup` re-verifies after a post-restore smoke boot.
+- Cold boot after restore requires `discardstate`: a snapshot of a running VM may carry
+  saved RAM state back in, page cache included.
+- `setup` refuses a dirty tree; `all` refuses a dirty tree at launch and a baseline
+  whose revision is not HEAD. Trial records bind to the baseline revision, so any code
+  commit after baselining starts a new evidence epoch.
+
 ## Volume
 
 | Rows applicable | 41 |
