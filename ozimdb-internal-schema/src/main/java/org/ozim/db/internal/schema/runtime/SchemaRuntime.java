@@ -37,8 +37,10 @@ import org.ozim.db.api.schema.Transient;
  * the candidate descriptor and compares it with the retained one: identical
  * is an idempotent no-op, any drift under the same version fails closed.
  * Capture and hydration of whole graphs live in {@code GraphCapture} and
- * {@code GraphHydration}; records arrive with ticket 13 and are rejected
- * here rather than guessed.</p>
+ * {@code GraphHydration}; records register through their explicit component
+ * backing fields and hydrate through their exact canonical constructors.
+ * Constructor shape and reflective accessibility are validated here without
+ * executing any constructor.</p>
  */
 public final class SchemaRuntime {
 
@@ -168,7 +170,7 @@ public final class SchemaRuntime {
     public record ResolvedRegistration(SchemaDescriptor descriptor, ClassBinding binding) {
     }
 
-    private record FieldPlan(
+    record FieldPlan(
             FieldDescriptor descriptor, Field field, FieldAccessor<?, ?> accessor, TypeAdapter<?> adapter) {
     }
 
@@ -186,8 +188,9 @@ public final class SchemaRuntime {
      *     re-registration) and the rebuilt runtime binding
      * @throws IllegalArgumentException when an argument is null
      * @throws SchemaException with {@code INVALID_SCHEMA_DEFINITION},
-     *     {@code FINAL_POJO_FIELD_UNSUPPORTED}, or {@code SCHEMA_VERSION_CONFLICT}
-     *     when the declaration is unsupported or drifts from a retained version
+     *     {@code FINAL_POJO_FIELD_UNSUPPORTED}, {@code MODULE_NOT_OPEN}, or
+     *     {@code SCHEMA_VERSION_CONFLICT} when the declaration is unsupported or
+     *     drifts from a retained version
      */
     public static ResolvedRegistration register(
             Class<?> type,
@@ -244,6 +247,7 @@ public final class SchemaRuntime {
                     plan.descriptor().fieldId(), plan.field(), plan.accessor(), plan.adapter()));
         }
         ClassBinding binding = new ClassBinding(type, bindings);
+        ConstructionValidator.validateConstruction(type, classId, plans);
         if (existing != null) {
             SchemaDescriptor candidate = new SchemaDescriptor(
                     classId, existing.schemaVersion(), superclassClassId, type.getName(), fields);
@@ -500,10 +504,6 @@ public final class SchemaRuntime {
             throw invalidDefinition(classId, null,
                     "The persisted type " + type.getTypeName() + " must be an ordinary class");
         }
-        if (type.isRecord()) {
-            throw invalidDefinition(classId, null,
-                    "Record hydration arrives with ticket 13; this runtime supports POJOs");
-        }
     }
 
     private static void requireSupportedSelection(Class<?> type, ClassId classId, FieldSelection selection) {
@@ -532,6 +532,14 @@ public final class SchemaRuntime {
             throw invalidDefinition(classId, selection.fieldId(),
                     "The field " + field.getName()
                             + " is transient; a transient member cannot be persisted");
+        }
+        if (type.isRecord()) {
+            if (!ConstructionValidator.isRecordComponent(type, field)) {
+                throw invalidDefinition(classId, selection.fieldId(),
+                        "The field " + field.getName() + " is not a record component of "
+                                + type.getTypeName());
+            }
+            return;
         }
         if (Modifier.isFinal(field.getModifiers())) {
             throw new SchemaException(
@@ -573,7 +581,7 @@ public final class SchemaRuntime {
             constructor.setAccessible(true);
             return constructor.newInstance();
         } catch (InaccessibleObjectException exception) {
-            throw notOpen(type, classId, exception);
+            throw notOpen(type, classId, HYDRATE, exception);
         } catch (ReflectiveOperationException exception) {
             throw new SchemaException(
                     ErrorCode.CONSTRUCTOR_REJECTED,
@@ -589,7 +597,7 @@ public final class SchemaRuntime {
             field.setAccessible(true);
             field.set(instance, value);
         } catch (InaccessibleObjectException exception) {
-            throw notOpen(field.getDeclaringClass(), classId, exception);
+            throw notOpen(field.getDeclaringClass(), classId, HYDRATE, exception);
         } catch (ReflectiveOperationException | RuntimeException exception) {
             throw new SchemaException(
                     ErrorCode.FIELD_ACCESS_FAILED,
@@ -601,11 +609,11 @@ public final class SchemaRuntime {
         }
     }
 
-    static SchemaException notOpen(Class<?> type, ClassId classId, Throwable cause) {
+    static SchemaException notOpen(Class<?> type, ClassId classId, String operation, Throwable cause) {
         String packageName = type.getPackageName();
         return new SchemaException(
                 ErrorCode.MODULE_NOT_OPEN,
-                HYDRATE,
+                operation,
                 new SchemaException.Context(null, classId, null),
                 "The package " + packageName + " of " + type.getTypeName() + " is not open to ozimdb.api. "
                         + "Declare opens " + packageName + " to ozimdb.api in that module.",

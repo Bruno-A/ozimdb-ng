@@ -154,12 +154,15 @@ public final class DatabaseBuilder {
     public DatabaseBuilder tokenizer(Tokenizer tokenizer);
     public DatabaseBuilder moduleOpening(ModuleOpeningPolicy policy);
     public DatabaseBuilder integrity(IntegrityConfig config);
+    public DatabaseBuilder schema(SchemaDefinition definition);
 
     public Database open();
 }
 ```
 
 Every builder method returns a new immutable builder. Negative durations and null arguments are rejected. Duplicate adapter or tokenizer IDs are rejected rather than overridden. `open()` validates complete configuration and required capabilities before authoritative storage changes.
+
+`schema(...)` accumulates startup schema definitions. At open, after replay, each definition is resolved against the retained catalog: it must already have a retained descriptor and must reproduce that descriptor exactly. A successful startup registration publishes only the in-memory Runtime Java Binding — no accessor name is persisted and no transaction is consumed — so a read transaction of the reopened handle can hydrate durable state directly. Drift (`SCHEMA_VERSION_CONFLICT`), a missing retained descriptor or conflicting classloader/module binding (`INVALID_SCHEMA_DEFINITION` / `MODULE_NOT_OPEN`), or duplicate startup definitions fail the open atomically; no handle is returned and the Directory Lease is released. First registration of a new class is not a startup operation: it remains a write-transaction registration that durably publishes the descriptor. A startup batch may bind a subset of retained classes.
 
 `Database.open(Path)` is equivalent to a default builder with:
 
@@ -220,7 +223,7 @@ public interface ReadTransaction extends AutoCloseable {
 
 `ReadTransaction` is thread-confined. `close()` is idempotent and releases its pinned Read Snapshot. `get` throws `EntityNotFoundException` with `ENTITY_NOT_FOUND`, or `TYPE_MISMATCH` when the OID does not identify the requested type. Queries are pinned to this transaction's snapshot.
 
-Runtime Java Bindings are not persisted. A reopened handle starts with no binding, so a write transaction registers the identical declaration (an idempotent rebind) before it hydrates or persists, and a read transaction can hydrate only classes bound in the snapshot it pinned; startup rebinding for read-only sessions arrives with ticket 13.
+Runtime Java Bindings are not persisted. A reopened handle starts with no binding unless startup schema definitions were supplied through `DatabaseBuilder.schema(...)`, which reconstructs the bindings of retained classes at open without persisting accessor names or consuming a transaction; a read transaction can then hydrate those classes from the snapshot it pinned. Without startup definitions, a write transaction registers the identical declaration (an idempotent rebind) before it hydrates or persists, and a read transaction hydrates only classes bound in the snapshot it pinned.
 
 ### 3.4 Write transaction
 
@@ -411,7 +414,7 @@ public @interface Transient {}
 
 OZimDB exposes the optional marker `org.ozim.db.api.schema.Transient` with runtime retention and targets `FIELD`, `METHOD`, and `RECORD_COMPONENT`. Third-party annotations have no omission effect.
 
-Registration is opt-in. `field(...)` selects persisted members; unselected POJO members are omitted, and `transientField(...)` is an explicit omission/conflict marker. POJO declarations must pair the registered getter with its exact `java.lang.reflect.Field` through the `Field`-aware overloads; accessor-only `field`/`rename` declarations are for record components, while accessor-only `transientField` is retained for compatibility but invalid in the MVP. OZimDB never infers backing fields by name, convention, bytecode, or order.
+Registration is opt-in. `field(...)` selects persisted members; unselected POJO members are omitted, and `transientField(...)` is an explicit omission/conflict marker. POJO declarations must pair the registered getter with its exact `java.lang.reflect.Field` through the `Field`-aware overloads; accessor-only `field`/`rename` declarations are for record components, while accessor-only `transientField` is retained for compatibility but invalid in the MVP. OZimDB never infers backing fields by name, convention, bytecode, or order. Record components are currently declared through the `Field`-aware overloads with their exact component backing field: matching an accessor-only selection to its component by normalized accessor identity arrives with the omission/accessor-binding work (ticket 15), and `INVALID_SCHEMA_DEFINITION` is reported until then. Every current record component must be selected exactly once for canonical construction (ticket 15 owns the full omission diagnostics).
 
 Static and synthetic fields are always omitted. Java `transient`, `@Transient`, and programmatic-transient markers omit POJO members. Contradictory explicit persistence, rename, or adapter configuration fails atomically with `INVALID_SCHEMA_DEFINITION`; multiple consistent omission markers simply omit the member.
 

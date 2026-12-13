@@ -2,6 +2,7 @@ package org.ozim.db.internal.engine;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.ozim.db.api.DatabaseBuilder;
 import org.ozim.db.api.adapter.AdapterId;
@@ -14,6 +15,7 @@ import org.ozim.db.api.integrity.SigningKeyProvider;
 import org.ozim.db.api.integrity.VerificationKeyProvider;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.index.TokenizerId;
+import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.internal.ApiInternals;
 
 /**
@@ -36,6 +38,7 @@ final class EngineConfiguration {
     private final IntegrityMode integrityMode;
     private final SigningKeyProvider signer;
     private final VerificationKeyProvider verifier;
+    private final List<SchemaDefinition> schemas;
 
     private EngineConfiguration(
             Path directory,
@@ -48,7 +51,8 @@ final class EngineConfiguration {
             IntegrityConfig integrity,
             IntegrityMode integrityMode,
             SigningKeyProvider signer,
-            VerificationKeyProvider verifier) {
+            VerificationKeyProvider verifier,
+            List<SchemaDefinition> schemas) {
         this.directory = directory;
         this.leaseTimeout = leaseTimeout;
         this.writerTimeout = writerTimeout;
@@ -60,6 +64,7 @@ final class EngineConfiguration {
         this.integrityMode = integrityMode;
         this.signer = signer;
         this.verifier = verifier;
+        this.schemas = schemas;
     }
 
     static EngineConfiguration from(DatabaseBuilder builder) {
@@ -75,7 +80,8 @@ final class EngineConfiguration {
                 integrity,
                 ApiInternals.integrityMode(integrity),
                 ApiInternals.signer(integrity),
-                ApiInternals.verifier(integrity));
+                ApiInternals.verifier(integrity),
+                ApiInternals.schemaDefinitions(builder));
     }
 
     Path directory() {
@@ -120,5 +126,9 @@ final class EngineConfiguration {
 
     VerificationKeyProvider verifier() {
         return verifier;
+    }
+
+    List<SchemaDefinition> schemas() {
+        return schemas;
     }
 }

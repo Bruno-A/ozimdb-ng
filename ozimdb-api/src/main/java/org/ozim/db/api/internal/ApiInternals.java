@@ -152,6 +152,17 @@ public final class ApiInternals {
     }
 
     /**
+     * Returns the startup schema definitions of a builder.
+     *
+     * @param builder the builder to read
+     * @return the immutable startup schema definition list
+     */
+    @SuppressWarnings("unchecked")
+    public static List<SchemaDefinition> schemaDefinitions(DatabaseBuilder builder) {
+        return (List<SchemaDefinition>) read(DatabaseBuilder.class, builder, "schemas", List.class);
+    }
+
+    /**
      * Returns the declared openings of a module-opening policy.
      *
      * @param policy the policy to read

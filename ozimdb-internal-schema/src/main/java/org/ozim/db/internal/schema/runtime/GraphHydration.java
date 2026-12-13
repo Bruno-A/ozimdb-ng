@@ -1,13 +1,18 @@
 package org.ozim.db.internal.schema.runtime;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.InaccessibleObjectException;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,31 +33,61 @@ import org.ozim.db.api.schema.SchemaType;
 /**
  * Hydrates a stored graph into fresh Java instances.
  *
- * <p>Hydration is two-phase per managed object: the shell is constructed and
- * registered in the identity map before its fields are filled, so shared
- * references resolve to one instance and POJO cycles close. Structural
+ * <p>Hydration is graph-wide and two-phase: every reachable managed object is
+ * discovered first, all POJO shells are constructed and registered in the
+ * identity map, records are then constructed lazily through their exact
+ * canonical constructors (a record may reference an already-allocated POJO
+ * shell, so POJO-broken cycles close), and POJO fields are filled last. Shared
+ * references resolve to one instance by OID and POJO cycles close. Structural
  * containers are rebuilt as {@code ArrayList}, {@code LinkedHashSet}, and
  * {@code LinkedHashMap} in canonical stored order. Custom adapters decode
  * only after their durable identity matches the executable adapter exactly,
- * and the decoded value must re-encode to the stored IR value. Any failure
- * propagates without publishing a partial graph.</p>
+ * and the decoded value must re-encode to the stored IR value. A record cycle
+ * with no POJO shell to break it fails with {@code UNSUPPORTED_GRAPH_CYCLE}.
+ * Any failure propagates without publishing a partial graph.</p>
  */
 final class GraphHydration {
 
     private GraphHydration() {
     }
 
-    static Object hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
-        return hydrateManaged(root, context, new HashMap<>());
+    private static final class State {
+        private final SchemaRuntime.HydrationContext context;
+        private final Map<Oid, IRObject> objects = new LinkedHashMap<>();
+        private final Map<Oid, SchemaDescriptor> descriptors = new HashMap<>();
+        private final Map<Oid, ClassBinding> bindings = new HashMap<>();
+        private final Map<Oid, Object> identity = new HashMap<>();
+        private final Set<Oid> constructing = new HashSet<>();
+        private final List<Oid> pojoOids = new ArrayList<>();
+        private final List<Oid> recordOids = new ArrayList<>();
+
+        private State(SchemaRuntime.HydrationContext context) {
+            this.context = context;
+        }
     }
 
-    private static Object hydrateManaged(
-            Oid oid, SchemaRuntime.HydrationContext context, Map<Oid, Object> identity) {
-        Object existing = identity.get(oid);
-        if (existing != null) {
-            return existing;
+    static Object hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
+        State state = new State(context);
+        discover(root, state);
+        for (Oid oid : state.pojoOids) {
+            IRObject object = state.objects.get(oid);
+            state.identity.put(oid, SchemaRuntime.instantiate(
+                    state.bindings.get(oid).type(), object.classId()));
         }
-        IRObject object = context.objectOf(oid);
+        for (Oid oid : state.recordOids) {
+            constructRecord(oid, state);
+        }
+        for (Oid oid : state.pojoOids) {
+            fillPojo(oid, state);
+        }
+        return state.identity.get(root);
+    }
+
+    private static void discover(Oid oid, State state) {
+        if (state.objects.containsKey(oid)) {
+            return;
+        }
+        IRObject object = state.context.objectOf(oid);
         if (object == null) {
             throw new SchemaException(
                     ErrorCode.CORRUPTION_DETECTED,
@@ -61,8 +96,7 @@ final class GraphHydration {
                     "A stored graph references OID " + oid.value() + " which is not present",
                     null);
         }
-        SchemaDescriptor descriptor = context.descriptorOf(object.classId(), object.schemaVersion());
-        ClassBinding binding = context.bindingOf(object.classId());
+        ClassBinding binding = state.context.bindingOf(object.classId());
         if (binding == null) {
             throw new SchemaException(
                     ErrorCode.CLASS_NOT_REGISTERED,
@@ -72,6 +106,8 @@ final class GraphHydration {
                             + "; register the class explicitly in this catalog generation",
                     null);
         }
+        SchemaDescriptor descriptor =
+                state.context.descriptorOf(object.classId(), object.schemaVersion());
         if (descriptor == null) {
             throw new SchemaException(
                     ErrorCode.CORRUPTION_DETECTED,
@@ -81,41 +117,189 @@ final class GraphHydration {
                             + object.classId() + "/" + object.schemaVersion(),
                     null);
         }
-        Object instance = SchemaRuntime.instantiate(binding.type(), object.classId());
-        identity.put(oid, instance);
+        state.objects.put(oid, object);
+        state.descriptors.put(oid, descriptor);
+        state.bindings.put(oid, binding);
+        if (binding.type().isRecord()) {
+            state.recordOids.add(oid);
+        } else {
+            state.pojoOids.add(oid);
+        }
+        for (FieldDescriptor field : descriptor.fields()) {
+            IRValue value = object.fields().get(field.fieldId());
+            if (value != null) {
+                discoverReferences(value, state);
+            }
+        }
+    }
+
+    private static void discoverReferences(IRValue value, State state) {
+        if (value instanceof IRValue.OidReference reference) {
+            discover(reference.oid(), state);
+        } else if (value instanceof IRValue.ArrayValue array) {
+            for (IRValue element : array.values()) {
+                discoverReferences(element, state);
+            }
+        } else if (value instanceof IRValue.ListValue list) {
+            for (IRValue element : list.values()) {
+                discoverReferences(element, state);
+            }
+        } else if (value instanceof IRValue.SetValue set) {
+            for (IRValue element : set.values()) {
+                discoverReferences(element, state);
+            }
+        } else if (value instanceof IRValue.MapValue map) {
+            for (Map.Entry<IRValue, IRValue> entry : map.values().entrySet()) {
+                discoverReferences(entry.getKey(), state);
+                discoverReferences(entry.getValue(), state);
+            }
+        } else if (value instanceof IRValue.OptionalValue optional) {
+            discoverReferences(optional.value(), state);
+        }
+    }
+
+    private static Object constructRecord(Oid oid, State state) {
+        Object existing = state.identity.get(oid);
+        if (existing != null) {
+            return existing;
+        }
+        IRObject object = state.objects.get(oid);
+        SchemaDescriptor descriptor = state.descriptors.get(oid);
+        ClassBinding binding = state.bindings.get(oid);
+        Class<?> type = binding.type();
+        if (!state.constructing.add(oid)) {
+            throw new SchemaException(
+                    ErrorCode.UNSUPPORTED_GRAPH_CYCLE,
+                    SchemaRuntime.HYDRATE,
+                    new SchemaException.Context(null, object.classId()),
+                    "The record graph reachable from OID " + oid.value() + " contains a cycle "
+                            + "with no POJO shell; record-only cycles cannot be constructed",
+                    null);
+        }
+        try {
+            RecordComponent[] components = type.getRecordComponents();
+            Object[] arguments = new Object[components.length];
+            Class<?>[] componentTypes = new Class<?>[components.length];
+            Map<String, FieldBinding> byName = new HashMap<>();
+            for (FieldBinding fieldBinding : binding.fields().values()) {
+                byName.put(fieldBinding.field().getName(), fieldBinding);
+            }
+            Map<org.ozim.db.api.schema.FieldId, FieldDescriptor> descriptorById = new HashMap<>();
+            for (FieldDescriptor field : descriptor.fields()) {
+                descriptorById.put(field.fieldId(), field);
+            }
+            for (int index = 0; index < components.length; index++) {
+                RecordComponent component = components[index];
+                componentTypes[index] = component.getType();
+                FieldBinding fieldBinding = byName.get(component.getName());
+                if (fieldBinding == null) {
+                    throw SchemaRuntime.invalidDefinition(object.classId(), null,
+                            "The runtime binding is missing the record component "
+                                    + component.getName());
+                }
+                FieldDescriptor field = descriptorById.get(fieldBinding.fieldId());
+                arguments[index] = resolveFieldValue(object, field, fieldBinding, state);
+            }
+            Constructor<?> canonical;
+            try {
+                canonical = type.getDeclaredConstructor(componentTypes);
+            } catch (NoSuchMethodException exception) {
+                throw new SchemaException(
+                        ErrorCode.CONSTRUCTOR_REJECTED,
+                        SchemaRuntime.HYDRATE,
+                        new SchemaException.Context(null, object.classId(), null),
+                        "The record " + type.getTypeName() + " has no exact canonical constructor",
+                        exception);
+            }
+            Object instance;
+            try {
+                canonical.setAccessible(true);
+                instance = canonical.newInstance(arguments);
+            } catch (InaccessibleObjectException exception) {
+                throw SchemaRuntime.notOpen(
+                        type, object.classId(), SchemaRuntime.HYDRATE, exception);
+            } catch (InvocationTargetException exception) {
+                throw new SchemaException(
+                        ErrorCode.CONSTRUCTOR_REJECTED,
+                        SchemaRuntime.HYDRATE,
+                        new SchemaException.Context(null, object.classId(), null),
+                        "The canonical constructor of " + type.getTypeName()
+                                + " rejected the persisted values",
+                        exception.getTargetException());
+            } catch (ReflectiveOperationException exception) {
+                throw new SchemaException(
+                        ErrorCode.CONSTRUCTOR_REJECTED,
+                        SchemaRuntime.HYDRATE,
+                        new SchemaException.Context(null, object.classId(), null),
+                        "The canonical constructor of " + type.getTypeName() + " could not be invoked",
+                        exception);
+            }
+            state.identity.put(oid, instance);
+            return instance;
+        } finally {
+            state.constructing.remove(oid);
+        }
+    }
+
+    private static void fillPojo(Oid oid, State state) {
+        IRObject object = state.objects.get(oid);
+        SchemaDescriptor descriptor = state.descriptors.get(oid);
+        ClassBinding binding = state.bindings.get(oid);
+        Object instance = state.identity.get(oid);
         for (FieldDescriptor field : descriptor.fields()) {
             FieldBinding fieldBinding = binding.fields().get(field.fieldId());
             if (fieldBinding == null) {
                 throw SchemaRuntime.invalidDefinition(object.classId(), field.fieldId(),
                         "The runtime binding is missing the declared field " + field.name());
             }
-            IRValue value = object.fields().get(field.fieldId());
-            if (value == null) {
-                throw new SchemaException(
-                        ErrorCode.FIELD_ACCESS_FAILED,
-                        SchemaRuntime.HYDRATE,
-                        new SchemaException.Context(null, object.classId(), field.fieldId()),
-                        "A decoded object is missing Field ID " + field.fieldId()
-                                + " of Class ID " + object.classId(),
-                        null);
-            }
-            Object javaValue;
-            try {
-                javaValue = fromIRValue(value, field, fieldBinding, object.classId(), context, identity);
-            } catch (SchemaException exception) {
-                throw exception;
-            } catch (RuntimeException exception) {
-                throw new SchemaException(
-                        ErrorCode.FIELD_ACCESS_FAILED,
-                        SchemaRuntime.HYDRATE,
-                        new SchemaException.Context(null, object.classId(), field.fieldId()),
-                        "The retained value of field " + field.name() + " cannot be hydrated: "
-                                + exception.getMessage(),
-                        exception);
-            }
-            SchemaRuntime.write(instance, fieldBinding.field(), javaValue, object.classId(), field.fieldId());
+            Object javaValue = resolveFieldValue(object, field, fieldBinding, state);
+            SchemaRuntime.write(instance, fieldBinding.field(), javaValue,
+                    object.classId(), field.fieldId());
         }
-        return instance;
+    }
+
+    private static Object resolveFieldValue(
+            IRObject object, FieldDescriptor field, FieldBinding fieldBinding, State state) {
+        IRValue value = object.fields().get(field.fieldId());
+        if (value == null) {
+            throw new SchemaException(
+                    ErrorCode.FIELD_ACCESS_FAILED,
+                    SchemaRuntime.HYDRATE,
+                    new SchemaException.Context(null, object.classId(), field.fieldId()),
+                    "A decoded object is missing Field ID " + field.fieldId()
+                            + " of Class ID " + object.classId(),
+                    null);
+        }
+        try {
+            return fromIRValue(value, field, fieldBinding, object.classId(), state);
+        } catch (SchemaException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new SchemaException(
+                    ErrorCode.FIELD_ACCESS_FAILED,
+                    SchemaRuntime.HYDRATE,
+                    new SchemaException.Context(null, object.classId(), field.fieldId()),
+                    "The retained value of field " + field.name() + " cannot be hydrated: "
+                            + exception.getMessage(),
+                    exception);
+        }
+    }
+
+    private static Object managedInstance(Oid oid, State state) {
+        Object existing = state.identity.get(oid);
+        if (existing != null) {
+            return existing;
+        }
+        ClassBinding binding = state.bindings.get(oid);
+        if (binding != null && binding.type().isRecord()) {
+            return constructRecord(oid, state);
+        }
+        throw new SchemaException(
+                ErrorCode.CORRUPTION_DETECTED,
+                SchemaRuntime.HYDRATE,
+                new SchemaException.Context(null, null),
+                "A stored graph references OID " + oid.value() + " which was not discovered",
+                null);
     }
 
     private static Object fromIRValue(
@@ -123,8 +307,7 @@ final class GraphHydration {
             FieldDescriptor field,
             FieldBinding fieldBinding,
             ClassId owner,
-            SchemaRuntime.HydrationContext context,
-            Map<Oid, Object> identity) {
+            State state) {
         if (value instanceof IRValue.NullValue) {
             if (fieldBinding.field().getType().isPrimitive()) {
                 throw new SchemaException(
@@ -139,7 +322,7 @@ final class GraphHydration {
         if (field.adapterId() != null) {
             return decodeWithAdapter(value, field, fieldBinding, owner);
         }
-        return fromIRByType(value, field.type(), fieldBinding.field().getGenericType(), field, owner, context, identity);
+        return fromIRByType(value, field.type(), fieldBinding.field().getGenericType(), field, owner, state);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -197,8 +380,7 @@ final class GraphHydration {
             Type javaType,
             FieldDescriptor field,
             ClassId owner,
-            SchemaRuntime.HydrationContext context,
-            Map<Oid, Object> identity) {
+            State state) {
         if (value instanceof IRValue.NullValue) {
             return null;
         }
@@ -241,7 +423,7 @@ final class GraphHydration {
             return temporal.value();
         }
         if (value instanceof IRValue.OidReference reference) {
-            Object hydrated = hydrateManaged(reference.oid(), context, identity);
+            Object hydrated = managedInstance(reference.oid(), state);
             Class<?> declared = rawClass(javaType);
             if (!declared.isInstance(hydrated)) {
                 throw new SchemaException(
@@ -263,7 +445,7 @@ final class GraphHydration {
                         ? arrayType.element()
                         : SchemaType.SimpleType.STRING;
                 Object element = fromIRByType(
-                        array.values().get(index), elementType, elementJavaType, field, owner, context, identity);
+                        array.values().get(index), elementType, elementJavaType, field, owner, state);
                 Array.set(javaArray, index, element);
             }
             return javaArray;
@@ -275,7 +457,7 @@ final class GraphHydration {
                     : SchemaType.SimpleType.STRING;
             List<Object> elements = new ArrayList<>(list.values().size());
             for (IRValue element : list.values()) {
-                elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, context, identity));
+                elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, state));
             }
             return elements;
         }
@@ -286,7 +468,7 @@ final class GraphHydration {
                     : SchemaType.SimpleType.STRING;
             Set<Object> elements = new LinkedHashSet<>();
             for (IRValue element : set.values()) {
-                elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, context, identity));
+                elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, state));
             }
             return elements;
         }
@@ -302,8 +484,8 @@ final class GraphHydration {
             Map<Object, Object> entries = new LinkedHashMap<>();
             for (Map.Entry<IRValue, IRValue> entry : map.values().entrySet()) {
                 entries.put(
-                        fromIRByType(entry.getKey(), keyType, keyJavaType, field, owner, context, identity),
-                        fromIRByType(entry.getValue(), valueType, valueJavaType, field, owner, context, identity));
+                        fromIRByType(entry.getKey(), keyType, keyJavaType, field, owner, state),
+                        fromIRByType(entry.getValue(), valueType, valueJavaType, field, owner, state));
             }
             return entries;
         }
@@ -315,7 +497,7 @@ final class GraphHydration {
                     ? optionalType.value()
                     : SchemaType.SimpleType.STRING;
             return Optional.ofNullable(fromIRByType(
-                    optional.value(), innerType, typeArgument(javaType, 0), field, owner, context, identity));
+                    optional.value(), innerType, typeArgument(javaType, 0), field, owner, state));
         }
         if (value instanceof IRValue.OpaqueValue opaque) {
             throw adapterFailure(

@@ -42,7 +42,7 @@ final class SchemaRegistrar {
         this.transaction = transaction;
     }
 
-    private record RegistrationSelections(
+    record RegistrationSelections(
             List<FieldSelection> fields,
             IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adapters) {
     }
@@ -82,7 +82,7 @@ final class SchemaRegistrar {
             }
             nextClassId = Math.max(nextClassId, classId.value());
             batchClassIds.put(type, classId);
-            metas.add(new PlannedDefinition(definition, type, classId, selections(definition, classId)));
+            metas.add(new PlannedDefinition(definition, type, classId, selections(definition, type, classId, "register")));
         }
         Map<ClassId, SchemaRuntime.ResolvedRegistration> resolved = new HashMap<>();
         Map<ClassId, Boolean> newDescriptorByClass = new HashMap<>();
@@ -158,12 +158,13 @@ final class SchemaRegistrar {
         };
     }
 
-    private RegistrationSelections selections(SchemaDefinition definition, ClassId classId) {
+    static RegistrationSelections selections(
+            SchemaDefinition definition, Class<?> type, ClassId classId, String operation) {
         int unsupported = ApiInternals.schemaDefinitionRenameCount(definition)
                 + ApiInternals.schemaDefinitionMigrationCount(definition);
         if (unsupported > 0) {
             throw EngineFailures.invalidSchemaDefinition(
-                    "register", classId, null,
+                    operation, classId, null,
                     "Rename and migration declarations arrive with tickets 16 and 17; "
                             + "this registration accepts persisted field and adapter selections only");
         }
@@ -176,13 +177,16 @@ final class SchemaRegistrar {
             FieldAccessor<?, ?> accessor = ApiInternals.schemaDefinitionAccessor(definition, index);
             if (field == null) {
                 throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, fieldId,
-                        "An accessor-only selection is a record component; record support arrives with ticket 13. "
-                                + "Declare the persisted POJO field with field(Field, FieldAccessor).");
+                        operation, classId, fieldId,
+                        type.isRecord()
+                                ? "An accessor-only selection cannot yet be matched to a record component; "
+                                        + "declare the persisted record field with field(Field, FieldAccessor)."
+                                : "An accessor-only selection is a record component; "
+                                        + "declare the persisted POJO field with field(Field, FieldAccessor).");
             }
             if (!names.add(field.getName())) {
                 throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, fieldId,
+                        operation, classId, fieldId,
                         "The field " + field.getName() + " is selected more than once");
             }
             selections.add(new FieldSelection(fieldId, field, accessor));
@@ -192,12 +196,12 @@ final class SchemaRegistrar {
             Field transientField = ApiInternals.schemaDefinitionTransientField(definition, index);
             if (transientField == null) {
                 throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
+                        operation, classId, null,
                         "An accessor-only transientField is invalid in the MVP; declare the backing field");
             }
             if (names.contains(transientField.getName())) {
                 throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
+                        operation, classId, null,
                         "The field " + transientField.getName() + " is both persisted and transient");
             }
         }
@@ -208,7 +212,7 @@ final class SchemaRegistrar {
             TypeAdapter<?> adapter = ApiInternals.schemaDefinitionAdapter(definition, index);
             if (adapters.put(accessor, adapter) != null) {
                 throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
+                        operation, classId, null,
                         "An adapter is declared more than once for the same field accessor");
             }
         }

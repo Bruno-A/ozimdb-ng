@@ -59,12 +59,14 @@ final class DatabaseState {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> catalogBindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<ClassId, ClassBinding> bindings,
+            Map<Class<?>, ClassId> runtimeBindings,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         return new DatabaseState(
                 descriptors, catalogBindings, migrationPaths,
-                Map.of(), Map.of(), objects, lastCommittedTransactionId, chainHead);
+                bindings, runtimeBindings, objects, lastCommittedTransactionId, chainHead);
     }
 
     Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors() {

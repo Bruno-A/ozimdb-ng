@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.config.DurabilityProfile;
@@ -148,13 +149,29 @@ final class DatabaseOpen {
         } catch (LogReplay.ReplayCorruption exception) {
             throw EngineFailures.replayCorruption(exception, profile, directory);
         }
-        DatabaseState state = DatabaseState.initial(
+        byte[] chainHead = chainHead(authority, scan, keys, profile, directory);
+        DatabaseState replayed = DatabaseState.initial(
                 replay.descriptors(),
                 replay.catalogBindings(),
                 replay.migrationPaths(),
+                Map.of(),
+                Map.of(),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
-                chainHead(authority, scan, keys, profile, directory));
+                chainHead);
+        StartupRegistration.Bindings startup =
+                StartupRegistration.resolve(configuration.schemas(), replayed);
+        DatabaseState state = startup.byClassId().isEmpty() && startup.runtimeBindings().isEmpty()
+                ? replayed
+                : DatabaseState.initial(
+                        replay.descriptors(),
+                        replay.catalogBindings(),
+                        replay.migrationPaths(),
+                        startup.byClassId(),
+                        startup.runtimeBindings(),
+                        replay.objects(),
+                        replay.lastCommittedTransactionId(),
+                        chainHead);
         MutationLog log;
         try {
             log = MutationLog.openRecovering(logConfig, checkpoint.highWaterMarks());

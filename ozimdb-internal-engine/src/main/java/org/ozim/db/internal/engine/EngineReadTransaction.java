@@ -1,5 +1,7 @@
 package org.ozim.db.internal.engine;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.query.Query;
 import org.ozim.db.api.ReadTransaction;
@@ -28,6 +30,7 @@ final class EngineReadTransaction implements ReadTransaction {
     private final ThreadConfinement confinement;
     private final TransactionId transactionId;
     private DatabaseState snapshot;
+    private final Map<Oid, Object> loaded = new HashMap<>();
     private boolean closed;
 
     EngineReadTransaction(EngineSession session, EngineDatabase database, DatabaseState snapshot) {
@@ -61,6 +64,13 @@ final class EngineReadTransaction implements ReadTransaction {
         if (!object.classId().equals(requestedClassId)) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }
+        Object cached = loaded.get(oid);
+        if (cached != null) {
+            if (!type.isInstance(cached)) {
+                throw EngineFailures.entityTypeMismatch("get", oid, type);
+            }
+            return type.cast(cached);
+        }
         SchemaDescriptor descriptor = snapshot.descriptor(object.classId(), object.schemaVersion());
         ClassBinding binding = snapshot.binding(object.classId());
         if (descriptor == null || binding == null) {
@@ -83,6 +93,7 @@ final class EngineReadTransaction implements ReadTransaction {
             }
         };
         Object hydrated = SchemaRuntime.hydrateGraph(oid, hydration);
+        loaded.put(oid, hydrated);
         if (!type.isInstance(hydrated)) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }
@@ -116,6 +127,7 @@ final class EngineReadTransaction implements ReadTransaction {
         }
         closed = true;
         snapshot = null;
+        loaded.clear();
         session.transactionFinished(this);
     }
 

@@ -152,6 +152,13 @@ final class FixtureSources {
                 """;
     }
 
+    static String hiddenModelModuleInfo() {
+        return """
+                module ozimdb.test.model {
+                }
+                """;
+    }
+
     static String otherModuleInfo() {
         return """
                 module ozimdb.test.other {
@@ -305,6 +312,314 @@ final class FixtureSources {
                         System.out.println("bridge.restoreIndexes=" + restore.counts().indexes());
                         System.out.println("bridge.restoreObjects=" + restore.counts().objects());
                         System.out.println("bridge.restoreOidHighWater=" + restore.oidHighWater());
+                    }
+                }
+                """;
+    }
+
+    static String secretClass() {
+        return """
+                package org.ozimdb.test.model;
+
+                public final class Secret {
+
+                    private String name;
+                    private int score;
+
+                    public Secret() {
+                    }
+
+                    public String getName() {
+                        return name;
+                    }
+
+                    public void setName(String name) {
+                        this.name = name;
+                    }
+
+                    public int getScore() {
+                        return score;
+                    }
+
+                    public void setScore(int score) {
+                        this.score = score;
+                    }
+                }
+                """;
+    }
+
+    static String pairRecordClass() {
+        return """
+                package org.ozimdb.test.model;
+
+                public record Pair(String label, int v) {
+                }
+                """;
+    }
+
+    static String hydrationApplicationClass() {
+        return """
+                package org.ozimdb.test.application;
+
+                import java.lang.reflect.Constructor;
+                import java.lang.reflect.Field;
+                import java.lang.reflect.Method;
+                import java.net.URL;
+                import java.net.URLClassLoader;
+                import java.nio.file.Path;
+                import org.ozim.db.api.Database;
+                import org.ozim.db.api.DatabaseBuilder;
+                import org.ozim.db.api.Oid;
+                import org.ozim.db.api.ReadTransaction;
+                import org.ozim.db.api.Session;
+                import org.ozim.db.api.WriteTransaction;
+                import org.ozim.db.api.config.ModuleOpeningPolicy;
+                import org.ozim.db.api.exception.OzimdbException;
+                import org.ozim.db.api.query.FieldAccessor;
+                import org.ozim.db.api.schema.ClassId;
+                import org.ozim.db.api.schema.SchemaDefinition;
+                import org.ozimdb.test.model.Pair;
+                import org.ozimdb.test.model.Secret;
+
+                public final class HydrationApplication {
+
+                    private static Path directory;
+
+                    public static void main(String[] args) throws Exception {
+                        directory = Path.of(args[0]);
+                        String mode = args.length > 1 ? args[1] : "pojo";
+                        try {
+                            switch (mode) {
+                                case "pojo" -> pojo();
+                                case "record" -> record();
+                                case "blocked" -> blocked();
+                                case "loaders" -> loaders(Path.of(args[2]));
+                                case "layers" -> layers(Path.of(args[2]));
+                                case "privatepkg" -> privatePkg();
+                                default -> throw new IllegalArgumentException("Unknown mode " + mode);
+                            }
+                            System.out.println("scenario.ok=true");
+                        } catch (RuntimeException failure) {
+                            System.out.println("scenario.ok=false");
+                            System.out.println("scenario.failure=" + failure);
+                            throw failure;
+                        }
+                    }
+
+                    private static void pojo() throws Exception {
+                        Oid[] oid = new Oid[1];
+                        try (Database database = openWithPolicy(false)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(secretDefinition());
+                                Secret secret = new Secret();
+                                secret.setName("ada");
+                                secret.setScore(42);
+                                oid[0] = tx.persist(secret);
+                                tx.commit();
+                            }
+                        }
+                        try (Database database = openWithPolicy(true)) {
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                Secret loaded = read.get(oid[0], Secret.class);
+                                print("pojo.name", loaded.getName());
+                                print("pojo.score", loaded.getScore());
+                            }
+                        }
+                    }
+
+                    private static void record() {
+                        Oid[] oid = new Oid[1];
+                        try (Database database = Database.open(directory)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(pairDefinition());
+                                oid[0] = tx.persist(new Pair("p", 3));
+                                tx.commit();
+                            }
+                        }
+                        try (Database database = Database.open(directory)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(pairDefinition());
+                                Pair loaded = tx.get(oid[0], Pair.class);
+                                print("record.label", loaded.label());
+                                print("record.v", loaded.v());
+                                tx.rollback();
+                            }
+                        }
+                    }
+
+                    private static void blocked() {
+                        try (Database database = Database.open(directory)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                try {
+                                    tx.schemas().register(secretDefinition());
+                                    print("blocked.code", "none");
+                                } catch (OzimdbException failure) {
+                                    print("blocked.code", failure.code());
+                                    print("blocked.message", failure.getMessage());
+                                }
+                                tx.rollback();
+                            }
+                        }
+                    }
+
+                    private static void loaders(Path modelClasses) throws Exception {
+                        URL url = modelClasses.toUri().toURL();
+                        // Bootstrap parent: a platform parent delegates module-visible
+                        // names to the system loader, which would collapse the copies.
+                        ClassLoader firstLoader = new URLClassLoader(new URL[] {url}, null);
+                        ClassLoader secondLoader = new URLClassLoader(new URL[] {url}, null);
+                        Class<?> first = Class.forName("org.ozimdb.test.model.Secret", true, firstLoader);
+                        Class<?> second = Class.forName("org.ozimdb.test.model.Secret", true, secondLoader);
+                        print("loaders.distinct", Boolean.toString(first != second));
+                        conflict(first, second, "loaders", null);
+                    }
+
+                    private static void layers(Path modelModule) throws Exception {
+                        java.lang.module.ModuleFinder finder = java.lang.module.ModuleFinder.of(modelModule);
+                        Class<?> first = layerClass(finder);
+                        Class<?> second = layerClass(finder);
+                        print("layers.distinct", Boolean.toString(first != second));
+                        ModuleOpeningPolicy policy = ModuleOpeningPolicy.builder()
+                                .open(first.getModule(), first.getPackageName())
+                                .build();
+                        conflict(first, second, "layers", policy);
+                    }
+
+                    private static Class<?> layerClass(java.lang.module.ModuleFinder finder) throws Exception {
+                        java.lang.module.Configuration configuration = java.lang.module.Configuration.resolveAndBind(
+                                finder, java.util.List.of(ModuleLayer.boot().configuration()), finder,
+                                java.util.Set.of("ozimdb.test.model"));
+                        ModuleLayer layer = ModuleLayer.defineModulesWithOneLoader(
+                                configuration, java.util.List.of(ModuleLayer.boot()),
+                                new URLClassLoader(new URL[0], ClassLoader.getPlatformClassLoader())).layer();
+                        Module module = layer.findModule("ozimdb.test.model").orElseThrow();
+                        return Class.forName("org.ozimdb.test.model.Secret", true, module.getClassLoader());
+                    }
+
+                    private static void privatePkg() throws Exception {
+                        Module module = ModuleLayer.boot().findModule("ozimdb.test.model").orElseThrow();
+                        Class<?> secret = Class.forName(
+                                "org.ozimdb.test.model.Secret", true, module.getClassLoader());
+                        try (Database database = Database.open(directory)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                try {
+                                    tx.schemas().register(definitionFor(secret, null));
+                                    print("privatepkg.code", "none");
+                                } catch (OzimdbException failure) {
+                                    print("privatepkg.code", failure.code());
+                                    print("privatepkg.message", failure.getMessage());
+                                }
+                                tx.rollback();
+                            }
+                        }
+                    }
+
+                    private static void conflict(Class<?> first, Class<?> second, String prefix,
+                            ModuleOpeningPolicy policy) throws Exception {
+                        SchemaDefinition firstDefinition = definitionFor(first, null);
+                        ClassId[] classId = new ClassId[1];
+                        DatabaseBuilder firstBuilder = Database.builder(directory);
+                        if (policy != null) {
+                            firstBuilder = firstBuilder.moduleOpening(policy);
+                        }
+                        try (Database database = firstBuilder.open()) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                classId[0] = tx.schemas().register(firstDefinition).classId(first);
+                                Object instance = newInstance(first, "ada", 42);
+                                tx.persist(instance);
+                                tx.commit();
+                            }
+                        }
+                        SchemaDefinition secondDefinition = definitionFor(second, classId[0]);
+                        try {
+                            Database database = Database.builder(directory)
+                                    .schema(firstDefinition)
+                                    .schema(secondDefinition)
+                                    .open();
+                            database.close();
+                            print(prefix + ".code", "none");
+                        } catch (OzimdbException failure) {
+                            print(prefix + ".code", failure.code());
+                        }
+                        try (Database database = Database.open(directory)) {
+                            print(prefix + ".reopened", "true");
+                        }
+                    }
+
+                    private static Database openWithPolicy(boolean startup) throws ClassNotFoundException {
+                        Class<?> model = Class.forName("org.ozimdb.test.model.Secret");
+                        ModuleOpeningPolicy policy = ModuleOpeningPolicy.builder()
+                                .open(model.getModule(), model.getPackageName())
+                                .build();
+                        DatabaseBuilder builder = Database.builder(directory).moduleOpening(policy);
+                        if (startup) {
+                            builder = builder.schema(secretDefinition());
+                        }
+                        return builder.open();
+                    }
+
+                    private static SchemaDefinition secretDefinition() {
+                        return SchemaDefinition.builder(Secret.class)
+                                .field(field(Secret.class, "name"), Secret::getName)
+                                .field(field(Secret.class, "score"), Secret::getScore)
+                                .build();
+                    }
+
+                    private static SchemaDefinition pairDefinition() {
+                        return SchemaDefinition.builder(Pair.class)
+                                .field(field(Pair.class, "label"), Pair::label)
+                                .field(field(Pair.class, "v"), Pair::v)
+                                .build();
+                    }
+
+                    @SuppressWarnings("unchecked")
+                    private static SchemaDefinition definitionFor(Class<?> type, ClassId forced) {
+                        SchemaDefinition.Builder<?> builder = SchemaDefinition.builder((Class) type);
+                        if (forced != null) {
+                            builder = builder.classId(forced);
+                        }
+                        builder = declared(builder, type, "name", "getName");
+                        builder = declared(builder, type, "score", "getScore");
+                        return builder.build();
+                    }
+
+                    private static SchemaDefinition.Builder<?> declared(
+                            SchemaDefinition.Builder<?> builder, Class<?> type, String fieldName, String getter) {
+                        try {
+                            Field field = type.getDeclaredField(fieldName);
+                            Method method = type.getMethod(getter);
+                            FieldAccessor<Object, Object> accessor = instance -> {
+                                try {
+                                    return method.invoke(instance);
+                                } catch (ReflectiveOperationException failure) {
+                                    throw new IllegalStateException(failure);
+                                }
+                            };
+                            return builder.field(field, (FieldAccessor) accessor);
+                        } catch (ReflectiveOperationException failure) {
+                            throw new IllegalStateException(failure);
+                        }
+                    }
+
+                    private static Object newInstance(Class<?> type, String name, int score) throws Exception {
+                        Constructor<?> constructor = type.getDeclaredConstructor();
+                        constructor.setAccessible(true);
+                        Object instance = constructor.newInstance();
+                        type.getMethod("setName", String.class).invoke(instance, name);
+                        type.getMethod("setScore", int.class).invoke(instance, score);
+                        return instance;
+                    }
+
+                    private static Field field(Class<?> owner, String name) {
+                        try {
+                            return owner.getDeclaredField(name);
+                        } catch (NoSuchFieldException failure) {
+                            throw new IllegalStateException(failure);
+                        }
+                    }
+
+                    private static void print(String key, Object value) {
+                        System.out.println(key + "=" + value);
                     }
                 }
                 """;

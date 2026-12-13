@@ -3,13 +3,16 @@ package org.ozim.db.api;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.ozim.db.api.adapter.AdapterId;
 import org.ozim.db.api.adapter.TypeAdapter;
 import org.ozim.db.api.config.DurabilityProfile;
 import org.ozim.db.api.config.ModuleOpeningPolicy;
+import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.exception.ConfigurationException;
 import org.ozim.db.api.exception.DurabilityException;
 import org.ozim.db.api.exception.ErrorCode;
@@ -43,6 +46,7 @@ public final class DatabaseBuilder {
     private final Map<TokenizerId, Tokenizer> tokenizers;
     private final ModuleOpeningPolicy moduleOpening;
     private final IntegrityConfig integrity;
+    private final List<SchemaDefinition> schemas;
 
     DatabaseBuilder(Path directory) {
         if (directory == null) {
@@ -56,6 +60,7 @@ public final class DatabaseBuilder {
         this.tokenizers = Map.of();
         this.moduleOpening = ModuleOpeningPolicy.builder().build();
         this.integrity = IntegrityConfig.none();
+        this.schemas = List.of();
     }
 
     private DatabaseBuilder(
@@ -66,7 +71,8 @@ public final class DatabaseBuilder {
             Map<AdapterId, TypeAdapter<?>> adapters,
             Map<TokenizerId, Tokenizer> tokenizers,
             ModuleOpeningPolicy moduleOpening,
-            IntegrityConfig integrity) {
+            IntegrityConfig integrity,
+            List<SchemaDefinition> schemas) {
         this.directory = directory;
         this.leaseTimeout = leaseTimeout;
         this.writerTimeout = writerTimeout;
@@ -75,6 +81,7 @@ public final class DatabaseBuilder {
         this.tokenizers = Map.copyOf(tokenizers);
         this.moduleOpening = moduleOpening;
         this.integrity = integrity;
+        this.schemas = List.copyOf(schemas);
     }
 
     /**
@@ -87,7 +94,7 @@ public final class DatabaseBuilder {
     public DatabaseBuilder leaseTimeout(Duration timeout) {
         validateDuration(timeout, "Lease timeout");
         return new DatabaseBuilder(directory, timeout, writerTimeout, durabilityProfile,
-                adapters, tokenizers, moduleOpening, integrity);
+                adapters, tokenizers, moduleOpening, integrity, schemas);
     }
 
     /**
@@ -100,7 +107,7 @@ public final class DatabaseBuilder {
     public DatabaseBuilder writerTimeout(Duration timeout) {
         validateDuration(timeout, "Writer timeout");
         return new DatabaseBuilder(directory, leaseTimeout, timeout, durabilityProfile,
-                adapters, tokenizers, moduleOpening, integrity);
+                adapters, tokenizers, moduleOpening, integrity, schemas);
     }
 
     /**
@@ -115,7 +122,7 @@ public final class DatabaseBuilder {
             throw new IllegalArgumentException("Durability profile cannot be null");
         }
         return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, profile,
-                adapters, tokenizers, moduleOpening, integrity);
+                adapters, tokenizers, moduleOpening, integrity, schemas);
     }
 
     /**
@@ -146,7 +153,7 @@ public final class DatabaseBuilder {
         Map<AdapterId, TypeAdapter<?>> copy = new HashMap<>(adapters);
         copy.put(id, adapter);
         return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, durabilityProfile,
-                copy, tokenizers, moduleOpening, integrity);
+                copy, tokenizers, moduleOpening, integrity, schemas);
     }
 
     /**
@@ -173,7 +180,7 @@ public final class DatabaseBuilder {
         Map<TokenizerId, Tokenizer> copy = new HashMap<>(tokenizers);
         copy.put(id, tokenizer);
         return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, durabilityProfile,
-                adapters, copy, moduleOpening, integrity);
+                adapters, copy, moduleOpening, integrity, schemas);
     }
 
     /**
@@ -188,7 +195,7 @@ public final class DatabaseBuilder {
             throw new IllegalArgumentException("Module-opening policy cannot be null");
         }
         return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, durabilityProfile,
-                adapters, tokenizers, policy, integrity);
+                adapters, tokenizers, policy, integrity, schemas);
     }
 
     /**
@@ -203,7 +210,33 @@ public final class DatabaseBuilder {
             throw new IllegalArgumentException("Integrity configuration cannot be null");
         }
         return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, durabilityProfile,
-                adapters, tokenizers, moduleOpening, config);
+                adapters, tokenizers, moduleOpening, config, schemas);
+    }
+
+    /**
+     * Returns a builder that startup-registers one schema definition when the
+     * database opens.
+     *
+     * <p>Startup registration reconstructs the Runtime Java Binding of an
+     * already-retained class without persisting accessor names or consuming a
+     * transaction, so an ordinary read transaction can hydrate durable state
+     * after reopen. Every supplied definition must match its retained
+     * descriptor exactly; drift, a missing retained descriptor, or a
+     * classloader conflict fails the open atomically. First registration of a
+     * new class remains a write-transaction operation.</p>
+     *
+     * @param definition a non-null schema definition
+     * @return a new immutable builder
+     * @throws IllegalArgumentException if the definition is null
+     */
+    public DatabaseBuilder schema(SchemaDefinition definition) {
+        if (definition == null) {
+            throw new IllegalArgumentException("Schema definition cannot be null");
+        }
+        List<SchemaDefinition> copy = new ArrayList<>(schemas);
+        copy.add(definition);
+        return new DatabaseBuilder(directory, leaseTimeout, writerTimeout, durabilityProfile,
+                adapters, tokenizers, moduleOpening, integrity, copy);
     }
 
     /**
@@ -235,7 +268,10 @@ public final class DatabaseBuilder {
      *         {@link ErrorCode#SIGNING_FAILED}, or
      *         {@link ErrorCode#VERIFICATION_FAILED} in signed mode
      * @throws SchemaException with {@link ErrorCode#MODULE_NOT_OPEN} when a
-     *         declared package is not open to {@code ozimdb.api}
+     *         declared package is not open to {@code ozimdb.api}, or with
+     *         {@link ErrorCode#INVALID_SCHEMA_DEFINITION} /
+     *         {@link ErrorCode#SCHEMA_VERSION_CONFLICT} when a startup schema
+     *         definition has no retained descriptor or drifts from it
      */
     public Database open() {
         validateConfiguration();
