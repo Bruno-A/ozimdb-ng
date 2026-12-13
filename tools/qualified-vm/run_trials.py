@@ -139,6 +139,11 @@ def guest_java_command(workspace, mode, arguments):
             "org.ozimdb.test.qualified.QualifiedMain", workspace, mode, *arguments]
 
 
+# The commit extension grows the seed transaction by mode, so the segment size
+# that keeps the seed in segment 1 while the oversized trial frame still
+# rotates is mode-sized (host-tuned in QualifiedLogFixtureAcceptanceTest).
+STORAGE_SEGMENT_SIZES = {"NONE": 256, "HASH_CHAIN": 512, "SIGNED_HASH_CHAIN": 512}
+
 STORAGE_EXCLUDED_JARS = {
     "ozimdb-internal-engine-0.1.0-SNAPSHOT.jar", "ozimdb-0.1.0-SNAPSHOT.jar",
     "ozimdb-cli-0.1.0-SNAPSHOT.jar", "ozimdb-examples-0.1.0-SNAPSHOT.jar",
@@ -237,7 +242,7 @@ def run_trial(row, mode, index, spec, git_revision):
             arguments = ["workload", phase["scenario"], phase["event"], phase["artifact"],
                          str(phase["occurrence"]), phase.get("partial", "minusOne")]
             if spec.get("storage"):
-                arguments.append("256")
+                arguments.append(str(STORAGE_SEGMENT_SIZES[mode]))
             snap = f"crash-{trial_id}-p{phase_index}"
             snap_names.append(snap)
             crash_cycle(workdir, [mode, *arguments], snap,
@@ -246,7 +251,8 @@ def run_trial(row, mode, index, spec, git_revision):
         if spec.get("storage"):
             command = guest_storage_command(
                 workdir, mode,
-                ["recovery", "oversized", "NONE", "none", "0", "minusOne", "256"])
+                ["recovery", "oversized", "NONE", "none", "0", "minusOne",
+                 str(STORAGE_SEGMENT_SIZES[mode])])
         else:
             command = guest_java_command(workdir, mode, ["recovery"])
         result = guest_run(command[0], command[1:], timeout=600)

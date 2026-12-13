@@ -50,8 +50,10 @@ Modes, at least three independent VM-snapshot trials per cell — against the pi
 profile in [qualified-linux-profile.md](qualified-linux-profile.md), whose per-row table
 states the basis for every applicable and excluded row. The verifier behind
 `./gradlew qualifiedAcceptance` fails closed until every applicable cell is covered.
-RT-06 has no engine-level trial yet: an oversized record needs the narrow-segment
-storage-level workload.
+RT-06 is trialed at the storage level over a narrow segment (the oversized
+record would exceed the engine's 64 MiB default segment). At revision
+`5695b68` all 41 applicable rows verify `qualified` with three passed trials
+per cell.
 
 The Modes column records the modes in which the row's evidence runs. Where a row
 names a suite that still owes its mode, the Gap cell names that specific suite,
