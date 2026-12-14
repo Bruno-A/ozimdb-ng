@@ -53,6 +53,8 @@ edit the matching method in the suite's `*FixtureSources` class.
 
 ## Technique
 
+- Inline fixture sources are Java text blocks, and the outer block processes escapes: a nested `"""` ends the block, and a fixture string containing `\n` or `\"` needs the doubled form (`\\n`, `\\\"`) in the host file. Runtime-compiled variant sources inside a fixture `Main` (ticket 15's final-`Doc` rebind probe) dodge the issue with concatenated lines instead.
+
 - Compile each fixture module at test time with
   `ToolProvider.getSystemJavaCompiler()`, `--release 17`, and
   `--module-path <the built jars>`. Fail loudly when no compiler is present: the

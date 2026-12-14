@@ -59,6 +59,8 @@ signature implements when the link is not obvious.
   responsibility in the same change that would push it past roughly 600
   lines (extract a collaborator), not trimmed after the layout check fails
   at the gate: the extraction is design work and reads better unhurried.
+  Count the lines of any touched source past roughly 600 in the slice that
+  grows it — ticket 15 pushed one to 750 before the extraction landed.
 
 ## Tests
 
@@ -66,6 +68,15 @@ signature implements when the link is not obvious.
   fixture is a real named module on a real module path.
 - Every checked ticket requirement has a named assertion in the acceptance suite;
   a checkbox without one is unproven.
+- Derive negative cases from the governed decisions' normative sentences
+  (must-not, only-when, never), not only from the ticket's checklist bullets:
+  ticket 15's spec review found cross-wired record pairing and
+  dispatch-locality gaps that checklist-derived tests missed.
+- A change touching hydration, capture, or accessor resolution runs
+  `NamedModuleHydrationAcceptanceTest` and `ModuleOpeningAcceptanceTest`
+  targeted in the same slice: classpath suites cannot see JPMS opening
+  regressions (ticket 15's field-read re-encoder broke closed-package public
+  records until the named-module suite ran).
 - A change to a seam or fault-vocabulary type updates every pinned contract list
   that names it (exact enum or set assertions in the acceptance suites) in the
   same change, and runs the owning package's suite before the full gate.
