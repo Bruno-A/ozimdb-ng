@@ -33,18 +33,24 @@ import org.ozim.db.api.schema.SchemaType;
 /**
  * Hydrates a stored graph into fresh Java instances.
  *
- * <p>Hydration is graph-wide and two-phase: every reachable managed object is
- * discovered first, all POJO shells are constructed and registered in the
- * identity map, records are then constructed lazily through their exact
- * canonical constructors (a record may reference an already-allocated POJO
- * shell, so POJO-broken cycles close), and POJO fields are filled last. Shared
- * references resolve to one instance by OID and POJO cycles close. Structural
- * containers are rebuilt as {@code ArrayList}, {@code LinkedHashSet}, and
- * {@code LinkedHashMap} in canonical stored order. Custom adapters decode
- * only after their durable identity matches the executable adapter exactly,
- * and the decoded value must re-encode to the stored IR value. A record cycle
- * with no POJO shell to break it fails with {@code UNSUPPORTED_GRAPH_CYCLE}.
- * Any failure propagates without publishing a partial graph.</p>
+ * <p>Hydration is graph-wide and three-phase: every reachable managed object
+ * is discovered, the complete stored graph is validated (descriptor field
+ * sets, intermediate value types, durable reference targets, and the cycle
+ * policy against the current construction strategy) before any constructor
+ * runs, all POJO shells are constructed and registered in the identity map,
+ * records are then constructed lazily through their exact canonical
+ * constructors (a record may reference an already-allocated POJO shell, so
+ * POJO-broken cycles close), and POJO fields are filled last. Shared
+ * references resolve to one instance by OID and POJO cycles close; instances
+ * the reading transaction already cached for an OID are reused and never
+ * reconstructed. Structural containers are rebuilt as {@code ArrayList},
+ * {@code LinkedHashSet}, and {@code LinkedHashMap} in canonical stored order,
+ * failing atomically when current Java equality would collapse them. Custom
+ * adapters decode only after their durable identity matches the executable
+ * adapter exactly, and the decoded value must re-encode to the stored IR
+ * value. A cycle with no POJO shell to break it fails with
+ * {@code UNSUPPORTED_GRAPH_CYCLE}. Any failure propagates without publishing
+ * a partial graph.</p>
  */
 final class GraphHydration {
 
@@ -58,6 +64,7 @@ final class GraphHydration {
         private final Map<Oid, ClassBinding> bindings = new HashMap<>();
         private final Map<Oid, Object> identity = new HashMap<>();
         private final Set<Oid> constructing = new HashSet<>();
+        private final Set<Oid> preexisting = new HashSet<>();
         private final List<Oid> pojoOids = new ArrayList<>();
         private final List<Oid> recordOids = new ArrayList<>();
 
@@ -66,10 +73,14 @@ final class GraphHydration {
         }
     }
 
-    static Object hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
+    static HydratedGraph hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
         State state = new State(context);
         discover(root, state);
+        StoredGraphValidator.validate(root, state.objects, state.descriptors, state.bindings, context);
         for (Oid oid : state.pojoOids) {
+            if (state.preexisting.contains(oid)) {
+                continue;
+            }
             IRObject object = state.objects.get(oid);
             state.identity.put(oid, SchemaRuntime.instantiate(
                     state.bindings.get(oid).type(), object.classId()));
@@ -77,10 +88,16 @@ final class GraphHydration {
         for (Oid oid : state.recordOids) {
             constructRecord(oid, state);
         }
-        for (Oid oid : state.pojoOids) {
-            fillPojo(oid, state);
+        // Fill in reverse discovery order so referenced shells are populated
+        // before a referrer materializes sets or map keys around them; cycle
+        // back-references still resolve because every shell already exists.
+        for (int index = state.pojoOids.size() - 1; index >= 0; index--) {
+            Oid oid = state.pojoOids.get(index);
+            if (!state.preexisting.contains(oid)) {
+                fillPojo(oid, state);
+            }
         }
-        return state.identity.get(root);
+        return new HydratedGraph(state.identity.get(root), state.identity);
     }
 
     private static void discover(Oid oid, State state) {
@@ -120,6 +137,11 @@ final class GraphHydration {
         state.objects.put(oid, object);
         state.descriptors.put(oid, descriptor);
         state.bindings.put(oid, binding);
+        Object cached = state.context.cachedInstance(oid);
+        if (cached != null) {
+            state.identity.put(oid, cached);
+            state.preexisting.add(oid);
+        }
         if (binding.type().isRecord()) {
             state.recordOids.add(oid);
         } else {
@@ -467,8 +489,18 @@ final class GraphHydration {
                     ? setType.element()
                     : SchemaType.SimpleType.STRING;
             Set<Object> elements = new LinkedHashSet<>();
-            for (IRValue element : set.values()) {
-                elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, state));
+            try {
+                for (IRValue element : set.values()) {
+                    elements.add(fromIRByType(element, elementType, elementJavaType, field, owner, state));
+                }
+            } catch (RuntimeException exception) {
+                if (exception instanceof SchemaException schema) {
+                    throw schema;
+                }
+                throw containerCollapse(owner, field, exception);
+            }
+            if (elements.size() != set.values().size()) {
+                throw containerCollapse(owner, field, null);
             }
             return elements;
         }
@@ -482,10 +514,20 @@ final class GraphHydration {
                     ? mapType.value()
                     : SchemaType.SimpleType.STRING;
             Map<Object, Object> entries = new LinkedHashMap<>();
-            for (Map.Entry<IRValue, IRValue> entry : map.values().entrySet()) {
-                entries.put(
-                        fromIRByType(entry.getKey(), keyType, keyJavaType, field, owner, state),
-                        fromIRByType(entry.getValue(), valueType, valueJavaType, field, owner, state));
+            try {
+                for (Map.Entry<IRValue, IRValue> entry : map.values().entrySet()) {
+                    entries.put(
+                            fromIRByType(entry.getKey(), keyType, keyJavaType, field, owner, state),
+                            fromIRByType(entry.getValue(), valueType, valueJavaType, field, owner, state));
+                }
+            } catch (RuntimeException exception) {
+                if (exception instanceof SchemaException schema) {
+                    throw schema;
+                }
+                throw containerCollapse(owner, field, exception);
+            }
+            if (entries.size() != map.values().size()) {
+                throw containerCollapse(owner, field, null);
             }
             return entries;
         }
@@ -545,6 +587,18 @@ final class GraphHydration {
             return bounds.length == 0 ? Object.class : rawClass(bounds[0]);
         }
         return Object.class;
+    }
+
+    private static SchemaException containerCollapse(
+            ClassId owner, FieldDescriptor field, Throwable cause) {
+        return new SchemaException(
+                ErrorCode.UNSUPPORTED_CONTAINER_VALUE,
+                SchemaRuntime.HYDRATE,
+                new SchemaException.Context(null, owner, field.fieldId()),
+                "The stored container of field " + field.name()
+                        + " cannot be materialized without losing entries under current "
+                        + "Java equality semantics",
+                cause);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

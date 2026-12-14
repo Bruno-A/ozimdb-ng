@@ -8,8 +8,10 @@ import org.ozim.db.api.exception.TransactionException;
 /**
  * A thread-confined attachment to a database.
  *
- * <p>A session owns its read and write transactions. Closing it is idempotent,
- * refuses to proceed while a transaction is active, and invalidates the session.
+ * <p>A session owns its read and write transactions and the attachment
+ * ownership of the exact instances it has persisted or hydrated. Closing it
+ * is idempotent, refuses to proceed while a transaction is active, releases
+ * that attachment ownership, and invalidates the session.
  * Thread confinement is checked before lifecycle state, so a call from any thread
  * other than the owner always fails with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION},
  * including after the session closed.</p>

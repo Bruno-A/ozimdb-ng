@@ -50,10 +50,13 @@ class HydrationAcceptanceTest {
     }
 
     @Test
-    void recordOnlyCyclesFailClosedAndUnaffectedReadsStayUsable() {
+    void recordOnlyCyclesFailAtPersistAndUnaffectedReadsStayUsable() {
         Map<IntegrityMode, ModulePathProcess.Result> results = run("cycle");
         IntegrityModes.each(results, (mode, result) -> {
-            assertEquals("UNSUPPORTED_GRAPH_CYCLE", result.property("cycle.code"));
+            assertEquals("UNSUPPORTED_GRAPH_CYCLE", result.property("cycle.code"),
+                    "A record-only cycle fails atomically at persist, before any OID is committed");
+            assertEquals("TRANSACTION_POISONED", result.property("cycle.poisoned"),
+                    "A graph-capture failure makes the write transaction rollback-only");
             assertEquals("3,4", result.property("cycle.unaffected"));
         });
     }

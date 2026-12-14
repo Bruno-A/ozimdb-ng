@@ -11,7 +11,9 @@ import org.ozim.db.api.WriteTransaction;
  * One thread-confined session of an open database.
  *
  * <p>A session starts read and write transactions and refuses to close while one
- * is still active. It performs no durable work of its own.</p>
+ * is still active. It performs no durable work of its own. Closing a session
+ * releases the attachment ownership of every instance it owns, so a later
+ * session may persist those exact instances under new OIDs.</p>
  */
 final class EngineSession implements Session {
 
@@ -63,6 +65,7 @@ final class EngineSession implements Session {
                     database.directory(), database.databaseUuid(), transactions.size());
         }
         closed = true;
+        database.attachments().releaseSession(this);
     }
 
     void transactionFinished(Object transaction) {

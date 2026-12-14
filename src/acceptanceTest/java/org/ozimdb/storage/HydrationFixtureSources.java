@@ -240,7 +240,6 @@ final class HydrationFixtureSources {
                     }
 
                     private static void cycle() {
-                        Oid[] loopOid = new Oid[1];
                         Oid[] pointOid = new Oid[1];
                         try (Database database = open()) {
                             try (Session session = database.session(); WriteTransaction tx = session.write()) {
@@ -248,20 +247,29 @@ final class HydrationFixtureSources {
                                 List<Loop> children = new ArrayList<>();
                                 Loop loop = new Loop("root", children);
                                 children.add(loop);
-                                loopOid[0] = tx.persist(loop);
+                                try {
+                                    tx.persist(loop);
+                                    print("cycle.code", "none");
+                                } catch (OzimdbException failure) {
+                                    print("cycle.code", failure.code());
+                                }
+                                try {
+                                    tx.persist(new Point(3, 4));
+                                    print("cycle.poisoned", "none");
+                                } catch (OzimdbException failure) {
+                                    print("cycle.poisoned", failure.code());
+                                }
+                                tx.rollback();
+                            }
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(pointDefinition());
                                 pointOid[0] = tx.persist(new Point(3, 4));
                                 tx.commit();
                             }
                         }
                         try (Database database = open()) {
                             try (Session session = database.session(); WriteTransaction tx = session.write()) {
-                                tx.schemas().register(loopDefinition(), pointDefinition());
-                                try {
-                                    tx.get(loopOid[0], Loop.class);
-                                    print("cycle.code", "none");
-                                } catch (OzimdbException failure) {
-                                    print("cycle.code", failure.code());
-                                }
+                                tx.schemas().register(pointDefinition());
                                 Point unaffected = tx.get(pointOid[0], Point.class);
                                 print("cycle.unaffected", unaffected.x() + "," + unaffected.y());
                                 tx.rollback();

@@ -12,6 +12,7 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
+import org.ozim.db.internal.schema.runtime.HydratedGraph;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
 /**
@@ -91,13 +92,21 @@ final class EngineReadTransaction implements ReadTransaction {
             public ClassBinding bindingOf(ClassId candidateClassId) {
                 return snapshot.binding(candidateClassId);
             }
+
+            @Override
+            public Object cachedInstance(Oid candidate) {
+                return loaded.get(candidate);
+            }
         };
-        Object hydrated = SchemaRuntime.hydrateGraph(oid, hydration);
-        loaded.put(oid, hydrated);
-        if (!type.isInstance(hydrated)) {
+        HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
+        if (!type.isInstance(graph.root())) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }
-        return type.cast(hydrated);
+        graph.instances().forEach((instanceOid, instance) -> {
+            loaded.put(instanceOid, instance);
+            database.attachments().register(session, instance, instanceOid);
+        });
+        return type.cast(graph.root());
     }
 
     @Override

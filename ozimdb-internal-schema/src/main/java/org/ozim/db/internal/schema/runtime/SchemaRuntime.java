@@ -129,6 +129,24 @@ public final class SchemaRuntime {
          * @param object the captured intermediate object
          */
         void registerCaptured(Object instance, Oid oid, IRObject object);
+
+        /**
+         * Returns the descriptor of one Class ID at one retained version.
+         *
+         * @param classId the Class ID
+         * @param version the schema version
+         * @return its descriptor, or {@code null} when not retained
+         */
+        SchemaDescriptor descriptorOf(ClassId classId, int version);
+
+        /**
+         * Returns one object visible to the writing transaction before the
+         * current capture is merged.
+         *
+         * @param oid the OID
+         * @return the intermediate object, or {@code null} when not visible
+         */
+        IRObject objectOf(Oid oid);
     }
 
     /** Graph-hydration lookup supplied by the reading transaction. */
@@ -157,6 +175,18 @@ public final class SchemaRuntime {
          * @return its binding, or {@code null}
          */
         ClassBinding bindingOf(ClassId classId);
+
+        /**
+         * Returns the instance already hydrated for one OID in the reading
+         * transaction, when the transaction caches managed identity across
+         * loads.
+         *
+         * @param oid the OID
+         * @return the cached instance, or {@code null} when none is cached
+         */
+        default Object cachedInstance(Oid oid) {
+            return null;
+        }
     }
 
     /**
@@ -319,6 +349,23 @@ public final class SchemaRuntime {
      * @throws SchemaException when the graph cannot be hydrated
      */
     public static Object hydrateGraph(Oid root, HydrationContext context) {
+        return GraphHydration.hydrateRoot(root, context).root();
+    }
+
+    /**
+     * Hydrates one OID and its reachable graph, returning every reachable
+     * instance so the reading transaction can preserve managed identity
+     * across separate loads.
+     *
+     * @param root the root OID
+     * @param context the hydration context of the reading transaction
+     * @return the hydrated graph
+     * @throws IllegalArgumentException when an argument is null
+     * @throws SchemaException when the graph cannot be hydrated
+     */
+    public static HydratedGraph hydrateGraphWithInstances(Oid root, HydrationContext context) {
+        Objects.requireNonNull(root, "Hydration root OID cannot be null");
+        Objects.requireNonNull(context, "Hydration context cannot be null");
         return GraphHydration.hydrateRoot(root, context);
     }
 

@@ -33,6 +33,7 @@ import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
+import org.ozim.db.internal.schema.runtime.HydratedGraph;
 import org.ozim.db.internal.schema.runtime.FieldSelection;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 import org.ozim.db.internal.storage.log.AbortReason;
@@ -82,6 +83,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private State state = State.ACTIVE;
     private boolean writerReleased;
     private boolean rollbackOnly;
+    private SchemaException rollbackOnlyCause;
     private RuntimeException abortFailure;
 
     private EngineWriteTransaction(
@@ -191,22 +193,21 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (attached != null) {
             return attached;
         }
+        requireNotOwnedElsewhere(root, "persist");
         Class<?> type = root.getClass();
         ClassId classId = resolveClassId(type);
         if (classId == null) {
             throw EngineFailures.classNotRegistered("persist", type);
         }
-        WriteCaptureContext session = new WriteCaptureContext(this);
+        WriteCaptureContext capture = new WriteCaptureContext(this, "persist");
         Oid oid;
         try {
-            oid = SchemaRuntime.captureGraph(root, session);
+            oid = SchemaRuntime.captureGraph(root, capture);
         } catch (SchemaException exception) {
-            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
-                rollbackOnly = true;
-            }
+            markRollbackOnly(exception);
             throw exception;
         }
-        session.merge();
+        capture.merge();
         return oid;
     }
 
@@ -228,22 +229,24 @@ final class EngineWriteTransaction implements WriteTransaction {
         }
         if (!replacementClassId.equals(existing.classId())) {
             throw EngineFailures.operationTypeMismatch(
-                    "update", oid, replacementType, existing.classId(), replacementClassId);
+                    database.directory(), database.databaseUuid(), id(), oid,
+                    existing.classId(), replacementClassId);
         }
         Oid attached = identity.get(replacement);
         if (attached != null && !attached.equals(oid)) {
-            throw EngineFailures.ambiguousAttachment(database.directory(), database.databaseUuid(), id(), attached);
+            throw EngineFailures.ambiguousAttachment(
+                    "update", database.directory(), database.databaseUuid(), id(), attached,
+                    "the replacement is already attached under another OID in this transaction");
         }
-        WriteCaptureContext session = new WriteCaptureContext(this);
+        requireUpdateAttachable(replacement, oid);
+        WriteCaptureContext capture = new WriteCaptureContext(this, "update");
         try {
-            SchemaRuntime.captureGraph(replacement, oid, session);
+            SchemaRuntime.captureGraph(replacement, oid, capture);
         } catch (SchemaException exception) {
-            if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED) {
-                rollbackOnly = true;
-            }
+            markRollbackOnly(exception);
             throw exception;
         }
-        session.merge();
+        capture.merge();
     }
 
     @Override
@@ -284,8 +287,10 @@ final class EngineWriteTransaction implements WriteTransaction {
         database.requireDurableWork(transactionId);
         if (rollbackOnly) {
             abortAndFinish();
-            throw EngineFailures.transactionRollbackOnly(id());
+            throw EngineFailures.transactionRollbackOnly(id(), rollbackOnlyCause);
         }
+        ReferentialIntegrity.requireNoDeletedReferences(
+                liveObjects(), stagedDeletes.keySet(), database, id());
         List<MutationRecord> mutations;
         try {
             mutations = mutations();
@@ -323,6 +328,7 @@ final class EngineWriteTransaction implements WriteTransaction {
                     previous, next, database.databaseUuid(), logTransaction.transactionId());
             logTransaction.commit(CommitRequest.of(timestamp, extension));
             database.publish(applied(next));
+            registerCommittedAttachments();
             finish(State.COMMITTED);
             database.afterCommit();
         } catch (MutationLogException exception) {
@@ -402,8 +408,71 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     void stageCaptured(Object instance, Oid oid, IRObject object) {
         stagedPuts.put(oid, object);
-        identity.put(instance, oid);
+        putIdentity(instance, oid);
         loaded.put(oid, instance);
+    }
+
+    private void putIdentity(Object instance, Oid oid) {
+        identity.entrySet().removeIf(
+                entry -> entry.getValue().equals(oid) && entry.getKey() != instance);
+        identity.put(instance, oid);
+    }
+
+    IRObject visibleObjectForCapture(Oid oid) {
+        return visibleObject(oid);
+    }
+
+    void requireNotOwnedElsewhere(Object instance, String operation) {
+        AttachmentRegistry.Attachment attachment = database.attachments().get(instance);
+        if (attachment == null) {
+            return;
+        }
+        throw EngineFailures.ambiguousAttachment(
+                operation,
+                database.directory(), database.databaseUuid(), id(), attachment.oid(),
+                attachment.session() == session
+                        ? "it is owned by this session under an earlier transaction; "
+                                + "reattach it only through an explicit update(OID, instance)"
+                        : "it is owned by another session; "
+                                + "an owned instance is never adopted under a new OID");
+    }
+
+    private void requireUpdateAttachable(Object replacement, Oid oid) {
+        AttachmentRegistry.Attachment attachment = database.attachments().get(replacement);
+        if (attachment == null) {
+            return;
+        }
+        if (attachment.session() != session) {
+            throw EngineFailures.ambiguousAttachment(
+                    "update", database.directory(), database.databaseUuid(), id(), attachment.oid(),
+                    "it is owned by another session; update through OID only in its owning session");
+        }
+        if (!attachment.oid().equals(oid)) {
+            throw EngineFailures.ambiguousAttachment(
+                    "update", database.directory(), database.databaseUuid(), id(), attachment.oid(),
+                    "it is owned by this session under another OID");
+        }
+    }
+
+    private void markRollbackOnly(SchemaException exception) {
+        if (exception.code() == ErrorCode.FIELD_ACCESS_FAILED
+                || exception.code() == ErrorCode.UNSUPPORTED_CONTAINER_VALUE
+                || exception.code() == ErrorCode.UNSUPPORTED_GRAPH_CYCLE) {
+            rollbackOnly = true;
+            rollbackOnlyCause = exception;
+        }
+    }
+
+    private Map<Oid, IRObject> liveObjects() {
+        Map<Oid, IRObject> live = new TreeMap<>(base.objects());
+        live.putAll(stagedPuts);
+        live.keySet().removeAll(stagedDeletes.keySet());
+        return live;
+    }
+
+    private void registerCommittedAttachments() {
+        stagedDeletes.keySet().forEach(oid -> database.attachments().removeByOid(oid));
+        database.attachments().registerAll(session, new IdentityHashMap<>(identity));
     }
 
     private List<MutationRecord> mutations() {
@@ -488,14 +557,22 @@ final class EngineWriteTransaction implements WriteTransaction {
             public ClassBinding bindingOf(ClassId candidateClassId) {
                 return binding(candidateClassId);
             }
+
+            @Override
+            public Object cachedInstance(Oid candidate) {
+                return loaded.get(candidate);
+            }
         };
-        Object hydrated = SchemaRuntime.hydrateGraph(oid, hydration);
-        if (!type.isInstance(hydrated)) {
+        HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
+        if (!type.isInstance(graph.root())) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
         }
-        loaded.put(oid, hydrated);
-        identity.put(hydrated, oid);
-        return hydrated;
+        graph.instances().forEach((instanceOid, instance) -> {
+            loaded.put(instanceOid, instance);
+            putIdentity(instance, instanceOid);
+            database.attachments().register(session, instance, instanceOid);
+        });
+        return graph.root();
     }
 
     private IRObject visibleObject(Oid oid) {
@@ -566,6 +643,8 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     private void finish(State terminal) {
         state = terminal;
+        identity.clear();
+        loaded.clear();
         if (!writerReleased) {
             writerReleased = true;
             database.releaseWriter();
@@ -585,7 +664,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     void requireWritable() {
         database.requireDurableWork(transactionId);
         if (rollbackOnly) {
-            throw EngineFailures.transactionRollbackOnly(id());
+            throw EngineFailures.transactionRollbackOnly(id(), rollbackOnlyCause);
         }
     }
 }

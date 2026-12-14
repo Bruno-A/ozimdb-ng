@@ -231,24 +231,52 @@ final class EngineFailures {
                 null);
     }
 
-    static EntityNotFoundException operationTypeMismatch(
-            String operation, Oid oid, Class<?> requestedType, ClassId expected, ClassId actual) {
-        return new EntityNotFoundException(
+    static TransactionException operationTypeMismatch(
+            Path directory,
+            UUID databaseUuid,
+            TransactionId transactionId,
+            Oid oid,
+            ClassId expected,
+            ClassId actual) {
+        return new TransactionException(
                 ErrorCode.TYPE_MISMATCH,
-                operation,
-                new EntityNotFoundException.Context(oid, requestedType),
-                "The replacement identifies Class ID " + actual + " but the object is Class ID " + expected,
+                "update",
+                new TransactionException.Context(
+                        directory, databaseUuid, null, transactionId, null, null, "ACTIVE", oid,
+                        expected, actual, null),
+                "The replacement identifies Class ID " + actual
+                        + " but the object is Class ID " + expected
+                        + "; update preserves the existing root OID and Class ID",
                 null);
     }
 
     static TransactionException ambiguousAttachment(
-            Path directory, UUID databaseUuid, TransactionId transactionId, Oid oid) {
+            String operation,
+            Path directory,
+            UUID databaseUuid,
+            TransactionId transactionId,
+            Oid oid,
+            String detail) {
         return new TransactionException(
                 ErrorCode.AMBIGUOUS_ATTACHMENT,
-                "persist",
+                operation,
                 new TransactionException.Context(
                         directory, databaseUuid, null, transactionId, null, null, "ACTIVE", oid, null, null, null),
-                "The object is already attached under OID " + oid + " in this transaction",
+                "The object is already attached under OID " + oid + "; " + detail,
+                null);
+    }
+
+    static TransactionException referentialIntegrity(
+            Path directory, UUID databaseUuid, TransactionId transactionId, Oid source, Oid target) {
+        return new TransactionException(
+                ErrorCode.REFERENTIAL_INTEGRITY_VIOLATION,
+                "commit",
+                new TransactionException.Context(
+                        directory, databaseUuid, null, transactionId, null, null, "ACTIVE", target,
+                        null, null, java.util.List.of(source, target)),
+                "Deleting OID " + target + " would leave OID " + source
+                        + " referencing it in the final overlay; remove every live reference "
+                        + "or delete the referencing object in the same transaction, then retry commit",
                 null);
     }
 
@@ -265,12 +293,16 @@ final class EngineFailures {
     }
 
     static TransactionException transactionRollbackOnly(TransactionId transactionId) {
+        return transactionRollbackOnly(transactionId, null);
+    }
+
+    static TransactionException transactionRollbackOnly(TransactionId transactionId, Throwable cause) {
         return new TransactionException(
                 ErrorCode.TRANSACTION_POISONED,
                 "transaction",
                 new TransactionException.Context(transactionId, "ROLLBACK_ONLY"),
                 "The transaction is rollback-only after a graph-capture failure; call rollback()",
-                null);
+                cause);
     }
 
     static SchemaException classNotRegistered(String operation, Class<?> type) {

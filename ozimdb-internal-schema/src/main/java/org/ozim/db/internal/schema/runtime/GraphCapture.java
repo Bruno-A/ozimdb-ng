@@ -1,16 +1,15 @@
 package org.ozim.db.internal.schema.runtime;
 
 import java.lang.reflect.Array;
-import java.math.BigDecimal;
-import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.adapter.TypeAdapter;
 import org.ozim.db.api.exception.ErrorCode;
@@ -28,38 +27,82 @@ import org.ozim.db.api.schema.SchemaType;
  * <p>Traversal is descriptor-driven: every managed instance receives its OID
  * before its fields are captured, so shared instances keep one identity and
  * POJO cycles capture without recursion failure. Structural containers are
- * copied by value (aliasing between containers is not preserved), adapters
- * run exactly once per field value with their output validated against the
- * declared type, and any failure leaves the caller's staging untouched
- * because captured objects are published only through the context.</p>
+ * copied by value (aliasing between containers is not preserved), container
+ * cycles with no managed shell fail during traversal, and the complete
+ * captured graph (including already-attached objects it references) is
+ * cycle-validated before the root is returned, so record-only and
+ * container-only cycles fail atomically. Sets and maps are verified against
+ * {@code LinkedHashSet}/{@code LinkedHashMap} semantics and canonicalized by
+ * their encoded bytes. Adapters run exactly once per field value with their
+ * output validated against the declared type, and any failure leaves the
+ * caller's staging untouched because captured objects are published only
+ * through the context.</p>
  */
 final class GraphCapture {
 
     private GraphCapture() {
     }
 
+    static final class CaptureState {
+        private final IdentityHashMap<Object, Oid> inProgress = new IdentityHashMap<>();
+        final Set<Object> activeContainers =
+                Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+        private final Map<Oid, IRObject> capturedObjects = new LinkedHashMap<>();
+        private final Map<Oid, Boolean> recordByOid = new HashMap<>();
+        private final Map<Oid, ClassId> classByOid = new HashMap<>();
+    }
+
     static Oid captureRoot(Object root, Oid presetRootOid, SchemaRuntime.CaptureContext context) {
-        IdentityHashMap<Object, Oid> inProgress = new IdentityHashMap<>();
-        return captureManaged(root, context, inProgress, presetRootOid);
+        CaptureState state = new CaptureState();
+        Oid rootOid = captureManaged(root, context, state, presetRootOid);
+        GraphCycleValidator.requireSupportedCycles(
+                rootOid,
+                SchemaRuntime.CAPTURE,
+                oid -> capturedOrVisible(state, context, oid),
+                oid -> isRecordOid(state, context, oid),
+                state.classByOid::get);
+        return rootOid;
+    }
+
+    private static IRObject capturedOrVisible(
+            CaptureState state, SchemaRuntime.CaptureContext context, Oid oid) {
+        IRObject captured = state.capturedObjects.get(oid);
+        return captured != null ? captured : context.objectOf(oid);
+    }
+
+    private static boolean isRecordOid(
+            CaptureState state, SchemaRuntime.CaptureContext context, Oid oid) {
+        Boolean record = state.recordByOid.get(oid);
+        if (record != null) {
+            return record;
+        }
+        IRObject object = capturedOrVisible(state, context, oid);
+        if (object == null) {
+            return false;
+        }
+        ClassBinding binding = context.bindingOf(object.classId());
+        return binding != null && binding.type().isRecord();
     }
 
     private static Oid captureManaged(
-            Object instance, SchemaRuntime.CaptureContext context, IdentityHashMap<Object, Oid> inProgress) {
-        return captureManaged(instance, context, inProgress, null);
+            Object instance, SchemaRuntime.CaptureContext context, CaptureState state) {
+        return captureManaged(instance, context, state, null);
     }
 
     private static Oid captureManaged(
             Object instance,
             SchemaRuntime.CaptureContext context,
-            IdentityHashMap<Object, Oid> inProgress,
+            CaptureState state,
             Oid forcedOid) {
-        Oid attached = context.capturedOidOf(instance);
-        if (attached != null) {
-            return attached;
-        }
-        Oid pending = inProgress.get(instance);
+        Oid pending = state.inProgress.get(instance);
         if (pending != null) {
             return pending;
+        }
+        if (forcedOid == null) {
+            Oid attached = context.capturedOidOf(instance);
+            if (attached != null) {
+                return attached;
+            }
         }
         Class<?> type = instance.getClass();
         ClassId classId = context.classIdOf(type);
@@ -83,7 +126,7 @@ final class GraphCapture {
                     null);
         }
         Oid oid = forcedOid != null ? forcedOid : context.allocateOid();
-        inProgress.put(instance, oid);
+        state.inProgress.put(instance, oid);
         Map<org.ozim.db.api.schema.FieldId, IRValue> values = new LinkedHashMap<>();
         for (FieldDescriptor field : descriptor.fields()) {
             FieldBinding fieldBinding = binding.fields().get(field.fieldId());
@@ -102,10 +145,13 @@ final class GraphCapture {
                         "The accessor of field " + field.name() + " failed: " + exception.getMessage(),
                         exception);
             }
-            values.put(field.fieldId(), toIRValue(raw, field, fieldBinding, classId, context, inProgress));
+            values.put(field.fieldId(), toIRValue(raw, field, fieldBinding, classId, context, state));
         }
-        context.registerCaptured(
-                instance, oid, new IRObject(classId, descriptor.schemaVersion(), values));
+        IRObject captured = new IRObject(classId, descriptor.schemaVersion(), values);
+        context.registerCaptured(instance, oid, captured);
+        state.capturedObjects.put(oid, captured);
+        state.recordByOid.put(oid, binding.type().isRecord());
+        state.classByOid.put(oid, classId);
         return oid;
     }
 
@@ -115,7 +161,7 @@ final class GraphCapture {
             FieldBinding fieldBinding,
             ClassId owner,
             SchemaRuntime.CaptureContext context,
-            IdentityHashMap<Object, Oid> inProgress) {
+            CaptureState state) {
         if (value == null) {
             if (field.type() instanceof SchemaType.PrimitiveType) {
                 throw SchemaRuntime.accessFailed(owner, field, "a primitive field cannot be null");
@@ -132,7 +178,7 @@ final class GraphCapture {
             }
             return encodeWithAdapter(value, field, adapter, owner);
         }
-        return toIRByType(value, field.type(), field, owner, context, inProgress);
+        return toIRByType(value, field.type(), field, owner, context, state);
     }
 
     private static IRValue encodeWithAdapter(Object value, FieldDescriptor field, TypeAdapter<?> adapter, ClassId owner) {
@@ -189,7 +235,7 @@ final class GraphCapture {
             FieldDescriptor field,
             ClassId owner,
             SchemaRuntime.CaptureContext context,
-            IdentityHashMap<Object, Oid> inProgress) {
+            CaptureState state) {
         if (value == null) {
             if (type instanceof SchemaType.PrimitiveType) {
                 throw SchemaRuntime.accessFailed(owner, field, "a primitive field cannot be null");
@@ -197,11 +243,11 @@ final class GraphCapture {
             return IRValue.NullValue.INSTANCE;
         }
         if (isLeafType(type)) {
-            return toLeafValue(value, type, field, owner);
+            return LeafCapture.toLeafValue(value, type, field, owner);
         }
         if (type instanceof SchemaType.ReferenceType reference) {
-            Oid oid = captureManaged(value, context, inProgress);
             requireAssignable(value, reference.targetClassId(), field, owner, context);
+            Oid oid = captureManaged(value, context, state);
             return new IRValue.OidReference(oid);
         }
         if (type instanceof SchemaType.ArrayType array) {
@@ -209,58 +255,88 @@ final class GraphCapture {
                 throw SchemaRuntime.accessFailed(
                         owner, field, "the value is not an array but the descriptor declares an array");
             }
-            List<IRValue> elements = new java.util.ArrayList<>();
-            int length = Array.getLength(value);
-            for (int index = 0; index < length; index++) {
-                elements.add(toIRByType(Array.get(value, index), array.element(), field, owner, context, inProgress));
+            ContainerCapture.requireArrayComponent(value.getClass().getComponentType(), array.element(), field, owner, context);
+            ContainerCapture.enterContainer(state, value, owner, field);
+            try {
+                List<IRValue> elements = new ArrayList<>();
+                int length = Array.getLength(value);
+                for (int index = 0; index < length; index++) {
+                    elements.add(toIRByType(Array.get(value, index), array.element(), field, owner, context, state));
+                }
+                return new IRValue.ArrayValue(elements);
+            } finally {
+                ContainerCapture.exitContainer(state, value);
             }
-            return new IRValue.ArrayValue(elements);
         }
         if (type instanceof SchemaType.ListType list) {
             if (!(value instanceof List<?> javaList)) {
                 throw SchemaRuntime.accessFailed(
                         owner, field, "the value is not a List but the descriptor declares a list");
             }
-            List<IRValue> elements = new java.util.ArrayList<>();
-            for (Object element : javaList) {
-                elements.add(toIRByType(element, list.element(), field, owner, context, inProgress));
+            List<Object> raw = ContainerCapture.copyListElements(javaList, owner, field);
+            ContainerCapture.enterContainer(state, value, owner, field);
+            try {
+                List<IRValue> elements = new ArrayList<>(raw.size());
+                for (Object element : raw) {
+                    elements.add(toIRByType(element, list.element(), field, owner, context, state));
+                }
+                return new IRValue.ListValue(elements);
+            } finally {
+                ContainerCapture.exitContainer(state, value);
             }
-            return new IRValue.ListValue(elements);
         }
         if (type instanceof SchemaType.SetType set) {
             if (!(value instanceof Set<?> javaSet)) {
                 throw SchemaRuntime.accessFailed(
                         owner, field, "the value is not a Set but the descriptor declares a set");
             }
-            Set<IRValue> elements = new LinkedHashSet<>();
-            for (Object element : javaSet) {
-                elements.add(toIRByType(element, set.element(), field, owner, context, inProgress));
+            List<Object> raw = ContainerCapture.copySetElements(javaSet, owner, field);
+            ContainerCapture.enterContainer(state, value, owner, field);
+            try {
+                List<IRValue> elements = new ArrayList<>(raw.size());
+                for (Object element : raw) {
+                    elements.add(toIRByType(element, set.element(), field, owner, context, state));
+                }
+                return ContainerCapture.canonicalSet(elements, owner, field);
+            } finally {
+                ContainerCapture.exitContainer(state, value);
             }
-            return new IRValue.SetValue(elements);
         }
         if (type instanceof SchemaType.MapType map) {
             if (!(value instanceof Map<?, ?> javaMap)) {
                 throw SchemaRuntime.accessFailed(
                         owner, field, "the value is not a Map but the descriptor declares a map");
             }
-            Map<IRValue, IRValue> entries = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> entry : javaMap.entrySet()) {
-                entries.put(
-                        toIRByType(entry.getKey(), map.key(), field, owner, context, inProgress),
-                        toIRByType(entry.getValue(), map.value(), field, owner, context, inProgress));
+            List<Object[]> raw = ContainerCapture.copyMapEntries(javaMap, owner, field);
+            ContainerCapture.enterContainer(state, value, owner, field);
+            try {
+                List<IRValue[]> entries = new ArrayList<>(raw.size());
+                for (Object[] pair : raw) {
+                    entries.add(new IRValue[] {
+                        toIRByType(pair[0], map.key(), field, owner, context, state),
+                        toIRByType(pair[1], map.value(), field, owner, context, state)
+                    });
+                }
+                return ContainerCapture.canonicalMap(entries, owner, field);
+            } finally {
+                ContainerCapture.exitContainer(state, value);
             }
-            return new IRValue.MapValue(entries);
         }
         if (type instanceof SchemaType.OptionalType optional) {
             if (!(value instanceof Optional<?> javaOptional)) {
                 throw SchemaRuntime.accessFailed(
                         owner, field, "the value is not an Optional but the descriptor declares one");
             }
-            if (javaOptional.isEmpty()) {
-                return new IRValue.OptionalValue(IRValue.NullValue.INSTANCE);
+            ContainerCapture.enterContainer(state, value, owner, field);
+            try {
+                if (javaOptional.isEmpty()) {
+                    return new IRValue.OptionalValue(IRValue.NullValue.INSTANCE);
+                }
+                return new IRValue.OptionalValue(
+                        toIRByType(javaOptional.get(), optional.value(), field, owner, context, state));
+            } finally {
+                ContainerCapture.exitContainer(state, value);
             }
-            return new IRValue.OptionalValue(
-                    toIRByType(javaOptional.get(), optional.value(), field, owner, context, inProgress));
         }
         throw SchemaRuntime.accessFailed(
                 owner, field, "the declared type " + type + " has no built-in capture mapping");
@@ -275,96 +351,6 @@ final class GraphCapture {
                     || simple != SchemaType.SimpleType.OPAQUE;
         }
         return false;
-    }
-
-    private static IRValue toLeafValue(Object value, SchemaType type, FieldDescriptor field, ClassId owner) {
-        if (type == SchemaType.PrimitiveType.BOOLEAN || type == SchemaType.BoxedType.BOOLEAN) {
-            return new IRValue.BooleanValue(require(value, Boolean.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.BYTE || type == SchemaType.BoxedType.BYTE) {
-            return new IRValue.IntegralValue(
-                    IRValue.IntegralWidth.BYTE, require(value, Byte.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.SHORT || type == SchemaType.BoxedType.SHORT) {
-            return new IRValue.IntegralValue(
-                    IRValue.IntegralWidth.SHORT, require(value, Short.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.INT || type == SchemaType.BoxedType.INT) {
-            return new IRValue.IntegralValue(
-                    IRValue.IntegralWidth.INT, require(value, Integer.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.LONG || type == SchemaType.BoxedType.LONG) {
-            return new IRValue.IntegralValue(
-                    IRValue.IntegralWidth.LONG, require(value, Long.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.FLOAT || type == SchemaType.BoxedType.FLOAT) {
-            return new IRValue.FloatingValue(
-                    IRValue.FloatingWidth.FLOAT, require(value, Float.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.DOUBLE || type == SchemaType.BoxedType.DOUBLE) {
-            return new IRValue.FloatingValue(
-                    IRValue.FloatingWidth.DOUBLE, require(value, Double.class, field, owner));
-        }
-        if (type == SchemaType.PrimitiveType.CHAR || type == SchemaType.BoxedType.CHARACTER) {
-            return new IRValue.IntegralValue(
-                    IRValue.IntegralWidth.CHAR, require(value, Character.class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.STRING) {
-            return new IRValue.StringValue(require(value, String.class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.BIG_DECIMAL) {
-            return new IRValue.DecimalValue(
-                    IRValue.DecimalKind.BIG_DECIMAL, require(value, BigDecimal.class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.BIG_INTEGER) {
-            return new IRValue.DecimalValue(
-                    IRValue.DecimalKind.BIG_INTEGER, require(value, BigInteger.class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.UUID) {
-            return new IRValue.UuidValue(require(value, UUID.class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.BYTE_ARRAY) {
-            return new IRValue.BytesValue(require(value, byte[].class, field, owner));
-        }
-        if (type == SchemaType.SimpleType.ENUM) {
-            if (!(value instanceof Enum<?> enumValue)) {
-                throw SchemaRuntime.accessFailed(owner, field, "the value is not an enum constant");
-            }
-            return new IRValue.EnumValue(enumValue.name());
-        }
-        if (type instanceof SchemaType.SimpleType simple) {
-            IRValue.TemporalKind kind = SchemaTypeResolver.temporalKindOf(simple);
-            if (kind != null) {
-                return new IRValue.TemporalValue(kind, requireTemporal(value, kind, field, owner));
-            }
-        }
-        throw SchemaRuntime.accessFailed(owner, field, "the declared type " + type + " is not a leaf type");
-    }
-
-    private static Object requireTemporal(Object value, IRValue.TemporalKind kind, FieldDescriptor field, ClassId owner) {
-        Class<?> expected = switch (kind) {
-            case INSTANT -> java.time.Instant.class;
-            case DURATION -> java.time.Duration.class;
-            case PERIOD -> java.time.Period.class;
-            case LOCAL_DATE -> java.time.LocalDate.class;
-            case LOCAL_DATE_TIME -> java.time.LocalDateTime.class;
-            case LOCAL_TIME -> java.time.LocalTime.class;
-            case OFFSET_DATE_TIME -> java.time.OffsetDateTime.class;
-            case OFFSET_TIME -> java.time.OffsetTime.class;
-            case ZONED_DATE_TIME -> java.time.ZonedDateTime.class;
-            case ZONE_ID -> java.time.ZoneId.class;
-            case ZONE_OFFSET -> java.time.ZoneOffset.class;
-        };
-        return require(value, expected, field, owner);
-    }
-
-    private static <T> T require(Object value, Class<T> expected, FieldDescriptor field, ClassId owner) {
-        if (!expected.isInstance(value)) {
-            throw SchemaRuntime.accessFailed(owner, field,
-                    "the value is a " + value.getClass().getTypeName()
-                            + " but the descriptor declares " + field.type());
-        }
-        return expected.cast(value);
     }
 
     private static void requireAssignable(

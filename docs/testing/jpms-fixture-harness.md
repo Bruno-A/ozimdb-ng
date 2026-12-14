@@ -35,10 +35,10 @@ path, which is the fast way to exercise a scenario while building it:
 ./gradlew runFixture -Pfixture=crash -Pargs="NONE tx-begin-force-before run"
 ```
 
-The fixture names are `checkpoint`, `creation`, `crash`, `graphschema`, `hydration`, `lease`,
-`recovery`, `swmr`, and `tracer`. The workspace directory becomes the fixture's
+The fixture names are `checkpoint`, `creation`, `crash`, `graphintegrity`, `graphschema`, `hydration`,
+`lease`, `recovery`, `swmr`, and `tracer`. The workspace directory becomes the fixture's
 first argument, exactly as in a test — and for the fixtures whose first argument
-is a database directory (`checkpoint`, `creation`, `graphschema`, `lease`,
+is a database directory (`checkpoint`, `creation`, `graphintegrity`, `graphschema`, `lease`,
 `recovery`, `swmr`, `tracer`), the first argument is `<workspace>/database`,
 which does not exist
 yet, because open creates the database directory (see the directory contract

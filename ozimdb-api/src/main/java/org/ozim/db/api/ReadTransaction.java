@@ -40,7 +40,12 @@ public interface ReadTransaction extends AutoCloseable {
      *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when it
      *         does not identify the requested type
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
-     *         requested type has no Runtime Java Binding in this snapshot
+     *         requested type has no Runtime Java Binding in this snapshot,
+     *         {@link ErrorCode#UNSUPPORTED_GRAPH_CYCLE} when the stored graph
+     *         contains a cycle with no supported POJO shell under the current
+     *         bindings, or {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE} when a
+     *         stored container cannot be materialized without losing entries;
+     *         no partial root is returned and unaffected reads stay usable
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}

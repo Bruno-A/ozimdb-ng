@@ -48,6 +48,7 @@ final class EngineDatabase implements Database {
     private final AtomicInteger activeTransactions = new AtomicInteger();
     private final ReentrantLock closeLock = new ReentrantLock();
     private final CheckpointPublisher checkpoints;
+    private final AttachmentRegistry attachments = new AttachmentRegistry();
 
     private volatile DatabaseState state;
     private volatile State lifecycle = State.OPEN;
@@ -179,6 +180,10 @@ final class EngineDatabase implements Database {
 
     IntegrityKeys integrityKeys() {
         return integrityKeys;
+    }
+
+    AttachmentRegistry attachments() {
+        return attachments;
     }
 
     MutationLog log() {

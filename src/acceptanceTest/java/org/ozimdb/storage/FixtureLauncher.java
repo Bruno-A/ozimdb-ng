@@ -120,6 +120,8 @@ public final class FixtureLauncher {
                 GraphSchemaFixture.MAIN, GraphSchemaFixtureSources::sources, true));
         fixtures.put("hydration", new Fixture(
                 HydrationFixture.MAIN, HydrationFixtureSources::sources, true));
+        fixtures.put("graphintegrity", new Fixture(
+                GraphIntegrityFixture.MAIN, GraphIntegrityFixtureSources::sources, true));
         return Map.copyOf(fixtures);
     }
 

@@ -16,17 +16,21 @@ import org.ozim.db.internal.schema.runtime.SchemaRuntime;
  * <p>Captured objects gather in a private staging area and merge into the
  * transaction overlay only when the whole graph captured successfully, so a
  * failed persist or update never leaves a partial graph staged. Instances
- * already attached to the transaction (persisted or loaded earlier) resolve
- * to their existing OIDs.</p>
+ * already attached to the transaction (persisted or loaded earlier in it)
+ * resolve to their existing OIDs; an instance owned by an earlier
+ * transaction or another session fails with {@code AMBIGUOUS_ATTACHMENT}
+ * instead of being silently adopted under a new OID.</p>
  */
 final class WriteCaptureContext implements SchemaRuntime.CaptureContext {
 
     private final EngineWriteTransaction transaction;
+    private final String operation;
     private final Map<Oid, IRObject> captured = new LinkedHashMap<>();
     private final IdentityHashMap<Object, Oid> capturedIdentity = new IdentityHashMap<>();
 
-    WriteCaptureContext(EngineWriteTransaction transaction) {
+    WriteCaptureContext(EngineWriteTransaction transaction, String operation) {
         this.transaction = transaction;
+        this.operation = operation;
     }
 
     @Override
@@ -53,13 +57,32 @@ final class WriteCaptureContext implements SchemaRuntime.CaptureContext {
     @Override
     public Oid capturedOidOf(Object instance) {
         Oid local = capturedIdentity.get(instance);
-        return local != null ? local : transaction.attachedOid(instance);
+        if (local != null) {
+            return local;
+        }
+        Oid attached = transaction.attachedOid(instance);
+        if (attached != null) {
+            return attached;
+        }
+        transaction.requireNotOwnedElsewhere(instance, operation);
+        return null;
     }
 
     @Override
     public void registerCaptured(Object instance, Oid oid, IRObject object) {
         captured.put(oid, object);
         capturedIdentity.put(instance, oid);
+    }
+
+    @Override
+    public SchemaDescriptor descriptorOf(ClassId classId, int version) {
+        return transaction.descriptor(classId, version);
+    }
+
+    @Override
+    public IRObject objectOf(Oid oid) {
+        IRObject staged = captured.get(oid);
+        return staged != null ? staged : transaction.visibleObjectForCapture(oid);
     }
 
     /** Merges the successfully captured graph into the transaction overlay. */

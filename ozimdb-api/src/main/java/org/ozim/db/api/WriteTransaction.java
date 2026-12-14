@@ -66,12 +66,26 @@ public interface WriteTransaction extends AutoCloseable {
     /**
      * Persists a new object graph or returns the identity of an attached root.
      *
+     * <p>Arrays and {@code List}/{@code Set}/{@code Map}/{@code Optional} values
+     * are structural: shared container aliasing is not preserved, while shared
+     * managed objects keep one OID. A graph-capture failure
+     * ({@code FIELD_ACCESS_FAILED}, {@code UNSUPPORTED_CONTAINER_VALUE}, or
+     * {@code UNSUPPORTED_GRAPH_CYCLE}) exposes no partial graph and makes this
+     * transaction rollback-only.</p>
+     *
      * @param root the graph root
      * @param <T> the root type
      * @return the root OID
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
-     *         root type has no Runtime Java Binding, or {@link ErrorCode#FIELD_ACCESS_FAILED}
-     *         when an accessor fails or returns an incompatible value
+     *         root type has no Runtime Java Binding, {@link ErrorCode#FIELD_ACCESS_FAILED}
+     *         when an accessor fails or returns an incompatible value,
+     *         {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE} when a container cannot
+     *         be represented canonically, or
+     *         {@link ErrorCode#UNSUPPORTED_GRAPH_CYCLE} when an actual cycle has
+     *         no supported POJO shell
+     * @throws TransactionException with {@link ErrorCode#AMBIGUOUS_ATTACHMENT}
+     *         when the root or a reachable object is owned by another transaction
+     *         or session; the transaction remains usable for repair
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
      *         after an ambiguous durable outcome; close and reopen the database
      *         to reconcile it
@@ -86,18 +100,27 @@ public interface WriteTransaction extends AutoCloseable {
     /**
      * Replaces one attached object while preserving its OID and class identity.
      *
+     * <p>The complete replacement graph is validated, including references
+     * through already-attached objects. Formerly referenced objects are never
+     * cascade-deleted. Passing the exact instance already attached under
+     * {@code oid} recaptures its current state.</p>
+     *
      * @param oid the object identity
      * @param replacement the complete replacement graph
      * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
-     *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when the
-     *         replacement identifies another type
-     * @throws TransactionException with {@link ErrorCode#AMBIGUOUS_ATTACHMENT}
-     *         when the replacement is attached elsewhere
+     *         the OID is not visible
+     * @throws TransactionException with {@link ErrorCode#TYPE_MISMATCH} when the
+     *         replacement identifies another type, or
+     *         {@link ErrorCode#AMBIGUOUS_ATTACHMENT} when the replacement is
+     *         attached elsewhere or owned by another transaction or session;
+     *         both failures permit repair
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
      *         after an ambiguous durable outcome; close and reopen the database
      *         to reconcile it
-     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} or
-     *         {@link ErrorCode#FIELD_ACCESS_FAILED} during capture
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED},
+     *         {@link ErrorCode#FIELD_ACCESS_FAILED},
+     *         {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE}, or
+     *         {@link ErrorCode#UNSUPPORTED_GRAPH_CYCLE} during capture
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
@@ -108,6 +131,13 @@ public interface WriteTransaction extends AutoCloseable {
 
     /**
      * Deletes one attached object without cascading to referenced objects.
+     *
+     * <p>The deletion is staged and validated against the final overlay at
+     * {@link #commit()}: references from objects deleted in the same
+     * transaction are ignored (so a mutually referenced cycle can be deleted
+     * as a unit), while any remaining live reference fails the commit with
+     * {@link ErrorCode#REFERENTIAL_INTEGRITY_VIOLATION} and leaves this
+     * transaction active for repair. Operation order does not matter.</p>
      *
      * @param oid the object identity
      * @throws EntityNotFoundException with {@link ErrorCode#ENTITY_NOT_FOUND} when
@@ -151,8 +181,14 @@ public interface WriteTransaction extends AutoCloseable {
     /**
      * Commits this transaction's final overlay.
      *
+     * <p>Before any durable record is appended, the final overlay is scanned
+     * for live references to staged deletions.</p>
+     *
      * @throws TransactionException with {@link ErrorCode#EMPTY_TRANSACTION} when
-     *         the transaction carries no net mutation, or
+     *         the transaction carries no net mutation,
+     *         {@link ErrorCode#REFERENTIAL_INTEGRITY_VIOLATION} when any live
+     *         object still references a deleted OID (no durable record is
+     *         appended and this transaction remains active for repair), or
      *         {@link ErrorCode#COMMIT_FAILED} when the terminal definitively
      *         cannot be written
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
