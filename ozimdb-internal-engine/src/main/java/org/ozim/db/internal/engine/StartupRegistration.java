@@ -95,7 +95,8 @@ final class StartupRegistration {
                 }
                 resolved.put(plan.classId(), SchemaRuntime.register(
                         plan.type(), plan.classId(), existing,
-                        plan.selections().fields(), plan.selections().adapters(), context));
+                        plan.selections().fields(), plan.selections().transients(),
+                        plan.selections().adapters(), context));
                 remaining.remove(plan);
                 progress = true;
             }

@@ -76,7 +76,8 @@ class HydrationAcceptanceTest {
         Map<IntegrityMode, ModulePathProcess.Result> results = run("errors");
         IntegrityModes.each(results, (mode, result) -> {
             assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.partialRecord"));
-            assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.accessorOnlyRecord"));
+            assertEquals("none", result.property("errors.accessorOnlyRecord"),
+                    "Accessor-only record selections match their components since ticket 15");
             assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.pojoNoCtor"));
         });
     }

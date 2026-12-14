@@ -46,7 +46,9 @@ import org.ozim.db.api.schema.SchemaType;
  * instances instead of collapsing on their empty state. Shared
  * references resolve to one instance by OID and POJO cycles close; instances
  * the reading transaction already cached for an OID are reused and never
- * reconstructed. Structural containers are rebuilt as {@code ArrayList},
+ * reconstructed. When the graph contains a freshly constructed record, the populated graph
+ * is then fidelity-checked by {@code GraphReencoder} before anything is published. Structural
+ * containers are rebuilt as {@code ArrayList},
  * {@code LinkedHashSet}, and {@code LinkedHashMap} in canonical stored order,
  * failing atomically when current Java equality would collapse them. Custom
  * adapters decode only after their durable identity matches the executable
@@ -103,6 +105,11 @@ final class GraphHydration {
         }
         for (Oid oid : state.recordOids) {
             constructRecord(oid, state);
+        }
+        if (state.recordOids.stream().anyMatch(oid -> !state.preexisting.contains(oid))) {
+            GraphReencoder.verify(
+                    state.objects, state.descriptors, state.bindings,
+                    state.identity, state.preexisting);
         }
         return new HydratedGraph(state.identity.get(root), state.identity);
     }

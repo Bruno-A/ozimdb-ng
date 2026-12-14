@@ -122,6 +122,8 @@ public final class FixtureLauncher {
                 HydrationFixture.MAIN, HydrationFixtureSources::sources, true));
         fixtures.put("graphintegrity", new Fixture(
                 GraphIntegrityFixture.MAIN, GraphIntegrityFixtureSources::sources, true));
+        fixtures.put("omissionfidelity", new Fixture(
+                OmissionFidelityFixture.MAIN, OmissionFidelityFixtureSources::sources, true));
         return Map.copyOf(fixtures);
     }
 

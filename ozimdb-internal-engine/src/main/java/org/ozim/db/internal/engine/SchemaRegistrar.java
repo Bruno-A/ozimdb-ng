@@ -1,6 +1,8 @@
 package org.ozim.db.internal.engine;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,15 +15,20 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.ozim.db.api.adapter.TypeAdapter;
 import org.ozim.db.api.internal.ApiInternals;
+import org.ozim.db.api.internal.RawAccessorToken;
 import org.ozim.db.api.query.FieldAccessor;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
+import org.ozim.db.internal.schema.accessor.AccessorNormalizer;
+import org.ozim.db.internal.schema.accessor.AccessorToken;
+import org.ozim.db.internal.schema.runtime.AdapterBinding;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.FieldSelection;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
+import org.ozim.db.internal.schema.runtime.TransientSelection;
 
 /**
  * Explicit atomic schema registration for one write transaction.
@@ -44,7 +51,8 @@ final class SchemaRegistrar {
 
     record RegistrationSelections(
             List<FieldSelection> fields,
-            IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adapters) {
+            List<TransientSelection> transients,
+            List<AdapterBinding> adapters) {
     }
 
     private record PlannedDefinition(
@@ -101,7 +109,8 @@ final class SchemaRegistrar {
                 SchemaDescriptor existing = version == 0 ? null : transaction.descriptor(meta.classId(), version);
                 SchemaRuntime.ResolvedRegistration registration = SchemaRuntime.register(
                         meta.type(), meta.classId(), existing,
-                        meta.selections().fields(), meta.selections().adapters(), context);
+                        meta.selections().fields(), meta.selections().transients(),
+                        meta.selections().adapters(), context);
                 resolved.put(meta.classId(), registration);
                 newDescriptorByClass.put(meta.classId(), existing == null);
                 remaining.remove(meta);
@@ -175,48 +184,106 @@ final class SchemaRegistrar {
             FieldId fieldId = ApiInternals.schemaDefinitionFieldId(definition, index);
             Field field = ApiInternals.schemaDefinitionField(definition, index);
             FieldAccessor<?, ?> accessor = ApiInternals.schemaDefinitionAccessor(definition, index);
+            Method accessorMethod;
             if (field == null) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        operation, classId, fieldId,
-                        type.isRecord()
-                                ? "An accessor-only selection cannot yet be matched to a record component; "
-                                        + "declare the persisted record field with field(Field, FieldAccessor)."
-                                : "An accessor-only selection is a record component; "
-                                        + "declare the persisted POJO field with field(Field, FieldAccessor).");
+                if (!type.isRecord()) {
+                    throw EngineFailures.invalidSchemaDefinition(
+                            operation, classId, fieldId,
+                            "An accessor-only selection is a record component; "
+                                    + "declare the persisted POJO field with field(Field, FieldAccessor).");
+                }
+                RecordComponent component = AccessorNormalizer.resolveRecordComponent(
+                        type, captureToken(accessor, operation), operation);
+                field = componentField(type, component, classId, fieldId, operation);
+                accessorMethod = component.getAccessor();
+            } else {
+                accessorMethod = resolveBestEffort(type, accessor, operation);
             }
             if (!names.add(field.getName())) {
                 throw EngineFailures.invalidSchemaDefinition(
                         operation, classId, fieldId,
                         "The field " + field.getName() + " is selected more than once");
             }
-            selections.add(new FieldSelection(fieldId, field, accessor));
+            selections.add(new FieldSelection(fieldId, field, accessor, accessorMethod));
         }
+        List<TransientSelection> transients = new ArrayList<>();
         int transientCount = ApiInternals.schemaDefinitionTransientCount(definition);
         for (int index = 0; index < transientCount; index++) {
             Field transientField = ApiInternals.schemaDefinitionTransientField(definition, index);
+            FieldAccessor<?, ?> transientAccessor =
+                    ApiInternals.schemaDefinitionTransientAccessor(definition, index);
+            Method transientMethod;
             if (transientField == null) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        operation, classId, null,
-                        "An accessor-only transientField is invalid in the MVP; declare the backing field");
+                if (!type.isRecord()) {
+                    throw EngineFailures.invalidSchemaDefinition(
+                            operation, classId, null,
+                            "An accessor-only transientField is invalid in the MVP; declare the backing field");
+                }
+                RecordComponent component = AccessorNormalizer.resolveRecordComponent(
+                        type, captureToken(transientAccessor, operation), operation);
+                transientField = componentField(type, component, classId, null, operation);
+                transientMethod = component.getAccessor();
+            } else {
+                transientMethod = resolveBestEffort(type, transientAccessor, operation);
             }
-            if (names.contains(transientField.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        operation, classId, null,
-                        "The field " + transientField.getName() + " is both persisted and transient");
-            }
+            transients.add(new TransientSelection(transientField, transientAccessor, transientMethod));
         }
-        IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adapters = new IdentityHashMap<>();
+        List<AdapterBinding> adapters = new ArrayList<>();
+        IdentityHashMap<FieldAccessor<?, ?>, Boolean> adapterAccessors = new IdentityHashMap<>();
+        Set<Method> adapterMethods = new HashSet<>();
         int adapterCount = ApiInternals.schemaDefinitionAdapterCount(definition);
         for (int index = 0; index < adapterCount; index++) {
             FieldAccessor<?, ?> accessor = ApiInternals.schemaDefinitionAdapterAccessor(definition, index);
             TypeAdapter<?> adapter = ApiInternals.schemaDefinitionAdapter(definition, index);
-            if (adapters.put(accessor, adapter) != null) {
+            Method accessorMethod = resolveBestEffort(type, accessor, operation);
+            boolean duplicate = adapterAccessors.put(accessor, Boolean.TRUE) != null
+                    || (accessorMethod != null && !adapterMethods.add(accessorMethod));
+            if (duplicate) {
                 throw EngineFailures.invalidSchemaDefinition(
                         operation, classId, null,
                         "An adapter is declared more than once for the same field accessor");
             }
+            adapters.add(new AdapterBinding(accessor, adapter, accessorMethod));
         }
-        return new RegistrationSelections(selections, adapters);
+        return new RegistrationSelections(selections, transients, adapters);
+    }
+
+    private static AccessorToken captureToken(FieldAccessor<?, ?> accessor, String operation) {
+        RawAccessorToken raw = ApiInternals.captureAccessor(accessor, operation);
+        return new AccessorToken(
+                raw.implementationClass(),
+                raw.methodName(),
+                raw.methodSignature(),
+                raw.instantiatedMethodType(),
+                raw.invocationKind(),
+                raw.capturedCount(),
+                raw.capturingClass());
+    }
+
+    private static Method resolveBestEffort(Class<?> owner, FieldAccessor<?, ?> accessor, String operation) {
+        AccessorToken token;
+        try {
+            token = captureToken(accessor, operation);
+        } catch (RuntimeException failure) {
+            // Identity unrecoverable (plain lambda or closed callsite package): Field-aware
+            // declarations still govern by field-level markers alone.
+            return null;
+        }
+        // A captured token that does not resolve, or resolves ambiguously, fails registration:
+        // the caller demonstrably supplied a method reference that is not this owner's accessor.
+        return AccessorNormalizer.resolveMethod(owner, token, operation);
+    }
+
+    private static Field componentField(
+            Class<?> type, RecordComponent component, ClassId classId, FieldId fieldId, String operation) {
+        try {
+            return type.getDeclaredField(component.getName());
+        } catch (NoSuchFieldException exception) {
+            throw EngineFailures.invalidSchemaDefinition(
+                    operation, classId, fieldId,
+                    "The record component " + component.getName() + " of " + type.getTypeName()
+                            + " has no backing field");
+        }
     }
 
     private ClassId resolveRegistrationClassId(

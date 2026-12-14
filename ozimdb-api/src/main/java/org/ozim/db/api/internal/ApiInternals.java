@@ -32,6 +32,8 @@ import org.ozim.db.api.index.IndexCatalog;
 import org.ozim.db.api.index.IndexDescriptor;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.index.TokenizerId;
+import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.integrity.Authenticity;
 import org.ozim.db.api.integrity.IntegrityConfig;
 import org.ozim.db.api.integrity.IntegrityMode;
@@ -553,6 +555,18 @@ public final class ApiInternals {
     }
 
     /**
+     * Returns the accessor of one explicit-omission selection.
+     *
+     * @param definition the definition
+     * @param index the selection index
+     * @return the omission accessor
+     */
+    public static FieldAccessor<?, ?> schemaDefinitionTransientAccessor(SchemaDefinition definition, int index) {
+        Object selection = schemaDefinitionElements(definition, "transientFields").get(index);
+        return (FieldAccessor<?, ?>) call(selection.getClass(), selection, "accessor", FieldAccessor.class);
+    }
+
+    /**
      * Returns the adapter selection count of one schema definition.
      *
      * @param definition the definition
@@ -608,6 +622,25 @@ public final class ApiInternals {
      */
     public static int schemaDefinitionMigrationCount(SchemaDefinition definition) {
         return schemaDefinitionElements(definition, "migrations").size();
+    }
+
+    /**
+     * Captures the raw identity token of one field accessor from its serializable lambda.
+     *
+     * <p>Only JVM-generated synthetic hidden lambda classes are inspected, and only their
+     * {@code writeReplace} method is reflected, so no user-supplied {@code writeReplace} is ever
+     * invoked. The result must describe a direct virtual or interface instance method reference
+     * with no captured arguments.</p>
+     *
+     * @param accessor the field accessor to capture
+     * @param operation the operation name recorded in failure diagnostics
+     * @return the raw identity token
+     * @throws SchemaException with {@code UNSUPPORTED_FIELD_ACCESSOR} when the accessor is not a
+     *     direct serializable method reference, or {@code MODULE_NOT_OPEN} when the callsite
+     *     package is not open to this module
+     */
+    public static RawAccessorToken captureAccessor(FieldAccessor<?, ?> accessor, String operation) {
+        return AccessorCapture.capture(accessor, operation);
     }
 
     private static List<?> schemaDefinitionElements(SchemaDefinition definition, String member) {

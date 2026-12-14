@@ -3,7 +3,6 @@ package org.ozim.db.internal.schema.runtime;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InaccessibleObjectException;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -23,7 +22,6 @@ import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaType;
-import org.ozim.db.api.schema.Transient;
 
 /**
  * The registration runtime of the schema module: explicit descriptor
@@ -40,7 +38,9 @@ import org.ozim.db.api.schema.Transient;
  * {@code GraphHydration}; records register through their explicit component
  * backing fields and hydrate through their exact canonical constructors.
  * Constructor shape and reflective accessibility are validated here without
- * executing any constructor.</p>
+ * executing any constructor. Member omission and persisted-final-field
+ * rejection are resolved by {@code OmissionResolver} before any descriptor is
+ * built.</p>
  */
 public final class SchemaRuntime {
 
@@ -212,7 +212,8 @@ public final class SchemaRuntime {
      * @param classId the resolved durable Class ID
      * @param existing the retained current descriptor, or {@code null} for a new class
      * @param selections the persisted-field selections
-     * @param adaptersByAccessor the adapter declarations keyed by accessor identity
+     * @param transients the explicit omission declarations
+     * @param adapters the adapter declarations resolved by accessor identity or method
      * @param context the registration catalog lookup
      * @return the resolved descriptor (the retained instance on exact
      *     re-registration) and the rebuilt runtime binding
@@ -227,12 +228,14 @@ public final class SchemaRuntime {
             ClassId classId,
             SchemaDescriptor existing,
             List<FieldSelection> selections,
-            IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adaptersByAccessor,
+            List<TransientSelection> transients,
+            List<AdapterBinding> adapters,
             RegistrationContext context) {
         Objects.requireNonNull(type, "Schema Java type cannot be null");
         Objects.requireNonNull(classId, "Schema Class ID cannot be null");
         Objects.requireNonNull(selections, "Schema field selections cannot be null");
-        Objects.requireNonNull(adaptersByAccessor, "Adapter declarations cannot be null");
+        Objects.requireNonNull(transients, "Transient selections cannot be null");
+        Objects.requireNonNull(adapters, "Adapter declarations cannot be null");
         Objects.requireNonNull(context, "Registration context cannot be null");
         requireSupportedModelClass(type, classId);
         Map<String, FieldSelection> byName = new LinkedHashMap<>();
@@ -245,6 +248,7 @@ public final class SchemaRuntime {
             }
             byField.put(selection.field(), selection);
         }
+        OmissionResolver.resolve(type, classId, selections, transients, adapters);
         Class<?> superclass = applicationSuperclass(type);
         SchemaDescriptor superclassDescriptor = null;
         ClassId superclassClassId = null;
@@ -267,7 +271,7 @@ public final class SchemaRuntime {
                 ? null
                 : context.bindingOf(superclassDescriptor.classId());
         List<FieldPlan> plans = buildPlans(
-                type, classId, selections, adaptersByAccessor, context,
+                type, classId, selections, adapters, context,
                 byName, byField, superclassDescriptor, superclassBinding);
         List<FieldDescriptor> fields = new ArrayList<>(plans.size());
         Map<FieldId, FieldBinding> bindings = new LinkedHashMap<>();
@@ -373,7 +377,7 @@ public final class SchemaRuntime {
             Class<?> type,
             ClassId classId,
             List<FieldSelection> selections,
-            IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adaptersByAccessor,
+            List<AdapterBinding> adapters,
             RegistrationContext context,
             Map<String, FieldSelection> byName,
             Map<Field, FieldSelection> byField,
@@ -381,7 +385,7 @@ public final class SchemaRuntime {
             ClassBinding superclassBinding) {
         List<FieldPlan> plans = new ArrayList<>();
         Set<FieldSelection> consumed = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<FieldAccessor<?, ?>> matchedAdapters = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AdapterBinding> matchedAdapters = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Long> usedFieldIds = new HashSet<>();
         Set<String> inheritedNames = new HashSet<>();
         if (superclassDescriptor != null) {
@@ -401,7 +405,7 @@ public final class SchemaRuntime {
                 }
                 if (selection != null) {
                     plans.add(inheritedPlan(
-                            classId, inherited, selection, adaptersByAccessor, context, matchedAdapters,
+                            classId, inherited, selection, adapters, context, matchedAdapters,
                             superBinding));
                     consumed.add(selection);
                 } else if (superBinding != null) {
@@ -440,9 +444,9 @@ public final class SchemaRuntime {
                     : allocateFieldId(classId, usedFieldIds, explicitOwnIds);
             usedFieldIds.add(fieldIdValue);
             FieldId fieldId = FieldId.of(fieldIdValue);
-            TypeAdapter<?> adapter = adaptersByAccessor.get(selection.accessor());
-            if (adapter != null) {
-                matchedAdapters.add(selection.accessor());
+            AdapterBinding binding = findAdapter(adapters, matchedAdapters, selection);
+            if (binding != null) {
+                TypeAdapter<?> adapter = binding.adapter();
                 SchemaTypeResolver.AdapterContract contract =
                         SchemaTypeResolver.validateAdapter(adapter, classId, fieldId);
                 FieldDescriptor descriptor = new FieldDescriptor(
@@ -458,8 +462,8 @@ public final class SchemaRuntime {
                 plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), null));
             }
         }
-        for (FieldAccessor<?, ?> accessor : adaptersByAccessor.keySet()) {
-            if (!matchedAdapters.contains(accessor)) {
+        for (AdapterBinding adapter : adapters) {
+            if (!matchedAdapters.contains(adapter)) {
                 throw invalidDefinition(classId, null,
                         "An adapter is declared for a field that is not persisted");
             }
@@ -467,22 +471,38 @@ public final class SchemaRuntime {
         return plans;
     }
 
+    private static AdapterBinding findAdapter(
+            List<AdapterBinding> adapters, Set<AdapterBinding> matched, FieldSelection selection) {
+        for (AdapterBinding candidate : adapters) {
+            if (matched.contains(candidate)) {
+                continue;
+            }
+            if (candidate.accessor() == selection.accessor()
+                    || (candidate.accessorMethod() != null
+                            && candidate.accessorMethod().equals(selection.accessorMethod()))) {
+                matched.add(candidate);
+                return candidate;
+            }
+        }
+        return null;
+    }
+
     private static FieldPlan inheritedPlan(
             ClassId classId,
             FieldDescriptor inherited,
             FieldSelection selection,
-            IdentityHashMap<FieldAccessor<?, ?>, TypeAdapter<?>> adaptersByAccessor,
+            List<AdapterBinding> adapters,
             RegistrationContext context,
-            Set<FieldAccessor<?, ?>> matchedAdapters,
+            Set<AdapterBinding> matchedAdapters,
             FieldBinding superBinding) {
         if (selection.fieldId() != null && !selection.fieldId().equals(inherited.fieldId())) {
             throw invalidDefinition(classId, inherited.fieldId(),
                     "The inherited field " + inherited.name() + " retains Field ID "
                             + inherited.fieldId().value());
         }
-        TypeAdapter<?> adapter = adaptersByAccessor.get(selection.accessor());
-        if (adapter != null) {
-            matchedAdapters.add(selection.accessor());
+        AdapterBinding adapterBinding = findAdapter(adapters, matchedAdapters, selection);
+        if (adapterBinding != null) {
+            TypeAdapter<?> adapter = adapterBinding.adapter();
             SchemaTypeResolver.AdapterContract contract =
                     SchemaTypeResolver.validateAdapter(adapter, classId, inherited.fieldId());
             boolean matches = inherited.adapterId() != null
@@ -554,47 +574,18 @@ public final class SchemaRuntime {
     }
 
     private static void requireSupportedSelection(Class<?> type, ClassId classId, FieldSelection selection) {
+        // Structural shape only: omission sources and finality are resolved afterwards by
+        // OmissionResolver, which reports every conflict in one atomic failure.
         Field field = selection.field();
-        if (Modifier.isStatic(field.getModifiers())) {
-            throw invalidDefinition(classId, selection.fieldId(),
-                    "The static field " + field.getName() + " cannot be persisted");
-        }
-        if (field.isSynthetic()) {
-            throw invalidDefinition(classId, selection.fieldId(),
-                    "The synthetic field " + field.getName() + " cannot be persisted");
-        }
-        boolean inHierarchy = false;
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            if (field.getDeclaringClass() == current) {
-                inHierarchy = true;
-                break;
-            }
-        }
-        if (!inHierarchy) {
+        if (!OmissionResolver.declaredInHierarchy(type, field)) {
             throw invalidDefinition(classId, selection.fieldId(),
                     "The field " + field.getName() + " is not declared by " + type.getTypeName()
                             + " or one of its superclasses");
         }
-        if (Modifier.isTransient(field.getModifiers()) || field.isAnnotationPresent(Transient.class)) {
+        if (type.isRecord() && !ConstructionValidator.isRecordComponent(type, field)) {
             throw invalidDefinition(classId, selection.fieldId(),
-                    "The field " + field.getName()
-                            + " is transient; a transient member cannot be persisted");
-        }
-        if (type.isRecord()) {
-            if (!ConstructionValidator.isRecordComponent(type, field)) {
-                throw invalidDefinition(classId, selection.fieldId(),
-                        "The field " + field.getName() + " is not a record component of "
-                                + type.getTypeName());
-            }
-            return;
-        }
-        if (Modifier.isFinal(field.getModifiers())) {
-            throw new SchemaException(
-                    ErrorCode.FINAL_POJO_FIELD_UNSUPPORTED,
-                    REGISTER,
-                    new SchemaException.Context(null, classId, selection.fieldId()),
-                    "The persisted field " + field.getName() + " is final; hydration cannot write it",
-                    null);
+                    "The field " + field.getName() + " is not a record component of "
+                            + type.getTypeName());
         }
     }
 
