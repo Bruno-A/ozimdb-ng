@@ -25,7 +25,8 @@ class BenchmarkFamilyAcceptanceTest {
             "CrashTailRecoveryBenchmark",
             "CheckpointBenchmark",
             "StorageBenchmark",
-            "GraphWriteBenchmark");
+            "GraphWriteBenchmark",
+            "SchemaEvolutionBenchmark");
 
     @Test
     void everyDurableCoreBenchmarkFamilyIsCompiled() throws IOException {

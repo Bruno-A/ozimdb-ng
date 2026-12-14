@@ -69,7 +69,7 @@ final class GraphHydration {
     }
 
     private static final class State {
-        private final SchemaRuntime.HydrationContext context;
+        private final HydrationContext context;
         private final Map<Oid, IRObject> objects = new LinkedHashMap<>();
         private final Map<Oid, SchemaDescriptor> descriptors = new HashMap<>();
         private final Map<Oid, IRObject> storedObjects = new LinkedHashMap<>();
@@ -81,12 +81,12 @@ final class GraphHydration {
         private final List<Oid> pojoOids = new ArrayList<>();
         private final List<Oid> recordOids = new ArrayList<>();
 
-        private State(SchemaRuntime.HydrationContext context) {
+        private State(HydrationContext context) {
             this.context = context;
         }
     }
 
-    static HydratedGraph hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
+    static HydratedGraph hydrateRoot(Oid root, HydrationContext context) {
         State state = new State(context);
         discover(root, state);
         StoredGraphValidator.validate(root, state.storedObjects, state.storedDescriptors,
@@ -120,7 +120,7 @@ final class GraphHydration {
                     state.objects, state.descriptors, state.bindings,
                     state.identity, state.preexisting);
         }
-        return new HydratedGraph(state.identity.get(root), state.identity);
+        return new HydratedGraph(state.identity.get(root), state.identity, state.objects);
     }
 
     private static void discover(Oid oid, State state) {
@@ -171,13 +171,22 @@ final class GraphHydration {
                             + stored.classId() + " is not retained in this catalog generation",
                     null);
         }
-        SchemaEvolution.Classification classification =
-                SchemaEvolution.classify(storedDescriptor, targetDescriptor);
-        if (classification.isMigrationRequired()) {
-            throw SchemaEvolution.migrationFailure(oid, stored.classId(), storedDescriptor, targetDescriptor,
-                    classification, state.context);
+        IRObject object;
+        if (stored.schemaVersion() == targetVersion) {
+            object = stored;
+        } else {
+            IRObject cachedMigrated = state.context.cachedObjectOf(oid);
+            if (cachedMigrated != null
+                    && cachedMigrated.schemaVersion() == targetVersion
+                    && cachedMigrated.classId().equals(stored.classId())) {
+                // Already migrated in this transaction at this target version:
+                // reuse the migrated form without re-executing any upcaster.
+                object = cachedMigrated;
+            } else {
+                object = MigrationExecution.migrate(
+                        oid, stored, storedDescriptor, targetDescriptor, state.context);
+            }
         }
-        IRObject object = SchemaEvolution.evolveObject(stored, targetDescriptor);
         state.objects.put(oid, object);
         state.descriptors.put(oid, targetDescriptor);
         state.storedObjects.put(oid, stored);

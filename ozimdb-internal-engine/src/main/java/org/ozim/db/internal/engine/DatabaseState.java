@@ -12,8 +12,10 @@ import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.api.schema.Upcaster;
 import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.codec.DurableMigrationPath;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 
 /**
@@ -23,13 +25,18 @@ import org.ozim.db.internal.schema.runtime.ClassBinding;
  * a durable commit, so a reader never observes a partially applied transaction.
  * The runtime bindings are reconstructed only by explicit registration and are
  * never persisted; the durable descriptors and object records are replayed from
- * the mutation log.</p>
+ * the mutation log. The executable upcasters bound for retained durable
+ * migration steps are pinned beside the durable paths in the same snapshot:
+ * a schema commit that binds (or rebinds) executables affects only snapshots
+ * created after it, and a reopened handle starts with none bound until the
+ * application supplies them again.</p>
  */
 final class DatabaseState {
 
     private final Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors;
     private final Map<ClassId, DurableCatalogBinding> catalogBindings;
     private final Map<ClassId, List<DurableMigrationPath>> migrationPaths;
+    private final Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters;
     private final Map<ClassId, ClassBinding> bindings;
     private final Map<Class<?>, ClassId> runtimeBindings;
     private final Map<Oid, IRObject> objects;
@@ -40,6 +47,7 @@ final class DatabaseState {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> catalogBindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters,
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
             Map<Oid, IRObject> objects,
@@ -48,6 +56,7 @@ final class DatabaseState {
         this.descriptors = copyDescriptors(descriptors);
         this.catalogBindings = Collections.unmodifiableMap(new TreeMap<>(catalogBindings));
         this.migrationPaths = copyMigrationPaths(migrationPaths);
+        this.upcasters = copyUpcasters(upcasters);
         this.bindings = Collections.unmodifiableMap(new LinkedHashMap<>(bindings));
         this.runtimeBindings = Collections.unmodifiableMap(new LinkedHashMap<>(runtimeBindings));
         this.objects = Collections.unmodifiableMap(new TreeMap<>(objects));
@@ -59,13 +68,14 @@ final class DatabaseState {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> catalogBindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters,
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         return new DatabaseState(
-                descriptors, catalogBindings, migrationPaths,
+                descriptors, catalogBindings, migrationPaths, upcasters,
                 bindings, runtimeBindings, objects, lastCommittedTransactionId, chainHead);
     }
 
@@ -79,6 +89,15 @@ final class DatabaseState {
 
     Map<ClassId, List<DurableMigrationPath>> migrationPaths() {
         return migrationPaths;
+    }
+
+    Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters() {
+        return upcasters;
+    }
+
+    Upcaster upcasterOf(ClassId classId, DurableMigrationStep step) {
+        Map<DurableMigrationStep, Upcaster> byStep = upcasters.get(classId);
+        return byStep == null ? null : byStep.get(step);
     }
 
     Map<ClassId, ClassBinding> bindings() {
@@ -139,6 +158,14 @@ final class DatabaseState {
 
     static IndexCatalog emptyIndexCatalog() {
         return ApiInternals.indexCatalog(List.of());
+    }
+
+    private static Map<ClassId, Map<DurableMigrationStep, Upcaster>> copyUpcasters(
+            Map<ClassId, Map<DurableMigrationStep, Upcaster>> source) {
+        Map<ClassId, Map<DurableMigrationStep, Upcaster>> copy = new TreeMap<>();
+        source.forEach((classId, byStep) ->
+                copy.put(classId, Collections.unmodifiableMap(new LinkedHashMap<>(byStep))));
+        return Collections.unmodifiableMap(copy);
     }
 
     private static Map<ClassId, List<DurableMigrationPath>> copyMigrationPaths(

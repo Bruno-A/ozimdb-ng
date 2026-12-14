@@ -156,17 +156,21 @@ final class DatabaseOpen {
                 replay.migrationPaths(),
                 Map.of(),
                 Map.of(),
+                Map.of(),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
                 chainHead);
         StartupRegistration.Bindings startup =
                 StartupRegistration.resolve(configuration.schemas(), replayed);
-        DatabaseState state = startup.byClassId().isEmpty() && startup.runtimeBindings().isEmpty()
+        DatabaseState state = startup.byClassId().isEmpty()
+                        && startup.runtimeBindings().isEmpty()
+                        && startup.upcasters().isEmpty()
                 ? replayed
                 : DatabaseState.initial(
                         replay.descriptors(),
                         replay.catalogBindings(),
                         replay.migrationPaths(),
+                        startup.upcasters(),
                         startup.byClassId(),
                         startup.runtimeBindings(),
                         replay.objects(),

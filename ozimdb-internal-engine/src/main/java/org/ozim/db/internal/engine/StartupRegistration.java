@@ -13,8 +13,12 @@ import org.ozim.db.api.internal.ApiInternals;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.api.schema.Upcaster;
 import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
+import org.ozim.db.internal.schema.runtime.BoundMigrationPath;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
+import org.ozim.db.internal.schema.runtime.ResolvedRegistration;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
 /**
@@ -35,7 +39,10 @@ final class StartupRegistration {
     private StartupRegistration() {
     }
 
-    record Bindings(Map<ClassId, ClassBinding> byClassId, Map<Class<?>, ClassId> runtimeBindings) {
+    record Bindings(
+            Map<ClassId, ClassBinding> byClassId,
+            Map<Class<?>, ClassId> runtimeBindings,
+            Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters) {
     }
 
     private record Planned(
@@ -47,7 +54,7 @@ final class StartupRegistration {
 
     static Bindings resolve(List<SchemaDefinition> definitions, DatabaseState state) {
         if (definitions.isEmpty()) {
-            return new Bindings(Map.of(), Map.of());
+            return new Bindings(Map.of(), Map.of(), Map.of());
         }
         List<Planned> planned = new ArrayList<>();
         Map<Class<?>, ClassId> batchClassIds = new LinkedHashMap<>();
@@ -75,7 +82,7 @@ final class StartupRegistration {
                     definition, type, classId,
                     SchemaRegistrar.selections(definition, type, classId, "open")));
         }
-        Map<ClassId, SchemaRuntime.ResolvedRegistration> resolved = new HashMap<>();
+        Map<ClassId, ResolvedRegistration> resolved = new HashMap<>();
         SchemaRuntime.RegistrationContext context = startupContext(batchClassIds, resolved, state);
         List<Planned> remaining = new ArrayList<>(planned);
         while (!remaining.isEmpty()) {
@@ -96,10 +103,19 @@ final class StartupRegistration {
                                     + " has no retained descriptor; register the class in a write "
                                     + "transaction before using it as a startup binding");
                 }
+                // A startup definition may bind the executables of a retained
+                // path by carrying it exactly; a path that was never retained
+                // or whose steps drifted fails the open atomically.
+                SchemaRegistrar.requireBoundPathsRetained(
+                        plan.classId(),
+                        plan.selections().boundMigrationPaths(),
+                        state.migrationPaths().getOrDefault(plan.classId(), List.of()),
+                        "open");
                 resolved.put(plan.classId(), SchemaRuntime.register(
                         plan.type(), plan.classId(), existing,
                         plan.selections().fields(), plan.selections().transients(),
-                        plan.selections().adapters(), context));
+                        plan.selections().adapters(), plan.selections().boundMigrationPaths(),
+                        context));
                 remaining.remove(plan);
                 progress = true;
             }
@@ -113,16 +129,27 @@ final class StartupRegistration {
         }
         Map<ClassId, ClassBinding> byClassId = new LinkedHashMap<>();
         Map<Class<?>, ClassId> runtimeBindings = new LinkedHashMap<>();
+        Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters = new LinkedHashMap<>();
         for (Planned plan : planned) {
             byClassId.put(plan.classId(), resolved.get(plan.classId()).binding());
             runtimeBindings.put(plan.type(), plan.classId());
+            for (BoundMigrationPath bound : plan.selections().boundMigrationPaths()) {
+                Map<DurableMigrationStep, Upcaster> byStep = upcasters.computeIfAbsent(
+                        plan.classId(), key -> new LinkedHashMap<>());
+                for (DurableMigrationStep step : bound.path().steps()) {
+                    Upcaster upcaster = bound.upcasterFor(step);
+                    if (upcaster != null) {
+                        byStep.put(step, upcaster);
+                    }
+                }
+            }
         }
-        return new Bindings(byClassId, runtimeBindings);
+        return new Bindings(byClassId, runtimeBindings, upcasters);
     }
 
     private static SchemaRuntime.RegistrationContext startupContext(
             Map<Class<?>, ClassId> batchClassIds,
-            Map<ClassId, SchemaRuntime.ResolvedRegistration> resolved,
+            Map<ClassId, ResolvedRegistration> resolved,
             DatabaseState state) {
         return new SchemaRuntime.RegistrationContext() {
             @Override
@@ -137,7 +164,7 @@ final class StartupRegistration {
 
             @Override
             public SchemaDescriptor descriptorOf(ClassId classId) {
-                SchemaRuntime.ResolvedRegistration registration = resolved.get(classId);
+                ResolvedRegistration registration = resolved.get(classId);
                 if (registration != null) {
                     return registration.descriptor();
                 }
@@ -147,7 +174,7 @@ final class StartupRegistration {
 
             @Override
             public ClassBinding bindingOf(ClassId classId) {
-                SchemaRuntime.ResolvedRegistration registration = resolved.get(classId);
+                ResolvedRegistration registration = resolved.get(classId);
                 return registration != null ? registration.binding() : state.binding(classId);
             }
 

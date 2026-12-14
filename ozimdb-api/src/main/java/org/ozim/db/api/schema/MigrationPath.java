@@ -8,7 +8,14 @@ import java.util.List;
  *
  * <p>Foundation validates only the endpoint identity/versions and non-null
  * steps. Executable adjacency, class identity, and output contracts are checked
- * when the path is registered.</p>
+ * when the path is registered. The executable steps supplied with a path are
+ * bound for the catalog generation that registers them: an evolving
+ * registration binds them for its own reads, and after a reopen the same
+ * executables are bound again only by an exact re-registration or a startup
+ * {@code SchemaDefinition} that carries the retained path exactly. Published
+ * path identities are immutable; a supplied path whose steps do not exactly
+ * match the retained durable steps fails registration (or the open) before
+ * anything is published.</p>
  */
 public final class MigrationPath {
     private final ClassId classId;

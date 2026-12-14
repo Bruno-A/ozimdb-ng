@@ -43,9 +43,14 @@ public interface WriteTransaction extends AutoCloseable {
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
      *         requested type has no Runtime Java Binding,
      *         {@link ErrorCode#MIGRATION_REQUIRED} when a stored object needs a
-     *         migration that no retained path covers, or
+     *         migration that no retained path covers,
      *         {@link ErrorCode#UPCASTER_MISSING} when a retained migration path
-     *         has no bound executable upcaster in this transaction
+     *         has no bound executable upcaster in this transaction, or
+     *         {@link ErrorCode#MIGRATION_FAILED} when a bound upcaster throws
+     *         or returns output that does not exactly match its target schema;
+     *         when the retained path's executables are bound in this
+     *         transaction, the object is migrated lazily to the transaction's
+     *         current schema version before construction
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}

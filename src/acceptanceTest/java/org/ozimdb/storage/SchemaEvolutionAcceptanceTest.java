@@ -165,18 +165,21 @@ class SchemaEvolutionAcceptanceTest {
     }
 
     @Test
-    void suppliedMigrationPathsPublishButExecutionWaits() {
+    void suppliedMigrationPathsPublishAndExecute() {
         Map<IntegrityMode, ModulePathProcess.Result> results = run("path");
         IntegrityModes.each(results, (mode, result) -> {
             assertEquals("2", result.property("path.version"),
                     "A supplied covering path allows the registration to publish");
             assertEquals("5", result.property("path.freshValue"),
                     "Objects stored at the target version remain readable");
-            assertEquals("UPCASTER_MISSING", result.property("path.readError"),
-                    "Pre-migration objects fail explicitly until upcaster execution lands");
-            assertEquals("INVALID_SCHEMA_DEFINITION", result.property("path.duplicateError"));
+            assertEquals("9", result.property("path.migratedValue"),
+                    "The supplying handle executes the bound upcaster on read");
+            assertEquals("9", result.property("path.resuppliedValue"),
+                    "Exact re-registration carrying the retained path rebinds its executables");
             assertEquals("UPCASTER_MISSING", result.property("path.reopenedError"),
-                    "The published path survives reopen through the durable catalog");
+                    "After reopen without re-supply the durable path has no bound executable");
+            assertEquals("9", result.property("path.startupValue"),
+                    "A startup definition carrying the retained path binds its executables at open");
             assertEquals("2", result.property("zero.version"),
                     "A zero-step path may accompany an automatic change");
             assertEquals("zero|null", result.property("zero.loaded"));

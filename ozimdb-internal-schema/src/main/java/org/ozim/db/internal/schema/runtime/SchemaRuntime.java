@@ -22,7 +22,6 @@ import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaType;
-import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 
 /**
  * The registration runtime of the schema module: explicit descriptor
@@ -166,65 +165,6 @@ public final class SchemaRuntime {
         IRObject objectOf(Oid oid);
     }
 
-    /** Graph-hydration lookup supplied by the reading transaction. */
-    public interface HydrationContext {
-        /**
-         * Returns one object visible to the reading transaction.
-         *
-         * @param oid the OID
-         * @return the intermediate object, or {@code null} when not visible
-         */
-        IRObject objectOf(Oid oid);
-
-        /**
-         * Returns the retained descriptor of one Class ID and version.
-         *
-         * @param classId the Class ID
-         * @param version the schema version
-         * @return the descriptor, or {@code null}
-         */
-        SchemaDescriptor descriptorOf(ClassId classId, int version);
-
-        /**
-         * Returns the live runtime binding of one Class ID.
-         *
-         * @param classId the Class ID
-         * @return its binding, or {@code null}
-         */
-        ClassBinding bindingOf(ClassId classId);
-
-        /**
-         * Returns the instance already hydrated for one OID in the reading
-         * transaction, when the transaction caches managed identity across
-         * loads.
-         *
-         * @param oid the OID
-         * @return the cached instance, or {@code null} when none is cached
-         */
-        default Object cachedInstance(Oid oid) {
-            return null;
-        }
-
-        /**
-         * Returns the schema version current for one Class ID in the pinned
-         * catalog generation: the hydration target for stored objects of older
-         * versions. {@code 0} when the generation retains no such class.
-         *
-         * @param classId the Class ID
-         * @return the current schema version, or {@code 0}
-         */
-        int currentVersion(ClassId classId);
-
-        /**
-         * Returns the durable migration paths retained for one Class ID in the
-         * pinned catalog generation, in canonical order.
-         *
-         * @param classId the Class ID
-         * @return the retained paths, possibly empty
-         */
-        List<DurableMigrationPath> migrationPathsOf(ClassId classId);
-    }
-
     /** The durable publication outcome of one registration resolution. */
     public enum Outcome {
         /** A new descriptor version (with its catalog binding) is published. */
@@ -233,36 +173,6 @@ public final class SchemaRuntime {
         BINDING_ONLY,
         /** Nothing durable changes: exact re-registration or a pure field rename. */
         NO_CHANGE
-    }
-
-    /**
-     * The outcome of one registration resolution: the durable descriptor to
-     * publish (or the retained one on exact re-registration), the live runtime
-     * binding rebuilt from the current declaration, the publication outcome,
-     * and any durable migration paths the registration publishes.
-     *
-     * @param descriptor the resolved descriptor (the retained one unless a new
-     *        version is published)
-     * @param binding the reconstructed runtime binding
-     * @param outcome the durable publication outcome
-     * @param migrationPaths the durable migration paths to publish, empty unless
-     *        a migration-required change was supplied an explicit path
-     */
-    public record ResolvedRegistration(
-            SchemaDescriptor descriptor,
-            ClassBinding binding,
-            Outcome outcome,
-            List<DurableMigrationPath> migrationPaths) {
-
-        public ResolvedRegistration {
-            Objects.requireNonNull(descriptor, "Resolved descriptor cannot be null");
-            Objects.requireNonNull(binding, "Resolved binding cannot be null");
-            Objects.requireNonNull(outcome, "Resolved outcome cannot be null");
-            migrationPaths = migrationPaths == null ? List.of() : List.copyOf(migrationPaths);
-            if (outcome != Outcome.NEW_DESCRIPTOR && !migrationPaths.isEmpty()) {
-                throw new IllegalArgumentException("Only a new descriptor publishes migration paths");
-            }
-        }
     }
 
     record Candidate(
@@ -283,6 +193,7 @@ public final class SchemaRuntime {
      * @param selections the persisted-field selections
      * @param transients the explicit omission declarations
      * @param adapters the adapter declarations resolved by accessor identity or method
+     * @param boundPaths the migration paths supplied by the declaration, with executables
      * @param context the registration catalog lookup
      * @return the resolved descriptor (the retained instance on exact
      *     re-registration) and the rebuilt runtime binding
@@ -299,13 +210,22 @@ public final class SchemaRuntime {
             List<FieldSelection> selections,
             List<TransientSelection> transients,
             List<AdapterBinding> adapters,
+            List<BoundMigrationPath> boundPaths,
             RegistrationContext context) {
         Objects.requireNonNull(type, "Schema Java type cannot be null");
         Objects.requireNonNull(classId, "Schema Class ID cannot be null");
         Objects.requireNonNull(selections, "Schema field selections cannot be null");
         Objects.requireNonNull(transients, "Transient selections cannot be null");
         Objects.requireNonNull(adapters, "Adapter declarations cannot be null");
+        Objects.requireNonNull(boundPaths, "Bound migration paths cannot be null");
         Objects.requireNonNull(context, "Registration context cannot be null");
+        if (existing == null && !boundPaths.isEmpty()) {
+            throw invalidDefinition(classId, null,
+                    "A first registration publishes schema version 1 and cannot supply "
+                            + "migration paths; register the class first and supply the paths "
+                            + "when evolving it");
+        }
+        SchemaEvolution.validateSuppliedPathShapes(classId, boundPaths);
         requireSupportedModelClass(type, classId);
         Candidate candidate = buildCandidate(
                 type, classId, selections, transients, adapters, context, existing);
@@ -319,7 +239,7 @@ public final class SchemaRuntime {
                     && candidate.explicitFieldIds().containsAll(
                             classification.renamedFieldIds().keySet())) {
                 return new ResolvedRegistration(existing, candidate.binding(),
-                        SchemaEvolution.renameOutcome(classification), List.of());
+                        SchemaEvolution.renameOutcome(classification), List.of(), boundPaths);
             }
             throw drift(classId, driftDetail(atVersion, existing));
         }

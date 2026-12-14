@@ -206,6 +206,22 @@ public final class SchemaDefinition {
             return copy;
         }
 
+        /**
+         * Returns a builder carrying one migration path declaration.
+         *
+         * <p>When the declaration evolves an already-registered Class ID, the
+         * path must cover the current version to the new version with adjacent
+         * executable steps whose Class ID, stable Upcaster IDs, and versions
+         * match the durable steps published in the same registration. When the
+         * declaration exactly re-registers the current shape, a supplied path
+         * publishes nothing durable and instead binds its executables, provided
+         * it matches a retained durable path exactly. A first registration
+         * cannot supply migration paths.</p>
+         *
+         * @param path a non-null migration path for this definition's Class ID
+         * @return a new immutable builder
+         * @throws IllegalArgumentException if the path is null
+         */
         public Builder<T> migration(MigrationPath path) {
             if (path == null) {
                 throw new IllegalArgumentException("Migration path cannot be null");

@@ -1219,11 +1219,11 @@ final class SchemaEvolutionFixtureSources {
                             try (Session session = database.session(); ReadTransaction read = session.read()) {
                                 print("path.version", read.schemas().currentVersion(pathClass));
                                 print("path.freshValue", read.get(fresh, PathV2.class).getValue());
-                                expect("path.readError", () -> read.get(oid, PathV2.class));
+                                print("path.migratedValue", read.get(oid, PathV2.class).getValue());
                             }
                             try (Session session = database.session(); WriteTransaction tx = session.write()) {
-                                expect("path.duplicateError",
-                                        () -> tx.schemas().register(pathV2WithPathDefinition()));
+                                tx.schemas().register(pathV2WithPathDefinition());
+                                print("path.resuppliedValue", tx.get(oid, PathV2.class).getValue());
                                 tx.rollback();
                             }
                         }
@@ -1234,6 +1234,13 @@ final class SchemaEvolutionFixtureSources {
                                 tx.rollback();
                             }
                         }
+                        startupDefinition = pathV2WithPathDefinition();
+                        try (Database database = open()) {
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                print("path.startupValue", read.get(oid, PathV2.class).getValue());
+                            }
+                        }
+                        startupDefinition = null;
                         zeroStepPath();
                     }
 
@@ -1604,7 +1611,11 @@ final class SchemaEvolutionFixtureSources {
 
                         @Override
                         public IRObject upgrade(IRObject source) {
-                            return source;
+                            IRValue raw = source.fields().get(FieldId.of(1));
+                            long value = ((IRValue.IntegralValue) raw).value();
+                            return new IRObject(source.classId(), 2, Map.of(
+                                    FieldId.of(1),
+                                    new IRValue.IntegralValue(IRValue.IntegralWidth.INT, (int) value)));
                         }
                     }
 

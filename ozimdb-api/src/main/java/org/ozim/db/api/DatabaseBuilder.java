@@ -222,7 +222,14 @@ public final class DatabaseBuilder {
      * transaction, so an ordinary read transaction can hydrate durable state
      * after reopen. Every supplied definition must match its retained
      * descriptor exactly; drift, a missing retained descriptor, or a
-     * classloader conflict fails the open atomically. First registration of a
+     * classloader conflict fails the open atomically. A startup definition may
+     * also carry a {@code MigrationPath} to bind that path's executable
+     * upcasters for the reopened handle, provided the path matches a retained
+     * durable path exactly — steps included; a mismatched or never-retained
+     * path fails the open atomically. Objects whose retained paths have no
+     * bound executable in the reopened handle fail hydration with
+     * {@code UPCASTER_MISSING} without affecting raw recovery or unaffected
+     * reads. First registration of a
      * new class remains a write-transaction operation.</p>
      *
      * @param definition a non-null schema definition

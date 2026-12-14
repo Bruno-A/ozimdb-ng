@@ -13,6 +13,7 @@ import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
+import org.ozim.db.internal.schema.runtime.ResolvedRegistration;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 import org.ozim.db.internal.storage.log.MutationRecord;
 
@@ -41,7 +42,7 @@ final class CatalogStaging {
 
     /** Stages one registration outcome; runtime bindings stay with the transaction. */
     void stageRegistration(
-            ClassId classId, Class<?> type, SchemaRuntime.ResolvedRegistration registration) {
+            ClassId classId, Class<?> type, ResolvedRegistration registration) {
         boolean bornInTransaction = base.currentVersion(classId) == 0;
         switch (registration.outcome()) {
             case NEW_DESCRIPTOR -> {

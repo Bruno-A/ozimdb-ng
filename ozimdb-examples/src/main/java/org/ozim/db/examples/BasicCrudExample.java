@@ -3,6 +3,7 @@ package org.ozim.db.examples;
 import java.nio.file.Path;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.Oid;
+import org.ozim.db.api.ReadTransaction;
 import org.ozim.db.api.Session;
 import org.ozim.db.api.WriteTransaction;
 import org.ozim.db.api.schema.SchemaDefinition;
@@ -38,6 +39,13 @@ public final class BasicCrudExample {
                     Oid oid = transaction.persist(new Account("alice", 100));
                     transaction.commit();
                     System.out.println("persisted=" + oid.value());
+                    try (ReadTransaction read = session.read()) {
+                        Account loaded = read.get(oid, Account.class);
+                        System.out.println("loaded=" + loaded.owner() + "|" + loaded.balance());
+                        if (!loaded.equals(new Account("alice", 100))) {
+                            throw new IllegalStateException("Unexpected loaded account: " + loaded);
+                        }
+                    }
                 }
             }
         }

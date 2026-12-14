@@ -14,7 +14,11 @@ import org.ozim.db.api.exception.TransactionException;
  * compatible changes publish the next schema version, pure field renames
  * rebind runtime mappings only, and pure class or package renames update the
  * durable catalog binding only; migration-required changes fail unless the
- * declaration supplies a covering {@link MigrationPath}.</p>
+ * declaration supplies a covering {@link MigrationPath}. An exact
+ * re-registration that publishes nothing durable may still carry a retained
+ * migration path to bind its executable upcasters for this catalog
+ * generation; a supplied path whose steps do not exactly match the retained
+ * durable steps fails the whole registration.</p>
  */
 public interface SchemaRegistry {
     /**

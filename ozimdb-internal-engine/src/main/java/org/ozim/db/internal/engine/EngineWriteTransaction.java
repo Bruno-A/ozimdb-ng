@@ -29,12 +29,15 @@ import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
+import org.ozim.db.api.schema.Upcaster;
 import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.codec.DurableMigrationPath;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.HydratedGraph;
+import org.ozim.db.internal.schema.runtime.ResolvedRegistration;
 import org.ozim.db.internal.schema.runtime.FieldSelection;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 import org.ozim.db.internal.storage.log.AbortReason;
@@ -72,12 +75,14 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final TransactionId transactionId;
 
     private final CatalogStaging catalogStaging;
+    private final StagedUpcasters stagedUpcasters;
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
     private final Map<Class<?>, ClassId> stagedRuntimeBindings = new LinkedHashMap<>();
     private final Map<Oid, IRObject> stagedPuts = new TreeMap<>();
     private final Map<Oid, IRObject> stagedDeletes = new TreeMap<>();
     private final IdentityHashMap<Object, Oid> identity = new IdentityHashMap<>();
     private final Map<Oid, Object> loaded = new HashMap<>();
+    private final Map<Oid, IRObject> loadedObjects = new HashMap<>();
     private final EngineIndexRegistry indexRegistry = new EngineIndexRegistry(this);
 
     private State state = State.ACTIVE;
@@ -92,6 +97,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         this.database = database;
         this.base = base;
         this.catalogStaging = new CatalogStaging(base);
+        this.stagedUpcasters = new StagedUpcasters(base);
         this.logTransaction = logTransaction;
         this.confinement = new ThreadConfinement(database, "write transaction");
         this.transactionId = TransactionId.of(logTransaction.transactionId());
@@ -267,6 +273,7 @@ final class EngineWriteTransaction implements WriteTransaction {
             stagedDeletes.put(oid, staged == null ? existing : staged);
         }
         loaded.remove(oid);
+        loadedObjects.remove(oid);
         identity.entrySet().removeIf(entry -> entry.getValue().equals(oid));
     }
 
@@ -381,8 +388,9 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     void stageRegistration(
-            ClassId classId, Class<?> type, SchemaRuntime.ResolvedRegistration registration) {
+            ClassId classId, Class<?> type, ResolvedRegistration registration) {
         catalogStaging.stageRegistration(classId, type, registration);
+        stagedUpcasters.stage(classId, registration.boundPaths());
         stagedBindings.put(classId, registration.binding());
         stagedRuntimeBindings.values().removeIf(classId::equals);
         stagedRuntimeBindings.put(type, classId);
@@ -525,6 +533,7 @@ final class EngineWriteTransaction implements WriteTransaction {
                 descriptors,
                 catalogBindings,
                 migrationPaths,
+                stagedUpcasters.applied(),
                 bindings,
                 runtimeBindings,
                 objects,
@@ -541,6 +550,16 @@ final class EngineWriteTransaction implements WriteTransaction {
         return loaded.get(oid);
     }
 
+    /** Returns the migrated intermediate object already produced in this transaction for one OID. */
+    IRObject cachedLoadedObject(Oid oid) {
+        return loadedObjects.get(oid);
+    }
+
+    /** Returns the staged or committed executable bound for one durable migration step. */
+    Upcaster upcasterOf(ClassId classId, DurableMigrationStep step) {
+        return stagedUpcasters.lookup(classId, step);
+    }
+
     /** Registers one hydrated graph in the transaction identity overlay. */
     void registerLoaded(HydratedGraph graph) {
         graph.instances().forEach((instanceOid, instance) -> {
@@ -548,6 +567,7 @@ final class EngineWriteTransaction implements WriteTransaction {
             putIdentity(instance, instanceOid);
             database.attachments().register(session, instance, instanceOid);
         });
+        loadedObjects.putAll(graph.objects());
     }
 
     IRObject visibleObject(Oid oid) {
@@ -615,6 +635,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         state = terminal;
         identity.clear();
         loaded.clear();
+        loadedObjects.clear();
         if (!writerReleased) {
             writerReleased = true;
             database.releaseWriter();

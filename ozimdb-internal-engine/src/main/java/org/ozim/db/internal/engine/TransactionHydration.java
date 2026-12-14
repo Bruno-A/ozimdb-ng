@@ -5,9 +5,12 @@ import org.ozim.db.api.Oid;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.api.schema.Upcaster;
 import org.ozim.db.internal.schema.codec.DurableMigrationPath;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.HydratedGraph;
+import org.ozim.db.internal.schema.runtime.HydrationContext;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
 /**
@@ -27,7 +30,7 @@ final class TransactionHydration {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        SchemaRuntime.HydrationContext hydration = new SchemaRuntime.HydrationContext() {
+        HydrationContext hydration = new HydrationContext() {
             @Override
             public IRObject objectOf(Oid candidate) {
                 return transaction.visibleObject(candidate);
@@ -49,6 +52,11 @@ final class TransactionHydration {
             }
 
             @Override
+            public IRObject cachedObjectOf(Oid candidate) {
+                return transaction.cachedLoadedObject(candidate);
+            }
+
+            @Override
             public int currentVersion(ClassId candidateClassId) {
                 return transaction.currentVersion(candidateClassId);
             }
@@ -56,6 +64,11 @@ final class TransactionHydration {
             @Override
             public List<DurableMigrationPath> migrationPathsOf(ClassId candidateClassId) {
                 return transaction.retainedMigrationPaths(candidateClassId);
+            }
+
+            @Override
+            public Upcaster upcasterOf(ClassId candidateClassId, DurableMigrationStep step) {
+                return transaction.upcasterOf(candidateClassId, step);
             }
         };
         HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);

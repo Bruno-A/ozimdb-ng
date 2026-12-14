@@ -14,7 +14,6 @@ import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaDescriptor;
-import org.ozim.db.api.Oid;
 import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.schema.SchemaType;
@@ -251,31 +250,68 @@ public final class SchemaEvolution {
     }
 
     /**
-     * Returns whether the given paths chain from one version to another
-     * through intermediate versions.
+     * Returns the first migration-required field of a classification, or
+     * {@code null} when the difference is not a named field.
      *
-     * @param paths the retained paths
-     * @param fromVersion the source version
-     * @param toVersion the target version
-     * @return whether a chain of paths connects the versions
+     * @param classification the classification
+     * @return the first offending Field ID, or {@code null}
      */
-    static boolean reachable(List<DurableMigrationPath> paths, int fromVersion, int toVersion) {
-        java.util.ArrayDeque<Integer> pending = new java.util.ArrayDeque<>();
-        Set<Integer> visited = new HashSet<>();
-        pending.add(fromVersion);
-        visited.add(fromVersion);
-        while (!pending.isEmpty()) {
-            int current = pending.removeFirst();
-            if (current == toVersion) {
-                return true;
+    static FieldId firstMigrationField(Classification classification) {
+        if (classification.superclassChanged() || !classification.hierarchyMovedFieldIds().isEmpty()) {
+            return null;
+        }
+        return classification.migrationDiffs().keySet().stream()
+                .min(java.util.Comparator.comparingLong(FieldId::value))
+                .orElse(null);
+    }
+
+    /**
+     * Validates the shape of supplied bound migration paths before any
+     * classification outcome is decided: no duplicate path endpoints, no
+     * duplicate stable Upcaster ID within the declaration, and steps that
+     * meet exactly between the path endpoints.
+     *
+     * @param classId the Class ID the paths are declared for
+     * @param boundPaths the supplied paths with their executables
+     * @throws SchemaException with {@code INVALID_SCHEMA_DEFINITION} when the
+     *         supplied paths are malformed
+     */
+    static void validateSuppliedPathShapes(ClassId classId, List<BoundMigrationPath> boundPaths) {
+        Set<Long> endpoints = new HashSet<>();
+        Set<String> upcasterIds = new HashSet<>();
+        for (BoundMigrationPath bound : boundPaths) {
+            DurableMigrationPath path = bound.path();
+            long endpoint = ((long) path.fromVersion() << 32) | (path.toVersion() & 0xffff_ffffL);
+            if (!endpoints.add(endpoint)) {
+                throw SchemaRuntime.invalidDefinition(classId, null,
+                        "The migration path " + path.fromVersion() + "->" + path.toVersion()
+                                + " is declared more than once");
             }
-            for (DurableMigrationPath path : paths) {
-                if (path.fromVersion() == current && visited.add(path.toVersion())) {
-                    pending.add(path.toVersion());
+            int expected = path.fromVersion();
+            for (DurableMigrationStep step : path.steps()) {
+                if (!upcasterIds.add(step.upcasterId())) {
+                    throw SchemaRuntime.invalidDefinition(classId, null,
+                            "The upcaster ID " + step.upcasterId()
+                                    + " is declared more than once for Class ID " + classId
+                                    + "; a stable Upcaster ID names exactly one step");
                 }
+                if (step.fromVersion() != expected) {
+                    throw SchemaRuntime.invalidDefinition(classId, null,
+                            "The migration path " + path.fromVersion() + "->" + path.toVersion()
+                                    + " has non-adjacent steps at upcaster " + step.upcasterId()
+                                    + ": expected a step starting at version " + expected);
+                }
+                expected = step.toVersion();
+            }
+            // A zero-step path denotes automatic evolution and carries no
+            // steps to meet its endpoints; branch rules decide where it may
+            // accompany a registration.
+            if (!path.steps().isEmpty() && expected != path.toVersion()) {
+                throw SchemaRuntime.invalidDefinition(classId, null,
+                        "The migration path " + path.fromVersion() + "->" + path.toVersion()
+                                + " ends at version " + expected + " instead of its target");
             }
         }
-        return false;
     }
 
     /**
@@ -404,14 +440,14 @@ public final class SchemaEvolution {
      * @param selections the persisted-field selections
      * @param transients the explicit omission declarations
      * @param adapters the adapter declarations
-     * @param migrationPaths the durable migration paths supplied by the declaration
+     * @param boundPaths the migration paths supplied by the declaration, with executables
      * @param context the registration catalog lookup
      * @return the resolved outcome, descriptor, binding, and paths to publish
      * @throws SchemaException with {@code MIGRATION_REQUIRED} for an uncovered
      *         migration-required change, or {@code INVALID_SCHEMA_DEFINITION}
      *         for malformed paths, Field ID reuse, or an unsupported declaration
      */
-    public static SchemaRuntime.ResolvedRegistration evolve(
+    public static ResolvedRegistration evolve(
             Class<?> type,
             ClassId classId,
             SchemaDescriptor current,
@@ -420,7 +456,7 @@ public final class SchemaEvolution {
             List<FieldSelection> selections,
             List<TransientSelection> transients,
             List<AdapterBinding> adapters,
-            List<DurableMigrationPath> migrationPaths,
+            List<BoundMigrationPath> boundPaths,
             SchemaRuntime.RegistrationContext context) {
         Objects.requireNonNull(type, "Schema Java type cannot be null");
         Objects.requireNonNull(classId, "Schema Class ID cannot be null");
@@ -428,8 +464,12 @@ public final class SchemaEvolution {
         Objects.requireNonNull(selections, "Schema field selections cannot be null");
         Objects.requireNonNull(transients, "Transient selections cannot be null");
         Objects.requireNonNull(adapters, "Adapter declarations cannot be null");
-        Objects.requireNonNull(migrationPaths, "Migration paths cannot be null");
+        Objects.requireNonNull(boundPaths, "Bound migration paths cannot be null");
         Objects.requireNonNull(context, "Registration context cannot be null");
+        List<DurableMigrationPath> migrationPaths = boundPaths.stream()
+                .map(BoundMigrationPath::path)
+                .toList();
+        validateSuppliedPathShapes(classId, boundPaths);
         if (newVersion <= current.schemaVersion()) {
             throw new IllegalArgumentException(
                     "The evolved schema version must exceed the current version");
@@ -442,15 +482,6 @@ public final class SchemaEvolution {
                 classId, newVersion, candidate.superclassClassId(), type.getName(), candidate.fields());
         SchemaEvolution.Classification classification = SchemaEvolution.classify(
                 current, candidateDescriptor, superclassBefore, candidate.superclassDescriptor());
-        Set<Long> declaredEndpoints = new HashSet<>();
-        for (DurableMigrationPath path : migrationPaths) {
-            long endpoint = ((long) path.fromVersion() << 32) | (path.toVersion() & 0xffff_ffffL);
-            if (!declaredEndpoints.add(endpoint)) {
-                throw SchemaRuntime.invalidDefinition(classId, null,
-                        "The migration path " + path.fromVersion() + "->" + path.toVersion()
-                                + " is declared more than once");
-            }
-        }
         Set<FieldId> currentIds = new HashSet<>();
         for (FieldDescriptor field : current.fields()) {
             currentIds.add(field.fieldId());
@@ -464,14 +495,13 @@ public final class SchemaEvolution {
             }
         }
         if (classification.isPureRename()) {
-            if (!migrationPaths.isEmpty()) {
-                throw SchemaRuntime.invalidDefinition(classId, null,
-                        "Migration paths were supplied but the declaration is unchanged from "
-                                + "version " + current.schemaVersion()
-                                + " or differs only by renames, which need no migration path");
-            }
-            return new SchemaRuntime.ResolvedRegistration(
-                    current, candidate.binding(), renameOutcome(classification), List.of());
+            // An unchanged or rename-only declaration publishes nothing
+            // durable, but it may rebind the executables of retained paths
+            // exactly; the caller validates them against the retained
+            // durable catalog before staging anything.
+            return new ResolvedRegistration(
+                    current, candidate.binding(), renameOutcome(classification), List.of(),
+                    boundPaths);
         }
         if (!classification.isMigrationRequired()) {
             for (DurableMigrationPath path : migrationPaths) {
@@ -489,45 +519,18 @@ public final class SchemaEvolution {
                                     + " does not target the schema version being registered");
                 }
             }
-            return new SchemaRuntime.ResolvedRegistration(
+            return new ResolvedRegistration(
                     candidateDescriptor, candidate.binding(),
-                    SchemaRuntime.Outcome.NEW_DESCRIPTOR, migrationPaths);
+                    SchemaRuntime.Outcome.NEW_DESCRIPTOR, migrationPaths, boundPaths);
         }
         validateMigrationPaths(classId, current.schemaVersion(), newVersion, migrationPaths);
         boolean covered = covers(migrationPaths, current.schemaVersion(), newVersion);
         if (!covered) {
             throw migrationRequired(classId, current, newVersion, classification);
         }
-        return new SchemaRuntime.ResolvedRegistration(
-                candidateDescriptor, candidate.binding(), SchemaRuntime.Outcome.NEW_DESCRIPTOR, migrationPaths);
-    }
-
-    static SchemaException migrationFailure(
-            Oid oid,
-            ClassId classId,
-            SchemaDescriptor from,
-            SchemaDescriptor to,
-            SchemaEvolution.Classification classification,
-            SchemaRuntime.HydrationContext context) {
-        boolean chainRetained = reachable(
-                context.migrationPathsOf(classId), from.schemaVersion(), to.schemaVersion());
-        ErrorCode code = chainRetained ? ErrorCode.UPCASTER_MISSING : ErrorCode.MIGRATION_REQUIRED;
-        String detail = migrationDetail(classification);
-        String guidance = chainRetained
-                ? "a migration path chain is registered for these versions but no executable "
-                        + "upcaster is bound for it in this catalog generation; register the "
-                        + "upcasters with the class in a write transaction"
-                : "no migration path is registered for this version pair; register an explicit "
-                        + "MigrationPath with executable upcasters before evolving the class";
-        return new SchemaException(
-                code,
-                SchemaRuntime.HYDRATE,
-                new SchemaException.Context(oid, classId),
-                "The stored object at OID " + oid.value() + " (Class ID " + classId
-                        + ", schema version " + from.schemaVersion()
-                        + ") cannot be migrated to the current schema version " + to.schemaVersion()
-                        + ": " + detail + "; " + guidance,
-                null);
+        return new ResolvedRegistration(
+                candidateDescriptor, candidate.binding(), SchemaRuntime.Outcome.NEW_DESCRIPTOR,
+                migrationPaths, boundPaths);
     }
 
     private static void validateMigrationPaths(

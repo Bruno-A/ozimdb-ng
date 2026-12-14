@@ -20,13 +20,16 @@ import org.ozim.db.api.schema.SchemaType;
  *
  * <p>Every reachable object is checked against its retained (stored-version)
  * descriptor (exact field set and intermediate values that match the declared
- * schema types); references under fields that survive into the snapshot's
- * current descriptor are checked against their durable {@code ReferenceType}
- * target and the concrete runtime binding hierarchy, and the evolved graph is
- * cycle-validated against the current record/POJO strategy. Validation runs
- * before any POJO shell is allocated or any record constructor is invoked, so
- * an unsupported stored cycle returns no partial graph and executes no domain
- * constructor.</p>
+ * schema types); the migrated object is then checked against the snapshot's
+ * current descriptor, and its references are checked against the current
+ * {@code ReferenceType} targets and the concrete runtime binding hierarchy.
+ * Validating references on the migrated graph (not the stored graph) is what
+ * lets a migration retarget a reference, and what rejects a migration that
+ * introduces an unassignable or dangling reference before construction. The
+ * evolved graph is cycle-validated against the current record/POJO strategy.
+ * Validation runs before any POJO shell is allocated or any record
+ * constructor is invoked, so an unsupported migrated cycle returns no partial
+ * graph and executes no domain constructor.</p>
  */
 final class StoredGraphValidator {
 
@@ -40,21 +43,17 @@ final class StoredGraphValidator {
             Map<Oid, IRObject> evolvedObjects,
             Map<Oid, SchemaDescriptor> targetDescriptors,
             Map<Oid, ClassBinding> bindings,
-            SchemaRuntime.HydrationContext context) {
+            HydrationContext context) {
         Map<ClassId, SchemaDescriptor> descriptorByClass = new HashMap<>();
+        for (Map.Entry<Oid, SchemaDescriptor> entry : targetDescriptors.entrySet()) {
+            descriptorByClass.putIfAbsent(entry.getValue().classId(), entry.getValue());
+        }
         for (Map.Entry<Oid, SchemaDescriptor> entry : storedDescriptors.entrySet()) {
             descriptorByClass.putIfAbsent(entry.getValue().classId(), entry.getValue());
         }
         for (Oid oid : new TreeSet<>(storedObjects.keySet())) {
             IRObject object = storedObjects.get(oid);
             SchemaDescriptor descriptor = storedDescriptors.get(oid);
-            SchemaDescriptor targetDescriptor = targetDescriptors.get(oid);
-            Set<FieldId> surviving = new TreeSet<>();
-            if (targetDescriptor != null) {
-                for (FieldDescriptor targetField : targetDescriptor.fields()) {
-                    surviving.add(targetField.fieldId());
-                }
-            }
             Set<FieldId> expected = new TreeSet<>();
             for (FieldDescriptor field : descriptor.fields()) {
                 expected.add(field.fieldId());
@@ -79,13 +78,48 @@ final class StoredGraphValidator {
                                     + "retained SchemaType " + field.type(),
                             null);
                 }
-                // References under a removed field are not part of the current
-                // materialization; only surviving fields are reference-checked.
-                if (surviving.contains(field.fieldId())) {
-                    validateReferences(
-                            value, field.type(), object, field, evolvedObjects, bindings,
-                            descriptorByClass, context);
+            }
+        }
+        for (Oid oid : new TreeSet<>(evolvedObjects.keySet())) {
+            IRObject object = evolvedObjects.get(oid);
+            SchemaDescriptor targetDescriptor = targetDescriptors.get(oid);
+            if (targetDescriptor == null) {
+                continue;
+            }
+            Set<FieldId> expected = new TreeSet<>();
+            for (FieldDescriptor field : targetDescriptor.fields()) {
+                expected.add(field.fieldId());
+            }
+            if (!object.fields().keySet().equals(expected)) {
+                throw new SchemaException(
+                        ErrorCode.FIELD_ACCESS_FAILED,
+                        SchemaRuntime.HYDRATE,
+                        new SchemaException.Context(oid, object.classId()),
+                        "A migrated object of Class ID " + object.classId()
+                                + " does not carry exactly the fields of its current descriptor",
+                        null);
+            }
+            for (FieldDescriptor field : targetDescriptor.fields()) {
+                IRValue value = object.fields().get(field.fieldId());
+                if (!GraphCapture.irMatchesType(value, field.type(), field)
+                        || (value instanceof IRValue.OpaqueValue opaque
+                                && (field.adapterId() == null
+                                        || !opaque.adapterId().equals(field.adapterId())
+                                        || opaque.adapterVersion() != field.adapterVersion()))) {
+                    throw new SchemaException(
+                            ErrorCode.FIELD_ACCESS_FAILED,
+                            SchemaRuntime.HYDRATE,
+                            new SchemaException.Context(oid, object.classId(), field.fieldId()),
+                            "A migrated value of field " + field.name() + " does not match its "
+                                    + "current SchemaType " + field.type(),
+                            null);
                 }
+                // References are checked on the migrated graph under the
+                // current descriptor: a migration may retarget a reference,
+                // and references under removed fields are not materialized.
+                validateReferences(
+                        value, field.type(), object, field, evolvedObjects, bindings,
+                        descriptorByClass, context);
             }
         }
         GraphCycleValidator.requireSupportedCycles(
@@ -110,7 +144,7 @@ final class StoredGraphValidator {
             Map<Oid, IRObject> objects,
             Map<Oid, ClassBinding> bindings,
             Map<ClassId, SchemaDescriptor> descriptorByClass,
-            SchemaRuntime.HydrationContext context) {
+            HydrationContext context) {
         if (value instanceof IRValue.NullValue) {
             return;
         }
@@ -138,7 +172,7 @@ final class StoredGraphValidator {
                                 null, field.fieldId(), null, field.type(), null,
                                 referenceType.targetClassId(), target.classId(), null, null, null,
                                 null, null, null, null),
-                        "A stored reference of field " + field.name() + " targets Class ID "
+                        "A reference of field " + field.name() + " targets Class ID "
                                 + target.classId() + " which is not assignable to the declared "
                                 + "reference target " + referenceType.targetClassId(),
                         null);
@@ -189,7 +223,7 @@ final class StoredGraphValidator {
             ClassId expectedTarget,
             ClassBinding targetBinding,
             Map<ClassId, SchemaDescriptor> descriptorByClass,
-            SchemaRuntime.HydrationContext context) {
+            HydrationContext context) {
         if (target.classId().equals(expectedTarget)) {
             return true;
         }

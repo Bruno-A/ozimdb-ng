@@ -348,6 +348,68 @@ final class FixtureSources {
                 """;
     }
 
+    static String migratingV1Class() {
+        return """
+                package org.ozimdb.test.model;
+
+                public final class MigratingV1 {
+
+                    private String name;
+                    private long score;
+
+                    public MigratingV1() {
+                    }
+
+                    public String getName() {
+                        return name;
+                    }
+
+                    public void setName(String name) {
+                        this.name = name;
+                    }
+
+                    public long getScore() {
+                        return score;
+                    }
+
+                    public void setScore(long score) {
+                        this.score = score;
+                    }
+                }
+                """;
+    }
+
+    static String migratingV2Class() {
+        return """
+                package org.ozimdb.test.model;
+
+                public final class MigratingV2 {
+
+                    private String name;
+                    private int score;
+
+                    public MigratingV2() {
+                    }
+
+                    public String getName() {
+                        return name;
+                    }
+
+                    public void setName(String name) {
+                        this.name = name;
+                    }
+
+                    public int getScore() {
+                        return score;
+                    }
+
+                    public void setScore(int score) {
+                        this.score = score;
+                    }
+                }
+                """;
+    }
+
     static String pairRecordClass() {
         return """
                 package org.ozimdb.test.model;
@@ -367,6 +429,7 @@ final class FixtureSources {
                 import java.net.URL;
                 import java.net.URLClassLoader;
                 import java.nio.file.Path;
+                import java.util.Map;
                 import org.ozim.db.api.Database;
                 import org.ozim.db.api.DatabaseBuilder;
                 import org.ozim.db.api.Oid;
@@ -377,7 +440,15 @@ final class FixtureSources {
                 import org.ozim.db.api.exception.OzimdbException;
                 import org.ozim.db.api.query.FieldAccessor;
                 import org.ozim.db.api.schema.ClassId;
+                import org.ozim.db.api.schema.FieldId;
+                import org.ozim.db.api.schema.IRObject;
+                import org.ozim.db.api.schema.IRValue;
+                import org.ozim.db.api.schema.MigrationPath;
                 import org.ozim.db.api.schema.SchemaDefinition;
+                import org.ozim.db.api.schema.Upcaster;
+                import org.ozim.db.api.schema.UpcasterId;
+                import org.ozimdb.test.model.MigratingV1;
+                import org.ozimdb.test.model.MigratingV2;
                 import org.ozimdb.test.model.Pair;
                 import org.ozimdb.test.model.Secret;
 
@@ -391,6 +462,7 @@ final class FixtureSources {
                         try {
                             switch (mode) {
                                 case "pojo" -> pojo();
+                                case "migrate" -> migrate();
                                 case "record" -> record();
                                 case "blocked" -> blocked();
                                 case "loaders" -> loaders(Path.of(args[2]));
@@ -423,6 +495,29 @@ final class FixtureSources {
                                 Secret loaded = read.get(oid[0], Secret.class);
                                 print("pojo.name", loaded.getName());
                                 print("pojo.score", loaded.getScore());
+                            }
+                        }
+                    }
+
+                    private static void migrate() throws Exception {
+                        Oid[] oid = new Oid[1];
+                        try (Database database = openWithPolicy(false)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(migratingV1Definition());
+                                MigratingV1 stored = new MigratingV1();
+                                stored.setName("ada");
+                                stored.setScore(42L);
+                                oid[0] = tx.persist(stored);
+                                tx.commit();
+                            }
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(migratingV2Definition());
+                                tx.commit();
+                            }
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                MigratingV2 loaded = read.get(oid[0], MigratingV2.class);
+                                print("migrate.name", loaded.getName());
+                                print("migrate.score", loaded.getScore());
                             }
                         }
                     }
@@ -563,6 +658,60 @@ final class FixtureSources {
                                 .field(field(Secret.class, "name"), Secret::getName)
                                 .field(field(Secret.class, "score"), Secret::getScore)
                                 .build();
+                    }
+
+                    private static SchemaDefinition migratingV1Definition() {
+                        return SchemaDefinition.builder(MigratingV1.class)
+                                .classId(ClassId.of(888))
+                                .field(field(MigratingV1.class, "name"), MigratingV1::getName)
+                                .field(field(MigratingV1.class, "score"), MigratingV1::getScore)
+                                .build();
+                    }
+
+                    private static SchemaDefinition migratingV2Definition() {
+                        MigrationPath path = MigrationPath.builder(ClassId.of(888), 1, 2)
+                                .step(new NarrowMigration())
+                                .build();
+                        return SchemaDefinition.builder(MigratingV2.class)
+                                .classId(ClassId.of(888))
+                                .field(FieldId.of(1), field(MigratingV2.class, "name"), MigratingV2::getName)
+                                .field(FieldId.of(2), field(MigratingV2.class, "score"), MigratingV2::getScore)
+                                .migration(path)
+                                .build();
+                    }
+
+                    public static final class NarrowMigration implements Upcaster {
+
+                        @Override
+                        public UpcasterId id() {
+                            return UpcasterId.of("named-narrow-1-2");
+                        }
+
+                        @Override
+                        public ClassId classId() {
+                            return ClassId.of(888);
+                        }
+
+                        @Override
+                        public int fromVersion() {
+                            return 1;
+                        }
+
+                        @Override
+                        public int toVersion() {
+                            return 2;
+                        }
+
+                        @Override
+                        public IRObject upgrade(IRObject source) {
+                            Map<FieldId, IRValue> fields = new java.util.LinkedHashMap<>();
+                            fields.put(FieldId.of(1), source.fields().get(FieldId.of(1)));
+                            long score =
+                                    ((IRValue.IntegralValue) source.fields().get(FieldId.of(2))).value();
+                            fields.put(FieldId.of(2), new IRValue.IntegralValue(
+                                    IRValue.IntegralWidth.INT, (int) score));
+                            return new IRObject(source.classId(), 2, fields);
+                        }
                     }
 
                     private static SchemaDefinition pairDefinition() {

@@ -12,6 +12,11 @@ import org.ozim.db.api.schema.UpcasterId;
 /**
  * An Upcaster that migrates an account from schema version 1 to version 2.
  *
+ * <p>Version 1 persisted the balance as a {@code long}; version 2 persists it
+ * as an {@code int}. The step copies the owner unchanged and narrows the
+ * balance exactly: a balance outside the {@code int} range fails the
+ * migration instead of wrapping.</p>
+ *
  * <p>An Upcaster is pure and deterministic. It transforms the final
  * post-migration values, and it never performs I/O or consults a clock.</p>
  */
@@ -20,11 +25,11 @@ public final class AccountUpcaster implements Upcaster {
     /** The class identity of the migrated account. */
     public static final ClassId ACCOUNT_CLASS_ID = ClassId.of(1);
 
+    /** The field identity of the persisted owner. */
+    public static final FieldId OWNER_FIELD_ID = FieldId.of(1);
+
     /** The field identity of the persisted balance. */
     public static final FieldId BALANCE_FIELD_ID = FieldId.of(2);
-
-    /** The field identity added by schema version 2. */
-    public static final FieldId CURRENCY_FIELD_ID = FieldId.of(3);
 
     @Override
     public UpcasterId id() {
@@ -48,8 +53,11 @@ public final class AccountUpcaster implements Upcaster {
 
     @Override
     public IRObject upgrade(IRObject source) {
-        Map<FieldId, IRValue> fields = new LinkedHashMap<>(source.fields());
-        fields.put(CURRENCY_FIELD_ID, new IRValue.StringValue("EUR"));
+        long balance = ((IRValue.IntegralValue) source.fields().get(BALANCE_FIELD_ID)).value();
+        Map<FieldId, IRValue> fields = new LinkedHashMap<>();
+        fields.put(OWNER_FIELD_ID, source.fields().get(OWNER_FIELD_ID));
+        fields.put(BALANCE_FIELD_ID, new IRValue.IntegralValue(
+                IRValue.IntegralWidth.INT, Math.toIntExact(balance)));
         return new IRObject(source.classId(), toVersion(), fields);
     }
 }

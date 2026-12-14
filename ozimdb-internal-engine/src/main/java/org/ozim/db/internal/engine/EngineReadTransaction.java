@@ -11,8 +11,11 @@ import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaCatalog;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.api.schema.Upcaster;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.HydratedGraph;
+import org.ozim.db.internal.schema.runtime.HydrationContext;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
 /**
@@ -32,6 +35,7 @@ final class EngineReadTransaction implements ReadTransaction {
     private final TransactionId transactionId;
     private DatabaseState snapshot;
     private final Map<Oid, Object> loaded = new HashMap<>();
+    private final Map<Oid, IRObject> loadedObjects = new HashMap<>();
     private boolean closed;
 
     EngineReadTransaction(EngineSession session, EngineDatabase database, DatabaseState snapshot) {
@@ -77,7 +81,7 @@ final class EngineReadTransaction implements ReadTransaction {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        SchemaRuntime.HydrationContext hydration = new SchemaRuntime.HydrationContext() {
+        HydrationContext hydration = new HydrationContext() {
             @Override
             public IRObject objectOf(Oid candidate) {
                 return snapshot.object(candidate);
@@ -99,6 +103,11 @@ final class EngineReadTransaction implements ReadTransaction {
             }
 
             @Override
+            public IRObject cachedObjectOf(Oid candidate) {
+                return loadedObjects.get(candidate);
+            }
+
+            @Override
             public int currentVersion(ClassId candidateClassId) {
                 return snapshot.currentVersion(candidateClassId);
             }
@@ -107,6 +116,11 @@ final class EngineReadTransaction implements ReadTransaction {
             public java.util.List<org.ozim.db.internal.schema.codec.DurableMigrationPath> migrationPathsOf(
                     ClassId candidateClassId) {
                 return snapshot.migrationPaths().getOrDefault(candidateClassId, java.util.List.of());
+            }
+
+            @Override
+            public Upcaster upcasterOf(ClassId candidateClassId, DurableMigrationStep step) {
+                return snapshot.upcasterOf(candidateClassId, step);
             }
         };
         HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
@@ -117,6 +131,7 @@ final class EngineReadTransaction implements ReadTransaction {
             loaded.put(instanceOid, instance);
             database.attachments().register(session, instance, instanceOid);
         });
+        loadedObjects.putAll(graph.objects());
         return type.cast(graph.root());
     }
 
@@ -148,6 +163,7 @@ final class EngineReadTransaction implements ReadTransaction {
         closed = true;
         snapshot = null;
         loaded.clear();
+        loadedObjects.clear();
         session.transactionFinished(this);
     }
 

@@ -49,6 +49,19 @@ class NamedModuleHydrationAcceptanceTest {
     }
 
     @Test
+    void migrationExecutesForOpenedPojoInNamedModule() throws Exception {
+        Path model = compileModel("ozimdb.api");
+        Path application = compileApplication(model, null);
+
+        ModulePathProcess.Result result = run(application, model, "migrate");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
+        assertEquals("ada", result.property("migrate.name"), result.output());
+        assertEquals("42", result.property("migrate.score"), result.output());
+    }
+
+    @Test
     void publicRecordInExportedClosedPackageHydratesWithoutDeepOpening() throws Exception {
         Path model = compileModel(null);
         Path application = compileApplication(model, null);
@@ -170,6 +183,8 @@ class NamedModuleHydrationAcceptanceTest {
         sources.put("module-info.java", FixtureSources.modelModuleInfo(opensTarget));
         sources.put("org/ozimdb/test/model/Secret.java", FixtureSources.secretClass());
         sources.put("org/ozimdb/test/model/Pair.java", FixtureSources.pairRecordClass());
+        sources.put("org/ozimdb/test/model/MigratingV1.java", FixtureSources.migratingV1Class());
+        sources.put("org/ozimdb/test/model/MigratingV2.java", FixtureSources.migratingV2Class());
         return ModularFixture.compile(workspace, MODEL_MODULE, sources, List.of());
     }
 

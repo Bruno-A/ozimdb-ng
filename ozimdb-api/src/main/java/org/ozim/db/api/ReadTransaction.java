@@ -46,10 +46,15 @@ public interface ReadTransaction extends AutoCloseable {
      *         bindings, {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE} when a
      *         stored container cannot be materialized without losing entries,
      *         {@link ErrorCode#MIGRATION_REQUIRED} when a stored object needs a
-     *         migration that no retained path covers, or
+     *         migration that no retained path covers,
      *         {@link ErrorCode#UPCASTER_MISSING} when a retained migration path
-     *         has no bound executable upcaster in this snapshot;
-     *         no partial root is returned and unaffected reads stay usable
+     *         has no bound executable upcaster in this snapshot, or
+     *         {@link ErrorCode#MIGRATION_FAILED} when a bound upcaster throws
+     *         or returns output that does not exactly match its target schema;
+     *         no partial root is returned and unaffected reads stay usable.
+     *         When the retained path's executables are bound in this snapshot,
+     *         the object is migrated lazily to the snapshot's current schema
+     *         version before construction
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
