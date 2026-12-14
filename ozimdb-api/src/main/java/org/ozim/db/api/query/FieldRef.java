@@ -15,11 +15,21 @@ public interface FieldRef<T, V> {
     /**
      * Creates an unbound field reference.
      *
+     * <p>The accessor identity is captured and structurally validated immediately: only a
+     * direct, unbound instance method reference (a record component accessor or a getter)
+     * is accepted, so the same handle can be rebound against any later schema snapshot
+     * without caching a first-use binding.</p>
+     *
      * @param accessor the non-null field accessor
      * @param <T> the declaring model type
      * @param <V> the field value type
      * @return an immutable field reference
      * @throws IllegalArgumentException if {@code accessor} is null
+     * @throws org.ozim.db.api.exception.QueryException with
+     *     {@code UNSUPPORTED_FIELD_ACCESSOR} when the accessor is not a direct instance
+     *     method reference (an ordinary or captured lambda, a bound receiver, a static or
+     *     constructor reference, or a custom accessor implementation), or with
+     *     {@code MODULE_NOT_OPEN} when the callsite package is not open to {@code ozimdb.api}
      */
     static <T, V> FieldRef<T, V> field(FieldAccessor<T, V> accessor) {
         return FieldRefs.field(accessor);

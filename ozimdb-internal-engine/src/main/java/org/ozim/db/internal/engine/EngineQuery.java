@@ -1,0 +1,189 @@
+package org.ozim.db.internal.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.ozim.db.api.Oid;
+import org.ozim.db.api.exception.ErrorCode;
+import org.ozim.db.api.exception.QueryException;
+import org.ozim.db.api.query.Predicate;
+import org.ozim.db.api.query.Query;
+import org.ozim.db.api.query.Sort;
+import org.ozim.db.api.schema.ClassId;
+import org.ozim.db.api.schema.IRObject;
+import org.ozim.db.api.schema.IRValue;
+import org.ozim.db.internal.schema.runtime.ClassBinding;
+
+/**
+ * The snapshot-bound scan query of ticket 18.
+ *
+ * <p>Construction captures the exact root Class ID, the runtime binding generation, and the
+ * current descriptor of the creating transaction. {@code where(...)} and {@code orderBy(...)}
+ * bind eagerly against that generation; {@code list()} scans the captured snapshot (or, for a
+ * write transaction, the live private overlay), evaluates the bound predicate with exact
+ * three-valued logic over persisted values — never invoking a Java accessor — then sorts,
+ * paginates, and hydrates only the selected page. Index candidate narrowing arrives with the
+ * planner tickets; the scan is the semantic reference those plans must match.</p>
+ */
+final class EngineQuery<T> implements Query<T> {
+
+    private final QuerySource source;
+    private final Class<T> type;
+    private final ClassId classId;
+    private final QueryBinding binder;
+    private final BoundPredicate predicate;
+    private final List<QueryBinding.BoundSort> sorts;
+    private final long offset;
+    private final Long limit;
+
+    EngineQuery(QuerySource source, Class<T> type, ClassId classId, ClassBinding binding,
+            org.ozim.db.api.schema.SchemaDescriptor descriptor) {
+        this(
+                source,
+                type,
+                classId,
+                new QueryBinding(
+                        type,
+                        classId,
+                        binding,
+                        descriptor,
+                        source.tokenizers(),
+                        source::attachedOidOf,
+                        source.snapshotTransactionId(),
+                        source.directory(),
+                        source.databaseUuid()),
+                null,
+                List.of(),
+                0L,
+                null);
+    }
+
+    private EngineQuery(
+            QuerySource source,
+            Class<T> type,
+            ClassId classId,
+            QueryBinding binder,
+            BoundPredicate predicate,
+            List<QueryBinding.BoundSort> sorts,
+            long offset,
+            Long limit) {
+        this.source = source;
+        this.type = type;
+        this.classId = classId;
+        this.binder = binder;
+        this.predicate = predicate;
+        this.sorts = sorts;
+        this.offset = offset;
+        this.limit = limit;
+    }
+
+    @Override
+    public Query<T> where(Predicate<? super T> predicate) {
+        source.requireOpen("where");
+        if (predicate == null) {
+            throw new QueryException(ErrorCode.INVALID_QUERY, "where", "Query predicate cannot be null");
+        }
+        BoundPredicate bound = binder.bindPredicate(predicate, "where");
+        BoundPredicate combined =
+                this.predicate == null ? bound : new BoundPredicate.Junction(this.predicate, bound, true);
+        return new EngineQuery<>(source, type, classId, binder, combined, sorts, offset, limit);
+    }
+
+    @Override
+    @SafeVarargs
+    public final Query<T> orderBy(Sort<T>... sorts) {
+        source.requireOpen("orderBy");
+        if (sorts == null) {
+            throw new IllegalArgumentException("Sort array cannot be null");
+        }
+        Sort<T>[] copy = sorts.clone();
+        for (Sort<T> sort : copy) {
+            if (sort == null) {
+                throw new IllegalArgumentException("Sort key cannot be null");
+            }
+        }
+        List<QueryBinding.BoundSort> combined = new ArrayList<>(this.sorts.size() + copy.length);
+        combined.addAll(this.sorts);
+        for (Sort<T> sort : copy) {
+            combined.add(binder.bindSort(sort, "orderBy"));
+        }
+        return new EngineQuery<>(
+                source, type, classId, binder, predicate, List.copyOf(combined), offset, limit);
+    }
+
+    @Override
+    public Query<T> offset(long offset) {
+        source.requireOpen("offset");
+        if (offset < 0) {
+            throw new IllegalArgumentException("Query offset cannot be negative");
+        }
+        return new EngineQuery<>(source, type, classId, binder, predicate, sorts, offset, limit);
+    }
+
+    @Override
+    public Query<T> limit(long limit) {
+        source.requireOpen("limit");
+        if (limit < 0) {
+            throw new IllegalArgumentException("Query limit cannot be negative");
+        }
+        return new EngineQuery<>(source, type, classId, binder, predicate, sorts, offset, limit);
+    }
+
+    @Override
+    public List<T> list() {
+        source.requireOpen("list");
+        Map<Oid, IRObject> rows = source.objectsOf(classId);
+        List<Map.Entry<Oid, IRObject>> matched = new ArrayList<>();
+        for (Map.Entry<Oid, IRObject> row : rows.entrySet()) {
+            if (!row.getValue().classId().equals(classId)) {
+                continue;
+            }
+            if (predicate == null
+                    || ThreeValuedLogic.evaluate(predicate, row.getValue()) == ThreeValuedLogic.Tri.TRUE) {
+                matched.add(row);
+            }
+        }
+        matched.sort(this::compareRows);
+        List<T> results = new ArrayList<>();
+        long skipped = 0;
+        for (Map.Entry<Oid, IRObject> row : matched) {
+            if (skipped < offset) {
+                skipped++;
+                continue;
+            }
+            if (limit != null && results.size() >= limit) {
+                break;
+            }
+            results.add(type.cast(source.hydrate(row.getKey(), type)));
+        }
+        return List.copyOf(results);
+    }
+
+    private int compareRows(Map.Entry<Oid, IRObject> left, Map.Entry<Oid, IRObject> right) {
+        for (QueryBinding.BoundSort sort : sorts) {
+            IRValue leftValue = ThreeValuedLogic.fieldValue(left.getValue(), sort.fieldId());
+            IRValue rightValue = ThreeValuedLogic.fieldValue(right.getValue(), sort.fieldId());
+            boolean leftNull = leftValue instanceof IRValue.NullValue;
+            boolean rightNull = rightValue instanceof IRValue.NullValue;
+            if (leftNull && rightNull) {
+                continue;
+            }
+            if (leftNull) {
+                return sort.direction() == Sort.Direction.ASC ? -1 : 1;
+            }
+            if (rightNull) {
+                return sort.direction() == Sort.Direction.ASC ? 1 : -1;
+            }
+            int comparison = PersistedComparators.compare(sort.type(), leftValue, rightValue);
+            if (comparison != 0) {
+                return sort.direction() == Sort.Direction.DESC ? -Integer.signum(comparison) : comparison;
+            }
+        }
+        return left.getKey().compareTo(right.getKey());
+    }
+
+    @Override
+    public String toString() {
+        return "EngineQuery[root=" + classId + ", offset=" + offset + ", limit=" + limit + "]";
+    }
+}

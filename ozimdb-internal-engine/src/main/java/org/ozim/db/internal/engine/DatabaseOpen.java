@@ -193,7 +193,8 @@ final class DatabaseOpen {
                 keys,
                 profile,
                 configuration.writerTimeout(),
-                authority.manifest());
+                authority.manifest(),
+                configuration.tokenizers());
     }
 
     private static byte[] chainHead(

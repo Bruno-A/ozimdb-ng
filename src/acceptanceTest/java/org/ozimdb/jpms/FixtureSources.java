@@ -26,6 +26,66 @@ final class FixtureSources {
                 """.formatted(aggregate ? "ozimdb" : "ozimdb.api", requires);
     }
 
+    static String applicationModuleInfoWithCallsiteOpens(String callsiteTarget) {
+        String opens = callsiteTarget == null
+                ? ""
+                : "opens org.ozimdb.test.application to " + callsiteTarget + ";";
+        return """
+                module ozimdb.test.application {
+                    requires ozimdb;
+                    requires ozimdb.test.model;
+                    %s
+                    exports org.ozimdb.test.application;
+                }
+                """.formatted(opens);
+    }
+
+    static String queryHelperClass() {
+        return """
+                package org.ozimdb.test.model;
+
+                import java.lang.reflect.Field;
+                import org.ozim.db.api.query.FieldRef;
+                import org.ozim.db.api.schema.SchemaDefinition;
+
+                public final class QueryHelper {
+
+                    private QueryHelper() {
+                    }
+
+                    public static SchemaDefinition definition() {
+                        return SchemaDefinition.builder(Secret.class)
+                                .field(field("name"), Secret::getName)
+                                .field(field("score"), Secret::getScore)
+                                .build();
+                    }
+
+                    public static FieldRef<Secret, String> nameField() {
+                        return FieldRef.field(Secret::getName);
+                    }
+
+                    public static Secret newSecret(String name, int score) {
+                        Secret secret = new Secret();
+                        secret.setName(name);
+                        secret.setScore(score);
+                        return secret;
+                    }
+
+                    public static String nameOf(Secret secret) {
+                        return secret.getName();
+                    }
+
+                    private static Field field(String name) {
+                        try {
+                            return Secret.class.getDeclaredField(name);
+                        } catch (NoSuchFieldException failure) {
+                            throw new IllegalStateException(failure);
+                        }
+                    }
+                }
+                """;
+    }
+
     static String applicationClass() {
         return """
                 package org.ozimdb.test.application;
@@ -439,6 +499,8 @@ final class FixtureSources {
                 import org.ozim.db.api.config.ModuleOpeningPolicy;
                 import org.ozim.db.api.exception.OzimdbException;
                 import org.ozim.db.api.query.FieldAccessor;
+                import org.ozim.db.api.query.FieldRef;
+                import org.ozim.db.api.query.Query;
                 import org.ozim.db.api.schema.ClassId;
                 import org.ozim.db.api.schema.FieldId;
                 import org.ozim.db.api.schema.IRObject;
@@ -468,6 +530,9 @@ final class FixtureSources {
                                 case "loaders" -> loaders(Path.of(args[2]));
                                 case "layers" -> layers(Path.of(args[2]));
                                 case "privatepkg" -> privatePkg();
+                                case "query" -> query();
+                                case "queryclosed" -> queryClosed();
+                                case "queryloaders" -> queryLoaders(Path.of(args[2]));
                                 default -> throw new IllegalArgumentException("Unknown mode " + mode);
                             }
                             System.out.println("scenario.ok=true");
@@ -553,6 +618,118 @@ final class FixtureSources {
                                     print("blocked.message", failure.getMessage());
                                 }
                                 tx.rollback();
+                            }
+                        }
+                    }
+
+                    private static void query() throws Exception {
+                        try (Database database = openWithPolicy(false)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(secretDefinition());
+                                Secret ada = new Secret();
+                                ada.setName("ada");
+                                ada.setScore(42);
+                                tx.persist(ada);
+                                Secret grace = new Secret();
+                                grace.setName("grace");
+                                grace.setScore(7);
+                                tx.persist(grace);
+                                tx.commit();
+                            }
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                java.util.List<Secret> byName = read.query(Secret.class)
+                                        .where(FieldRef.field(Secret::getName).eq("ada"))
+                                        .list();
+                                print("query.nameCount", byName.size());
+                                print("query.name", byName.isEmpty() ? "-" : byName.get(0).getName());
+                                java.util.List<Secret> byScore = read.query(Secret.class)
+                                        .where(FieldRef.field(Secret::getScore).gt(10))
+                                        .list();
+                                print("query.scoreCount", byScore.size());
+                                print("query.scoreName", byScore.isEmpty() ? "-" : byScore.get(0).getName());
+                            }
+                        }
+                    }
+
+                    private static void queryClosed() throws Exception {
+                        try (Database database = openWithPolicy(false)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(secretDefinition());
+                                Secret ada = new Secret();
+                                ada.setName("ada");
+                                ada.setScore(42);
+                                tx.persist(ada);
+                                try {
+                                    FieldRef.field(Secret::getName);
+                                    print("queryclosed.code", "none");
+                                } catch (OzimdbException failure) {
+                                    print("queryclosed.code", failure.code());
+                                    print("queryclosed.message", failure.getMessage());
+                                }
+                                tx.rollback();
+                            }
+                        }
+                    }
+
+                    private static final class ChildFirstLoader extends URLClassLoader {
+                        ChildFirstLoader(java.net.URL[] urls) {
+                            super(urls, ClassLoader.getSystemClassLoader());
+                        }
+
+                        @Override
+                        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                            if (name.startsWith("org.ozimdb.test.model.")) {
+                                synchronized (getClassLoadingLock(name)) {
+                                    Class<?> loaded = findLoadedClass(name);
+                                    if (loaded == null) {
+                                        loaded = findClass(name);
+                                    }
+                                    if (resolve) {
+                                        resolveClass(loaded);
+                                    }
+                                    return loaded;
+                                }
+                            }
+                            return super.loadClass(name, resolve);
+                        }
+                    }
+
+                    private static void queryLoaders(Path modelClasses) throws Exception {
+                        java.net.URL url = modelClasses.toUri().toURL();
+                        ClassLoader firstLoader = new ChildFirstLoader(new java.net.URL[] {url});
+                        ClassLoader secondLoader = new ChildFirstLoader(new java.net.URL[] {url});
+                        Class<?> first = Class.forName("org.ozimdb.test.model.Secret", true, firstLoader);
+                        Class<?> second = Class.forName("org.ozimdb.test.model.Secret", true, secondLoader);
+                        print("queryloaders.distinct", Boolean.toString(first != second));
+                        loaderQuery(firstLoader, "a");
+                        loaderQuery(secondLoader, "b");
+                    }
+
+                    @SuppressWarnings({"unchecked", "rawtypes"})
+                    private static void loaderQuery(ClassLoader loader, String suffix) throws Exception {
+                        Class<?> secretClass = Class.forName("org.ozimdb.test.model.Secret", true, loader);
+                        Class<?> helper = Class.forName("org.ozimdb.test.model.QueryHelper", true, loader);
+                        SchemaDefinition definition =
+                                (SchemaDefinition) helper.getMethod("definition").invoke(null);
+                        Path db = Path.of(directory + "-" + suffix);
+                        try (Database database = Database.builder(db).open()) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(definition);
+                                Object secret = helper.getMethod("newSecret", String.class, int.class)
+                                        .invoke(null, "ada-" + suffix, 42);
+                                tx.persist(secret);
+                                tx.commit();
+                            }
+                        }
+                        try (Database database = Database.builder(db).schema(definition).open()) {
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                FieldRef field = (FieldRef) helper.getMethod("nameField").invoke(null);
+                                Query query = read.query(secretClass);
+                                java.util.List results = query.where(field.eq("ada-" + suffix)).list();
+                                print("queryloaders." + suffix + ".count", results.size());
+                                Object name = helper.getMethod("nameOf", secretClass)
+                                        .invoke(null, results.get(0));
+                                print("queryloaders." + suffix + ".name", name);
                             }
                         }
                     }

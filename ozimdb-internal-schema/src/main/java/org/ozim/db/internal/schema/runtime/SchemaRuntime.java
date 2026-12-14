@@ -303,7 +303,8 @@ public final class SchemaRuntime {
         for (SchemaPlans.FieldPlan plan : plans) {
             fields.add(plan.descriptor());
             bindings.put(plan.descriptor().fieldId(), new FieldBinding(
-                    plan.descriptor().fieldId(), plan.field(), plan.accessor(), plan.adapter()));
+                    plan.descriptor().fieldId(), plan.field(), plan.accessor(), plan.adapter(),
+                    plan.accessorMethod()));
         }
         ClassBinding binding = new ClassBinding(type, bindings);
         ConstructionValidator.validateConstruction(type, classId, plans);

@@ -596,6 +596,28 @@ public final class ApiInternals {
         return AccessorCapture.capture(accessor, operation);
     }
 
+    /**
+     * Returns the raw accessor token captured when a field reference was created.
+     *
+     * @param field the field reference created by {@code FieldRef.field(...)}
+     * @return the captured raw token
+     * @throws IllegalStateException when the reference was not created by {@code FieldRef.field(...)}
+     */
+    public static RawAccessorToken fieldRefToken(org.ozim.db.api.query.FieldRef<?, ?> field) {
+        return QueryAccess.fieldRefToken(field);
+    }
+
+    /**
+     * Converts a predicate built through the public query API into its node tree.
+     *
+     * @param predicate the predicate to convert
+     * @return the root node
+     * @throws IllegalStateException when the predicate was not built by the public query API
+     */
+    public static PredicateNode predicateNode(org.ozim.db.api.query.Predicate<?> predicate) {
+        return QueryAccess.predicateNode(predicate);
+    }
+
     private static Object read(Class<?> owner, Object target, String fieldName, Class<?> fieldType) {
         try {
             MethodHandle getter = lookupFor(owner).findGetter(owner, fieldName, fieldType);

@@ -49,6 +49,7 @@ final class EngineDatabase implements Database {
     private final ReentrantLock closeLock = new ReentrantLock();
     private final CheckpointPublisher checkpoints;
     private final AttachmentRegistry attachments = new AttachmentRegistry();
+    private final java.util.Map<org.ozim.db.api.index.TokenizerId, org.ozim.db.api.index.Tokenizer> tokenizers;
 
     private volatile DatabaseState state;
     private volatile State lifecycle = State.OPEN;
@@ -68,7 +69,8 @@ final class EngineDatabase implements Database {
             IntegrityKeys integrityKeys,
             DurabilityProfile durabilityProfile,
             Duration writerTimeout,
-            Manifest initialManifest) {
+            Manifest initialManifest,
+            java.util.Map<org.ozim.db.api.index.TokenizerId, org.ozim.db.api.index.Tokenizer> tokenizers) {
         this.directory = directory;
         this.databaseUuid = databaseUuid;
         this.storage = storage;
@@ -79,6 +81,7 @@ final class EngineDatabase implements Database {
         this.durabilityProfile = durabilityProfile;
         this.writerTimeout = writerTimeout;
         this.checkpoints = new CheckpointPublisher(this, initialManifest, CheckpointControlInjection.current());
+        this.tokenizers = java.util.Map.copyOf(tokenizers);
     }
 
     @Override
@@ -184,6 +187,10 @@ final class EngineDatabase implements Database {
 
     AttachmentRegistry attachments() {
         return attachments;
+    }
+
+    java.util.Map<org.ozim.db.api.index.TokenizerId, org.ozim.db.api.index.Tokenizer> tokenizers() {
+        return tokenizers;
     }
 
     MutationLog log() {

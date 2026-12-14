@@ -32,7 +32,7 @@ class QueryConstructionAcceptanceTest {
     @Test
     void fieldAccessorsRemainSerializableFunctionsAndFieldRefsAreReusable() {
         assertTrue(NAME instanceof Serializable);
-        assertEquals("alpha", NAME.apply(new Model("alpha", 1)));
+        assertEquals("alpha", NAME.apply(new Model("alpha", 1, true)));
 
         FieldRef<Model, String> field = FieldRef.field(NAME);
         Sort<Model> ascending = field.asc();
@@ -49,6 +49,42 @@ class QueryConstructionAcceptanceTest {
         assertTrue(isNull.expectNull());
         assertFalse(isNotNull.expectNull());
         assertThrows(IllegalArgumentException.class, () -> FieldRef.field(null));
+    }
+
+    @Test
+    void fieldRefCaptureRejectsNonDirectAccessorsEagerly() {
+        QueryException lambda = assertThrows(QueryException.class,
+                () -> FieldRef.field((FieldAccessor<Model, String>) model -> model.name()));
+        assertEquals(ErrorCode.UNSUPPORTED_FIELD_ACCESSOR, lambda.code());
+
+        Model bound = new Model("bound", 1, true);
+        QueryException captured = assertThrows(QueryException.class,
+                () -> FieldRef.field((FieldAccessor<Model, String>) bound::shout));
+        assertEquals(ErrorCode.UNSUPPORTED_FIELD_ACCESSOR, captured.code());
+
+        QueryException statik = assertThrows(QueryException.class,
+                () -> FieldRef.field(Model::nameOf));
+        assertEquals(ErrorCode.UNSUPPORTED_FIELD_ACCESSOR, statik.code());
+
+        QueryException constructor = assertThrows(QueryException.class,
+                () -> FieldRef.<String, Box>field(Box::new));
+        assertEquals(ErrorCode.UNSUPPORTED_FIELD_ACCESSOR, constructor.code());
+    }
+
+    @Test
+    void fieldRefCaptureRejectsCustomAccessorWithoutInvokingWriteReplace() {
+        EvilAccessor.called = false;
+        QueryException failure = assertThrows(QueryException.class,
+                () -> FieldRef.field(new EvilAccessor()));
+        assertEquals(ErrorCode.UNSUPPORTED_FIELD_ACCESSOR, failure.code());
+        assertFalse(EvilAccessor.called, "a user writeReplace must never be invoked");
+    }
+
+    @Test
+    void directBooleanRecordAccessorCapturesWithBoxedReturn() {
+        FieldRef<Model, Boolean> active = FieldRef.field(Model::active);
+        org.junit.jupiter.api.Assertions.assertNotNull(active.eq(Boolean.TRUE));
+        org.junit.jupiter.api.Assertions.assertNotNull(FieldRef.field(Model::name).isNull());
     }
 
     @Test
@@ -269,5 +305,33 @@ class QueryConstructionAcceptanceTest {
         };
     }
 
-    private record Model(String name, int rank) {}
+    private record Model(String name, int rank, boolean active) {
+
+        static String nameOf(Model model) {
+            return model.name();
+        }
+
+        String shout(Model other) {
+            return other.name();
+        }
+    }
+
+    private record Box(String value) {}
+
+    private static final class EvilAccessor implements FieldAccessor<Model, String> {
+
+        private static final long serialVersionUID = 1L;
+
+        private static boolean called;
+
+        @Override
+        public String apply(Model model) {
+            return model.name();
+        }
+
+        private Object writeReplace() {
+            called = true;
+            throw new AssertionError("user writeReplace invoked");
+        }
+    }
 }

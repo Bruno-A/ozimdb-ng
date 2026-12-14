@@ -326,6 +326,8 @@ public interface Predicate<T> {
 
 `FieldRef` remains immutable, reusable, and unbound. Schema registration maps accessors to exact flattened fields; `query(Class<T>)` captures the SchemaCatalog; `where` (including full-text predicates), `orderBy`, and `IndexRegistry.define` bind eagerly to that snapshot's `ClassId`/`FieldId`. Lambdas, static/constructor references, captures, synthetic methods, unregistered derived getters, and ambiguous bridge identities fail with `UNSUPPORTED_FIELD_ACCESSOR` or `AMBIGUOUS_FIELD_BINDING`. Durable identity never uses method/property names. See [Field Reference Binding](../../.scratch/ozimdb-mvp/issues/19-field-reference-binding.md).
 
+`FieldRef.field(...)` performs the API-owned capture and structural validation eagerly: unsupported accessor forms fail there, before any query exists, with `QueryException` carrying `UNSUPPORTED_FIELD_ACCESSOR`, and a callsite package that is not open to `ozimdb.api` fails there with `QueryException` carrying `MODULE_NOT_OPEN` (naming the required `opens <package> to ozimdb.api` directive). The captured raw token rides on the immutable handle; no binding result is cached on it, so one handle rebinds against every snapshot it is used with.
+
 Range and sort operations require an ordered-eligible persisted type and fail query construction with `INCOMPATIBLE_FIELD_TYPE` otherwise. Equality-only values remain ergonomic and scan-capable. Reference equality operands must resolve to one exact attached OID; detached/foreign/ambiguous operands fail `AMBIGUOUS_ATTACHMENT`. Exact eligibility and comparator semantics are fixed by [Index Key Type and Comparator Contract](../../.scratch/ozimdb-mvp/issues/31-index-key-type-and-comparator-contract.md).
 
 `Predicate` does not expose `test`, `describe`, or `Serializable`. Full-text methods reject null or empty term arrays, null terms, and terms that tokenize to zero tokens with `QueryException`/`INVALID_QUERY`. Phrase and prefix search are not represented.
@@ -642,7 +644,7 @@ public interface Tokenizer {
 }
 ```
 
-`tokenize` rejects null and returns an immutable list. Implementations must be deterministic. The built-in tokenizer lowercases with `Locale.ROOT` and splits on non-letter/non-number Unicode characters. Duplicate tokenizer IDs are rejected with `DUPLICATE_TOKENIZER`.
+`tokenize` rejects null and returns an immutable list. Implementations must be deterministic. The built-in tokenizer lowercases with `Locale.ROOT` and splits on non-letter/non-number Unicode characters; its stable identity is `TokenizerId.of("unicode")`. Duplicate tokenizer IDs are rejected with `DUPLICATE_TOKENIZER`.
 
 ## 9. Integrity API
 

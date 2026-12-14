@@ -171,6 +171,70 @@ class NamedModuleHydrationAcceptanceTest {
     }
 
     @Test
+    void queryBindsThroughOpenedCallsitePackage() throws Exception {
+        Path model = compileModel("ozimdb.api");
+        Path application = compileQueryApplication(model, "ozimdb.api");
+
+        ModulePathProcess.Result result = run(application, model, "query");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
+        assertEquals("1", result.property("query.nameCount"), result.output());
+        assertEquals("ada", result.property("query.name"), result.output());
+        assertEquals("1", result.property("query.scoreCount"), result.output());
+        assertEquals("ada", result.property("query.scoreName"), result.output());
+    }
+
+    @Test
+    void queryCallsiteWithoutOpeningFailsModuleNotOpen() throws Exception {
+        Path model = compileModel("ozimdb.api");
+        Path application = compileQueryApplication(model, null);
+
+        ModulePathProcess.Result result = run(application, model, "queryclosed");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
+        assertEquals("MODULE_NOT_OPEN", result.property("queryclosed.code"), result.output());
+        assertTrue(result.property("queryclosed.message")
+                .contains("opens org.ozimdb.test.application to ozimdb.api"), result.output());
+    }
+
+    @Test
+    void queryCallsiteOpenedToAnotherModuleFailsModuleNotOpen() throws Exception {
+        Path model = compileModel("ozimdb.api");
+        Path application = compileQueryApplication(model, "ozimdb.test.model");
+
+        ModulePathProcess.Result result = run(application, model, "queryclosed");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
+        assertEquals("MODULE_NOT_OPEN", result.property("queryclosed.code"), result.output());
+        assertTrue(result.property("queryclosed.message")
+                .contains("opens org.ozimdb.test.application to ozimdb.api"), result.output());
+    }
+
+    @Test
+    void queryBindingIsIsolatedAcrossClassloaders() throws Exception {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("org/ozimdb/test/model/Secret.java", FixtureSources.secretClass());
+        sources.put("org/ozimdb/test/model/QueryHelper.java", FixtureSources.queryHelperClass());
+        Path modelClasses = ModularFixture.compileClasses(
+                workspace, "queryloadermodel", sources, NamedModules.allArtifacts());
+        Path model = compileModel("ozimdb.api");
+        Path application = compileApplication(model, null);
+
+        ModulePathProcess.Result result = runWithArgument(application, model, "queryloaders", modelClasses.toString());
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("true", result.property("scenario.ok"), result.output());
+        assertEquals("true", result.property("queryloaders.distinct"), result.output());
+        assertEquals("1", result.property("queryloaders.a.count"), result.output());
+        assertEquals("ada-a", result.property("queryloaders.a.name"), result.output());
+        assertEquals("1", result.property("queryloaders.b.count"), result.output());
+        assertEquals("ada-b", result.property("queryloaders.b.name"), result.output());
+    }
+
+    @Test
     void applicationFixtureNamesNoInternalModuleOrJvmOpeningFlag() {
         String application = FixtureSources.hydrationApplicationClass();
         assertFalse(application.contains("ozimdb.internal"), application);
@@ -186,6 +250,18 @@ class NamedModuleHydrationAcceptanceTest {
         sources.put("org/ozimdb/test/model/MigratingV1.java", FixtureSources.migratingV1Class());
         sources.put("org/ozimdb/test/model/MigratingV2.java", FixtureSources.migratingV2Class());
         return ModularFixture.compile(workspace, MODEL_MODULE, sources, List.of());
+    }
+
+    private Path compileQueryApplication(Path model, String callsiteTarget) throws IOException {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("module-info.java", FixtureSources.applicationModuleInfoWithCallsiteOpens(callsiteTarget));
+        sources.put("org/ozimdb/test/application/HydrationApplication.java",
+                FixtureSources.hydrationApplicationClass());
+        List<Path> modulePath = new ArrayList<>(NamedModules.allArtifacts());
+        if (model != null) {
+            modulePath.add(model);
+        }
+        return ModularFixture.compile(workspace, APPLICATION_MODULE, sources, modulePath);
     }
 
     private Path compileApplication(Path model, Path other) throws IOException {

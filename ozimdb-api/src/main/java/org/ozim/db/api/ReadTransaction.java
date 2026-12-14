@@ -66,10 +66,17 @@ public interface ReadTransaction extends AutoCloseable {
     /**
      * Creates a query bound to this transaction's Schema Catalog and Index Catalog.
      *
+     * <p>The query targets only the exact registered Class ID of {@code type} and pins this
+     * snapshot's schema generation: later commits cannot change its binding.</p>
+     *
      * @param type the requested Java type
      * @param <T> the requested type
      * @return an immutable query builder
-     * @throws UnsupportedOperationException until the Query/Index milestone implements queries
+     * @throws IllegalArgumentException if {@code type} is null
+     * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the type has
+     *         no Runtime Java Binding in this snapshot
+     * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
+     *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}
      *         when called from a thread other than the one that started this
      *         transaction

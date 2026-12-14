@@ -32,7 +32,11 @@ final class SchemaPlans {
     }
 
     record FieldPlan(
-            FieldDescriptor descriptor, Field field, org.ozim.db.api.query.FieldAccessor<?, ?> accessor, TypeAdapter<?> adapter) {
+            FieldDescriptor descriptor,
+            Field field,
+            org.ozim.db.api.query.FieldAccessor<?, ?> accessor,
+            TypeAdapter<?> adapter,
+            java.lang.reflect.Method accessorMethod) {
     }
 
     /**
@@ -90,7 +94,8 @@ final class SchemaPlans {
                     consumed.add(selection);
                 } else if (superBinding != null) {
                     plans.add(new FieldPlan(
-                            inherited, superBinding.field(), superBinding.accessor(), superBinding.adapter()));
+                            inherited, superBinding.field(), superBinding.accessor(), superBinding.adapter(),
+                            superBinding.accessorMethod()));
                 } else {
                     throw SchemaRuntime.invalidDefinition(classId, inherited.fieldId(),
                             "The inherited field " + inherited.name()
@@ -148,14 +153,16 @@ final class SchemaPlans {
                 FieldDescriptor descriptor = new FieldDescriptor(
                         fieldId, selection.field().getName(), contract.declaredType(),
                         contract.adapterId(), contract.adapterVersion(), contract.enumNames());
-                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), adapter));
+                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), adapter,
+                        selection.accessorMethod()));
             } else {
                 SchemaTypeResolver.Resolved resolved = SchemaTypeResolver.resolve(
                         selection.field().getGenericType(), context::classIdOf, classId, fieldId);
                 FieldDescriptor descriptor = new FieldDescriptor(
                         fieldId, selection.field().getName(), resolved.type(),
                         null, 0, resolved.enumNames());
-                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), null));
+                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), null,
+                        selection.accessorMethod()));
             }
         }
         for (AdapterBinding adapter : adapters) {
@@ -212,7 +219,10 @@ final class SchemaPlans {
                                 + " conflicts with its retained identity; adapter changes require "
                                 + "a new schema version and an explicit migration path");
             }
-            return new FieldPlan(inherited, selection.field(), selection.accessor(), adapter);
+            java.lang.reflect.Method method = selection.accessorMethod() != null
+                    ? selection.accessorMethod()
+                    : (superBinding == null ? null : superBinding.accessorMethod());
+            return new FieldPlan(inherited, selection.field(), selection.accessor(), adapter, method);
         }
         SchemaTypeResolver.Resolved resolved = SchemaTypeResolver.resolve(
                 selection.field().getGenericType(), context::classIdOf, classId, inherited.fieldId());
@@ -222,7 +232,10 @@ final class SchemaPlans {
                             + " but is declared as " + resolved.type());
         }
         TypeAdapter<?> borrowed = superBinding == null ? null : superBinding.adapter();
-        return new FieldPlan(inherited, selection.field(), selection.accessor(), borrowed);
+        java.lang.reflect.Method method = selection.accessorMethod() != null
+                ? selection.accessorMethod()
+                : (superBinding == null ? null : superBinding.accessorMethod());
+        return new FieldPlan(inherited, selection.field(), selection.accessor(), borrowed, method);
     }
 
     private static long allocateFieldId(

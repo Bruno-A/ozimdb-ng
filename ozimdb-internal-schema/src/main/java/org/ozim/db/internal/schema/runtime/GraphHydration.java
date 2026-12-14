@@ -428,9 +428,12 @@ final class GraphHydration {
             };
         }
         if (value instanceof IRValue.FloatingValue floating) {
-            return floating.width() == IRValue.FloatingWidth.FLOAT
-                    ? (float) floating.value()
-                    : floating.value();
+            // If/else, never a Float/Double ternary: a numeric conditional would unbox both
+            // arms and promote the result to double, failing assignment to a FLOAT field.
+            if (floating.width() == IRValue.FloatingWidth.FLOAT) {
+                return Float.valueOf((float) floating.value());
+            }
+            return Double.valueOf(floating.value());
         }
         if (value instanceof IRValue.DecimalValue decimal) {
             return decimal.value();

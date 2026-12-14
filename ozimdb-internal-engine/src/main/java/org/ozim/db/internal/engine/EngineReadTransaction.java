@@ -27,7 +27,7 @@ import org.ozim.db.internal.schema.runtime.SchemaRuntime;
  * reference, so a long-lived process retains nothing through a closed read
  * transaction.</p>
  */
-final class EngineReadTransaction implements ReadTransaction {
+final class EngineReadTransaction implements ReadTransaction, QuerySource {
 
     private final EngineSession session;
     private final EngineDatabase database;
@@ -44,12 +44,6 @@ final class EngineReadTransaction implements ReadTransaction {
         this.confinement = new ThreadConfinement(database, "read transaction");
         this.transactionId = transactionId(snapshot);
         this.snapshot = snapshot;
-    }
-
-    @Override
-    public TransactionId snapshotTransactionId() {
-        requireOpen("snapshotTransactionId");
-        return transactionId;
     }
 
     @Override
@@ -138,8 +132,96 @@ final class EngineReadTransaction implements ReadTransaction {
     @Override
     public <T> Query<T> query(Class<T> type) {
         requireOpen("query");
-        throw new UnsupportedOperationException(
-                "Query support arrives with the Query/Index milestone; the Durable Core tracer loads by OID only");
+        if (type == null) {
+            throw new IllegalArgumentException("Requested Java type cannot be null");
+        }
+        ClassId classId = snapshot.classId(type);
+        if (classId == null) {
+            throw EngineFailures.classNotRegistered("query", type);
+        }
+        ClassBinding binding = snapshot.binding(classId);
+        SchemaDescriptor descriptor = snapshot.descriptor(classId, snapshot.currentVersion(classId));
+        if (binding == null || descriptor == null) {
+            throw EngineFailures.classNotRegistered("query", type);
+        }
+        return new EngineQuery<>(this, type, classId, binding, descriptor);
+    }
+
+    @Override
+    public void requireOpen(String operation) {
+        confinement.require(operation, transactionId);
+        if (closed) {
+            throw EngineFailures.transactionClosed(
+                    database.directory(), database.databaseUuid(), transactionId, "CLOSED");
+        }
+    }
+
+    @Override
+    public ClassId classIdOf(Class<?> type) {
+        return snapshot == null ? null : snapshot.classId(type);
+    }
+
+    @Override
+    public ClassBinding bindingOf(ClassId boundClassId) {
+        return snapshot == null ? null : snapshot.binding(boundClassId);
+    }
+
+    @Override
+    public SchemaDescriptor currentDescriptor(ClassId boundClassId) {
+        return snapshot == null
+                ? null
+                : snapshot.descriptor(boundClassId, snapshot.currentVersion(boundClassId));
+    }
+
+    @Override
+    public TransactionId snapshotTransactionId() {
+        requireOpen("snapshotTransactionId");
+        return transactionId;
+    }
+
+    @Override
+    public java.util.Map<org.ozim.db.api.index.TokenizerId, org.ozim.db.api.index.Tokenizer> tokenizers() {
+        return database.tokenizers();
+    }
+
+    @Override
+    public java.util.Map<Oid, IRObject> objectsOf(ClassId boundClassId) {
+        java.util.Map<Oid, IRObject> visible = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<Oid, IRObject> entry : snapshot.objects().entrySet()) {
+            if (entry.getValue().classId().equals(boundClassId)) {
+                visible.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return visible;
+    }
+
+    @Override
+    public Object hydrate(Oid oid, Class<?> type) {
+        return get(oid, type);
+    }
+
+    @Override
+    public Oid attachedOidOf(Object instance) {
+        for (java.util.Map.Entry<Oid, Object> entry : loaded.entrySet()) {
+            if (entry.getValue() == instance) {
+                return entry.getKey();
+            }
+        }
+        AttachmentRegistry.Attachment attachment = database.attachments().get(instance);
+        if (attachment != null && attachment.session() == session) {
+            return attachment.oid();
+        }
+        return null;
+    }
+
+    @Override
+    public java.nio.file.Path directory() {
+        return database.directory();
+    }
+
+    @Override
+    public java.util.UUID databaseUuid() {
+        return database.databaseUuid();
     }
 
     @Override
@@ -165,14 +247,6 @@ final class EngineReadTransaction implements ReadTransaction {
         loaded.clear();
         loadedObjects.clear();
         session.transactionFinished(this);
-    }
-
-    private void requireOpen(String operation) {
-        confinement.require(operation, transactionId);
-        if (closed) {
-            throw EngineFailures.transactionClosed(
-                    database.directory(), database.databaseUuid(), transactionId, "CLOSED");
-        }
     }
 
     private static TransactionId transactionId(DatabaseState snapshot) {

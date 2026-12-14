@@ -185,8 +185,44 @@ final class EngineWriteTransaction implements WriteTransaction {
     @Override
     public <T> Query<T> query(Class<T> type) {
         requireActive("query");
-        throw new UnsupportedOperationException(
-                "Query support arrives with the Query/Index milestone; the Durable Core tracer loads by OID only");
+        if (type == null) {
+            throw new IllegalArgumentException("Requested Java type cannot be null");
+        }
+        ClassId classId = resolveClassId(type);
+        if (classId == null) {
+            throw EngineFailures.classNotRegistered("query", type);
+        }
+        ClassBinding binding = binding(classId);
+        SchemaDescriptor descriptor = descriptor(classId, currentVersion(classId));
+        if (binding == null || descriptor == null) {
+            throw EngineFailures.classNotRegistered("query", type);
+        }
+        return new EngineQuery<>(querySource(), type, classId, binding, descriptor);
+    }
+
+    /** Returns the query view over this transaction's live overlay (see {@link WriteQuerySource}). */
+    QuerySource querySource() {
+        return new WriteQuerySource(this);
+    }
+
+    EngineSession session() {
+        return session;
+    }
+
+    EngineDatabase database() {
+        return database;
+    }
+
+    TransactionId querySnapshotId() {
+        return transactionId;
+    }
+
+    Oid identityOidOf(Object instance) {
+        return identity.get(instance);
+    }
+
+    Map<Oid, IRObject> liveQueryObjects() {
+        return liveObjects();
     }
 
     @Override
