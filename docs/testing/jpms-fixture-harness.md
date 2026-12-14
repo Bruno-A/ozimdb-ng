@@ -35,7 +35,7 @@ path, which is the fast way to exercise a scenario while building it:
 ./gradlew runFixture -Pfixture=crash -Pargs="NONE tx-begin-force-before run"
 ```
 
-The fixture names are `checkpoint`, `creation`, `crash`, `graphschema`, `lease`,
+The fixture names are `checkpoint`, `creation`, `crash`, `graphschema`, `hydration`, `lease`,
 `recovery`, `swmr`, and `tracer`. The workspace directory becomes the fixture's
 first argument, exactly as in a test — and for the fixtures whose first argument
 is a database directory (`checkpoint`, `creation`, `graphschema`, `lease`,
@@ -93,6 +93,18 @@ These cost probe rounds to establish and are stable for Java 17.
 - `MethodHandles.privateLookupIn` inside the target's own module reaches
   package-private constructors and methods with no `opens` directive. That is how
   the API-internal bridge stays invisible to the public surface.
+- Loading the same class twice through two `URLClassLoader`s needs a bootstrap
+  (null) parent. A platform parent delegates module-visible names to the system
+  loader, so both copies collapse into the module-path class and stop being
+  distinct (verified by the ticket 13 loaders scenario; the model classes must
+  have no dependencies beyond `java.base` under a bootstrap parent).
+- A child-of-boot module layer recipe: resolve with
+  `Configuration.resolveAndBind(finder, List.of(ModuleLayer.boot().configuration()), finder, roots)`,
+  then `ModuleLayer.defineModulesWithOneLoader(configuration, List.of(ModuleLayer.boot()), loader)`
+  — the static factory returns a `Controller`, so call `.layer()` on it. Two
+  layers defined this way load distinct copies of the same binary name. The
+  instance forms take module-name collections instead and do not accept a
+  `Configuration`.
 
 ## Storage fixtures: taking the engine's module name
 

@@ -118,6 +118,8 @@ public final class FixtureLauncher {
                 TracerFixture.MAIN, TracerFixtureSources::sources, true));
         fixtures.put("graphschema", new Fixture(
                 GraphSchemaFixture.MAIN, GraphSchemaFixtureSources::sources, true));
+        fixtures.put("hydration", new Fixture(
+                HydrationFixture.MAIN, HydrationFixtureSources::sources, true));
         return Map.copyOf(fixtures);
     }
 

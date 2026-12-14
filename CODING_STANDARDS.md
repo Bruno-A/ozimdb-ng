@@ -107,7 +107,10 @@ The named check owns each of these; do not re-review them by eye.
   `BoundsArithmeticAcceptanceTest`.
 - Production sources over 700 lines: `JavaSourceLayoutAcceptanceTest`.
 - API additions and removals, closed enums: `checkApiCompatibility` and
-  `ApiManifestAcceptanceTest`.
+  `ApiManifestAcceptanceTest`. The Gradle task alone passes with additions
+  (they are additive-compatible); `additions: []` is enforced by
+  `ApiManifestAcceptanceTest` reading the task's report, so verify additions
+  there or in the report file, never from the task's exit alone.
 - Descriptor shapes, exports, uses/provides, unintended `opens`:
   `ModuleDescriptorContractAcceptanceTest` and `module-manifest.json`.
 - Package documentation keywords: `PackageDocumentationAcceptanceTest`.
