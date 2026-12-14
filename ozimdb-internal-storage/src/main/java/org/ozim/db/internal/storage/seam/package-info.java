@@ -26,6 +26,10 @@
  *
  * <p><strong>Extension rules.</strong> The method set is closed and mirrors the
  * operations the crash-test matrix injects at. Adding an operation is a
- * contract change, not an additive convenience.</p>
+ * contract change, not an additive convenience. The test-side injection hooks
+ * (decorator registry, checkpoint control, query-plan recorder) also live in
+ * this package under ADR 0014's placement rule: a hook in the engine would
+ * make test-support depend on the engine and close a module cycle, while this
+ * package is already read by both real consumers.</p>
  */
 package org.ozim.db.internal.storage.seam;

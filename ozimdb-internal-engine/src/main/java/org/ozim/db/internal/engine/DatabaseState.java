@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.index.IndexCatalog;
+import org.ozim.db.api.index.IndexDescriptor;
+import org.ozim.db.api.index.IndexId;
 import org.ozim.db.api.internal.ApiInternals;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
@@ -39,6 +41,7 @@ final class DatabaseState {
     private final Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters;
     private final Map<ClassId, ClassBinding> bindings;
     private final Map<Class<?>, ClassId> runtimeBindings;
+    private final Map<IndexId, IndexDescriptor> indexes;
     private final Map<Oid, IRObject> objects;
     private final long lastCommittedTransactionId;
     private final byte[] chainHead;
@@ -50,6 +53,7 @@ final class DatabaseState {
             Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters,
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
+            Map<IndexId, IndexDescriptor> indexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
@@ -59,6 +63,7 @@ final class DatabaseState {
         this.upcasters = copyUpcasters(upcasters);
         this.bindings = Collections.unmodifiableMap(new LinkedHashMap<>(bindings));
         this.runtimeBindings = Collections.unmodifiableMap(new LinkedHashMap<>(runtimeBindings));
+        this.indexes = Collections.unmodifiableMap(new TreeMap<>(indexes));
         this.objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         this.lastCommittedTransactionId = lastCommittedTransactionId;
         this.chainHead = chainHead.clone();
@@ -71,12 +76,13 @@ final class DatabaseState {
             Map<ClassId, Map<DurableMigrationStep, Upcaster>> upcasters,
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
+            Map<IndexId, IndexDescriptor> indexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         return new DatabaseState(
                 descriptors, catalogBindings, migrationPaths, upcasters,
-                bindings, runtimeBindings, objects, lastCommittedTransactionId, chainHead);
+                bindings, runtimeBindings, indexes, objects, lastCommittedTransactionId, chainHead);
     }
 
     Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors() {
@@ -106,6 +112,14 @@ final class DatabaseState {
 
     Map<Class<?>, ClassId> runtimeBindings() {
         return runtimeBindings;
+    }
+
+    Map<IndexId, IndexDescriptor> indexes() {
+        return indexes;
+    }
+
+    IndexCatalog indexCatalog() {
+        return ApiInternals.indexCatalog(indexes.values());
     }
 
     Map<Oid, IRObject> objects() {

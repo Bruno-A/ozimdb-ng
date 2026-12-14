@@ -67,6 +67,17 @@ final class WriteQuerySource implements QuerySource {
     }
 
     @Override
+    public java.util.List<org.ozim.db.api.index.IndexDescriptor> indexesOf(ClassId classId) {
+        java.util.List<org.ozim.db.api.index.IndexDescriptor> visible = new java.util.ArrayList<>();
+        for (org.ozim.db.api.index.IndexDescriptor descriptor : transaction.visibleIndexes()) {
+            if (descriptor.classId().equals(classId)) {
+                visible.add(descriptor);
+            }
+        }
+        return java.util.List.copyOf(visible);
+    }
+
+    @Override
     public Object hydrate(Oid oid, Class<?> type) {
         return transaction.get(oid, type);
     }

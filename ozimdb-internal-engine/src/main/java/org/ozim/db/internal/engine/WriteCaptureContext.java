@@ -64,7 +64,8 @@ final class WriteCaptureContext implements SchemaRuntime.CaptureContext {
         if (attached != null) {
             return attached;
         }
-        transaction.requireNotOwnedElsewhere(instance, operation);
+        WriteAttachmentGuard.requireNotOwnedElsewhere(
+                transaction.database(), transaction.session(), transaction.id(), instance, operation);
         return null;
     }
 

@@ -75,6 +75,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final TransactionId transactionId;
 
     private final CatalogStaging catalogStaging;
+    private final IndexStaging indexStaging;
     private final StagedUpcasters stagedUpcasters;
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
     private final Map<Class<?>, ClassId> stagedRuntimeBindings = new LinkedHashMap<>();
@@ -97,6 +98,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         this.database = database;
         this.base = base;
         this.catalogStaging = new CatalogStaging(base);
+        this.indexStaging = new IndexStaging(base.indexes());
         this.stagedUpcasters = new StagedUpcasters(base);
         this.logTransaction = logTransaction;
         this.confinement = new ThreadConfinement(database, "write transaction");
@@ -236,7 +238,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         if (attached != null) {
             return attached;
         }
-        requireNotOwnedElsewhere(root, "persist");
+        WriteAttachmentGuard.requireNotOwnedElsewhere(database, session, transactionId, root, "persist");
         Class<?> type = root.getClass();
         ClassId classId = resolveClassId(type);
         if (classId == null) {
@@ -281,7 +283,7 @@ final class EngineWriteTransaction implements WriteTransaction {
                     "update", database.directory(), database.databaseUuid(), id(), attached,
                     "the replacement is already attached under another OID in this transaction");
         }
-        requireUpdateAttachable(replacement, oid);
+        WriteAttachmentGuard.requireUpdateAttachable(database, session, transactionId, replacement, oid);
         WriteCaptureContext capture = new WriteCaptureContext(this, "update");
         try {
             SchemaRuntime.captureGraph(replacement, oid, capture);
@@ -461,6 +463,26 @@ final class EngineWriteTransaction implements WriteTransaction {
         return Oid.of(logTransaction.allocateOid());
     }
 
+    long allocateIndexIdFromLog() {
+        return logTransaction.allocateIndexId();
+    }
+
+    Long pollReusableIndexId() {
+        return indexStaging.pollReusableProvisionalId();
+    }
+
+    void stageIndexDefine(org.ozim.db.api.index.IndexDescriptor descriptor) {
+        indexStaging.stageDefine(descriptor);
+    }
+
+    boolean stageIndexDrop(org.ozim.db.api.index.IndexId indexId) {
+        return indexStaging.stageDrop(indexId);
+    }
+
+    java.util.List<org.ozim.db.api.index.IndexDescriptor> visibleIndexes() {
+        return indexStaging.visible();
+    }
+
     Oid attachedOid(Object instance) {
         return identity.get(instance);
     }
@@ -479,38 +501,6 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     IRObject visibleObjectForCapture(Oid oid) {
         return visibleObject(oid);
-    }
-
-    void requireNotOwnedElsewhere(Object instance, String operation) {
-        AttachmentRegistry.Attachment attachment = database.attachments().get(instance);
-        if (attachment == null) {
-            return;
-        }
-        throw EngineFailures.ambiguousAttachment(
-                operation,
-                database.directory(), database.databaseUuid(), id(), attachment.oid(),
-                attachment.session() == session
-                        ? "it is owned by this session under an earlier transaction; "
-                                + "reattach it only through an explicit update(OID, instance)"
-                        : "it is owned by another session; "
-                                + "an owned instance is never adopted under a new OID");
-    }
-
-    private void requireUpdateAttachable(Object replacement, Oid oid) {
-        AttachmentRegistry.Attachment attachment = database.attachments().get(replacement);
-        if (attachment == null) {
-            return;
-        }
-        if (attachment.session() != session) {
-            throw EngineFailures.ambiguousAttachment(
-                    "update", database.directory(), database.databaseUuid(), id(), attachment.oid(),
-                    "it is owned by another session; update through OID only in its owning session");
-        }
-        if (!attachment.oid().equals(oid)) {
-            throw EngineFailures.ambiguousAttachment(
-                    "update", database.directory(), database.databaseUuid(), id(), attachment.oid(),
-                    "it is owned by this session under another OID");
-        }
     }
 
     private void markRollbackOnly(SchemaException exception) {
@@ -537,6 +527,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private List<MutationRecord> mutations() {
         List<MutationRecord> records = new ArrayList<>();
         records.addAll(catalogStaging.schemaDefines());
+        records.addAll(indexStaging.records());
         records.addAll(catalogStaging.objectRecords(stagedPuts, stagedDeletes, this::requireDescriptor));
         return records;
     }
@@ -572,6 +563,7 @@ final class EngineWriteTransaction implements WriteTransaction {
                 stagedUpcasters.applied(),
                 bindings,
                 runtimeBindings,
+                indexStaging.applied(),
                 objects,
                 logTransaction.transactionId(),
                 chainHead);

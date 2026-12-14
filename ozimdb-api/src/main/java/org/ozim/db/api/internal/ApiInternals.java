@@ -618,6 +618,28 @@ public final class ApiInternals {
         return QueryAccess.predicateNode(predicate);
     }
 
+    /** Returns the model type of one index definition. Delegates to {@code IndexDefinitionAccess}. */
+    public static Class<?> indexDefinitionType(org.ozim.db.api.index.IndexDefinition<?> definition) {
+        return IndexDefinitionAccess.indexDefinitionType(definition);
+    }
+
+    /** Returns the kind of one index definition. Delegates to {@code IndexDefinitionAccess}. */
+    public static org.ozim.db.api.index.IndexKind indexDefinitionKind(
+            org.ozim.db.api.index.IndexDefinition<?> definition) {
+        return IndexDefinitionAccess.indexDefinitionKind(definition);
+    }
+
+    /** Returns the field accessors of one index definition. Delegates to {@code IndexDefinitionAccess}. */
+    public static java.util.List<FieldAccessor<?, ?>> indexDefinitionFields(
+            org.ozim.db.api.index.IndexDefinition<?> definition) {
+        return IndexDefinitionAccess.indexDefinitionFields(definition);
+    }
+
+    /** Returns the explicit tokenizer of one index definition, or {@code null}. Delegates to {@code IndexDefinitionAccess}. */
+    public static Tokenizer indexDefinitionTokenizer(org.ozim.db.api.index.IndexDefinition<?> definition) {
+        return IndexDefinitionAccess.indexDefinitionTokenizer(definition);
+    }
+
     private static Object read(Class<?> owner, Object target, String fieldName, Class<?> fieldType) {
         try {
             MethodHandle getter = lookupFor(owner).findGetter(owner, fieldName, fieldType);

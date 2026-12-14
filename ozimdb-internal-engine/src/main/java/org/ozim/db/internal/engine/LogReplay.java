@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.ozim.db.api.Oid;
+import org.ozim.db.api.index.IndexDescriptor;
+import org.ozim.db.api.index.IndexId;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
@@ -35,6 +37,7 @@ final class LogReplay {
     private final Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
     private final Map<ClassId, DurableCatalogBinding> catalogBindings = new TreeMap<>();
     private final Map<ClassId, List<DurableMigrationPath>> migrationPaths = new TreeMap<>();
+    private final Map<IndexId, IndexDescriptor> indexes = new TreeMap<>();
     private final Map<Oid, IRObject> objects = new TreeMap<>();
     private final List<LogRecord> pending = new ArrayList<>();
     private long lastCommittedTransactionId;
@@ -45,6 +48,7 @@ final class LogReplay {
         catalogBindings.putAll(checkpoint.catalogBindings());
         checkpoint.migrationPaths().forEach((classId, paths) ->
                 migrationPaths.put(classId, new ArrayList<>(paths)));
+        indexes.putAll(checkpoint.indexes());
         objects.putAll(checkpoint.objects());
         lastCommittedTransactionId = checkpoint.lastCommittedTransactionId();
         checkpointTransactionId = checkpoint.lastCommittedTransactionId();
@@ -59,6 +63,7 @@ final class LogReplay {
                 replay.descriptors,
                 replay.catalogBindings,
                 replay.migrationPaths,
+                replay.indexes,
                 replay.objects,
                 replay.lastCommittedTransactionId);
     }
@@ -95,9 +100,8 @@ final class LogReplay {
             case SCHEMA_DEFINE -> applySchemaDefine(record.payload());
             case OBJECT_PUT -> applyObjectPut(record.payload());
             case OBJECT_DELETE -> applyObjectDelete(record.payload());
-            case INDEX_DEFINE, INDEX_DROP -> throw new ReplayCorruption(
-                    "A committed index record is outside the scalar tracer; "
-                            + "reopen cannot reconstruct the Index Catalog");
+            case INDEX_DEFINE -> applyIndexDefine(record.payload());
+            case INDEX_DROP -> applyIndexDrop(record.payload());
             default -> throw new ReplayCorruption("A committed transaction carries a non-mutation record "
                     + record.type());
         }
@@ -141,6 +145,38 @@ final class LogReplay {
             }
             retained.sort(Comparator.comparingInt(DurableMigrationPath::fromVersion)
                     .thenComparingInt(DurableMigrationPath::toVersion));
+        }
+    }
+
+    private void applyIndexDefine(byte[] payload) {
+        IndexDescriptor descriptor;
+        try {
+            descriptor = SchemaValueCodec.decodeIndexDefinePayload(payload);
+        } catch (SchemaValueCodecException exception) {
+            throw new ReplayCorruption("A committed INDEX_DEFINE payload is malformed: " + exception.getMessage(),
+                    exception);
+        }
+        if (!descriptors.containsKey(descriptor.classId())) {
+            throw new ReplayCorruption("A committed INDEX_DEFINE names a Class ID that is not retained: "
+                    + descriptor.classId());
+        }
+        IndexDescriptor previous = indexes.putIfAbsent(descriptor.indexId(), descriptor);
+        if (previous != null) {
+            throw new ReplayCorruption(
+                    "A committed INDEX_DEFINE republishes a live Index ID: " + descriptor.indexId());
+        }
+    }
+
+    private void applyIndexDrop(byte[] payload) {
+        IndexId indexId;
+        try {
+            indexId = SchemaValueCodec.decodeIndexDropPayload(payload);
+        } catch (SchemaValueCodecException exception) {
+            throw new ReplayCorruption("A committed INDEX_DROP payload is malformed: " + exception.getMessage(),
+                    exception);
+        }
+        if (indexes.remove(indexId) == null) {
+            throw new ReplayCorruption("A committed INDEX_DROP names an Index ID that is not live: " + indexId);
         }
     }
 
@@ -196,6 +232,7 @@ final class LogReplay {
      * @param descriptors the retained descriptors by Class ID and version
      * @param catalogBindings the current durable catalog bindings by Class ID
      * @param migrationPaths the retained migration paths by Class ID
+     * @param indexes the live index definitions by Index ID
      * @param objects the live objects by OID
      * @param lastCommittedTransactionId the last committed transaction identity, {@code 0} before any commit
      */
@@ -203,6 +240,7 @@ final class LogReplay {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> catalogBindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<IndexId, IndexDescriptor> indexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId) {
 
@@ -218,6 +256,7 @@ final class LogReplay {
                 pathCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
             migrationPaths = Collections.unmodifiableMap(pathCopy);
+            indexes = Collections.unmodifiableMap(new TreeMap<>(indexes));
             objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         }
     }

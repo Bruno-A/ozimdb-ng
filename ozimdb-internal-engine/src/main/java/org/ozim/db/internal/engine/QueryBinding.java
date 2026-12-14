@@ -248,6 +248,16 @@ final class QueryBinding {
         return registered;
     }
 
+    /** Returns the pinned persisted type of one bound field identity, or {@code null} when absent. */
+    SchemaType fieldTypeOf(FieldId fieldId) {
+        for (FieldDescriptor candidate : descriptor.fields()) {
+            if (candidate.fieldId().equals(fieldId)) {
+                return candidate.type();
+            }
+        }
+        return null;
+    }
+
     /** Resolves one field reference to its exact FieldId in this pinned generation. */
     BoundField bindField(FieldRef<?, ?> field, String operation) {
         RawAccessorToken raw;
@@ -261,6 +271,11 @@ final class QueryBinding {
                             + "direct instance method reference such as Person::name",
                     failure);
         }
+        return bindFieldToken(raw, operation);
+    }
+
+    /** Resolves one captured accessor token to its exact FieldId in this pinned generation. */
+    BoundField bindFieldToken(RawAccessorToken raw, String operation) {
         AccessorToken token = new AccessorToken(
                 raw.implementationClass(),
                 raw.methodName(),

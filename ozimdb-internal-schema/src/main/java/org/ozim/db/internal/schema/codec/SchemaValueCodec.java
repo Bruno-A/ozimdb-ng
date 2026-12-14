@@ -298,6 +298,68 @@ public final class SchemaValueCodec {
     }
 
     /**
+     * Encodes the body of one {@code INDEX_DEFINE} payload.
+     *
+     * <p>The body starts at the Class ID: the payload version prefix and Index ID
+     * identity prefix are framed by the mutation log.</p>
+     *
+     * @param descriptor the index descriptor
+     * @return the encoded body
+     * @throws NullPointerException when {@code descriptor} is null
+     */
+    public static byte[] encodeIndexDefineBody(org.ozim.db.api.index.IndexDescriptor descriptor) {
+        return IndexPayloadCodec.encodeDefineBody(descriptor);
+    }
+
+    /**
+     * Decodes one complete {@code INDEX_DEFINE} payload.
+     *
+     * @param payload the payload bytes, including the version prefix and Index ID
+     * @return the decoded descriptor
+     * @throws NullPointerException when {@code payload} is null
+     * @throws SchemaValueCodecException when the payload is malformed or violates an index rule
+     */
+    public static org.ozim.db.api.index.IndexDescriptor decodeIndexDefinePayload(byte[] payload) {
+        return IndexPayloadCodec.decodeDefinePayload(payload);
+    }
+
+    /**
+     * Decodes one complete {@code INDEX_DROP} payload.
+     *
+     * @param payload the payload bytes, including the version prefix and Index ID
+     * @return the dropped Index ID
+     * @throws NullPointerException when {@code payload} is null
+     * @throws SchemaValueCodecException when the payload is malformed
+     */
+    public static org.ozim.db.api.index.IndexId decodeIndexDropPayload(byte[] payload) {
+        return IndexPayloadCodec.decodeDropPayload(payload);
+    }
+
+    /**
+     * Encodes one checkpoint index-definition entry, starting at its Index ID.
+     *
+     * @param descriptor the index descriptor
+     * @return the encoded entry
+     * @throws NullPointerException when {@code descriptor} is null
+     */
+    public static byte[] encodeCheckpointIndexDefinition(
+            org.ozim.db.api.index.IndexDescriptor descriptor) {
+        return IndexPayloadCodec.encodeCheckpointEntry(descriptor);
+    }
+
+    /**
+     * Decodes one complete checkpoint index block payload.
+     *
+     * @param payload the block payload, including its version prefix and entry count
+     * @return the decoded descriptors in block order
+     * @throws NullPointerException when {@code payload} is null
+     * @throws SchemaValueCodecException when the payload is malformed or violates an index rule
+     */
+    public static List<org.ozim.db.api.index.IndexDescriptor> decodeCheckpointIndexPayload(byte[] payload) {
+        return IndexPayloadCodec.decodeCheckpointPayload(payload);
+    }
+
+    /**
      * Decodes one complete checkpoint object block against retained descriptors.
      *
      * @param payload the block payload, including its version prefix and entry count

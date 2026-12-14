@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.ozim.db.api.Oid;
+import org.ozim.db.api.index.IndexDescriptor;
+import org.ozim.db.api.index.IndexId;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
@@ -29,6 +31,8 @@ final class CheckpointReplay {
         Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
         Map<ClassId, DurableCatalogBinding> bindings = new TreeMap<>();
         Map<ClassId, List<DurableMigrationPath>> migrationPaths = new TreeMap<>();
+        Map<IndexId, IndexDescriptor> indexes = new TreeMap<>();
+        IndexId previousIndexId = null;
         Map<Oid, IRObject> objects = new TreeMap<>();
         int expectedType = CheckpointBlock.TYPE_SCHEMA;
         int previousType = 0;
@@ -123,7 +127,19 @@ final class CheckpointReplay {
                     }
                 } else if (type == CheckpointBlock.TYPE_INDEX_DEFINITION) {
                     sawIndex = true;
-                    throw new LogReplay.ReplayCorruption("Checkpoint index definitions are outside the scalar tracer");
+                    for (IndexDescriptor descriptor : SchemaValueCodec.decodeCheckpointIndexPayload(payload)) {
+                        if (previousIndexId != null && descriptor.indexId().compareTo(previousIndexId) <= 0) {
+                            throw new LogReplay.ReplayCorruption(
+                                    "Checkpoint index definitions are unique and ordered by Index ID");
+                        }
+                        if (!descriptors.containsKey(descriptor.classId())) {
+                            throw new LogReplay.ReplayCorruption(
+                                    "A checkpoint index definition names a Class ID that is not retained: "
+                                            + descriptor.classId());
+                        }
+                        indexes.put(descriptor.indexId(), descriptor);
+                        previousIndexId = descriptor.indexId();
+                    }
                 } else {
                     sawObject = true;
                     for (DecodedObject decoded : SchemaValueCodec.decodeCheckpointObjectPayload(payload, descriptors)) {
@@ -142,11 +158,12 @@ final class CheckpointReplay {
         if (!sawSchema || !sawIndex || !sawObject) {
             throw new LogReplay.ReplayCorruption("A checkpoint carries schema, index-definition, and object blocks");
         }
-        validate(checkpoint, descriptors, bindings, migrationPaths, objects);
+        validate(checkpoint, descriptors, bindings, migrationPaths, indexes, objects);
         return new Result(
                 descriptors,
                 bindings,
                 migrationPaths,
+                indexes,
                 objects,
                 checkpoint.header().transactionId(),
                 new HighWaterMarks(
@@ -161,11 +178,12 @@ final class CheckpointReplay {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> bindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<IndexId, IndexDescriptor> indexes,
             Map<Oid, IRObject> objects) {
         long descriptorCount = descriptors.values().stream().mapToLong(Map::size).sum();
         if (descriptorCount != checkpoint.header().schemaCount()
                 || objects.size() != checkpoint.header().objectCount()
-                || checkpoint.header().indexCount() != 0) {
+                || indexes.size() != checkpoint.header().indexCount()) {
             throw new LogReplay.ReplayCorruption("Checkpoint header counts do not match their decoded entries");
         }
         if (!descriptors.keySet().equals(bindings.keySet())) {
@@ -196,6 +214,10 @@ final class CheckpointReplay {
         if (greatestOid > checkpoint.header().oidHighWater()) {
             throw new LogReplay.ReplayCorruption("The OID high-water is below the greatest live OID");
         }
+        long greatestIndex = indexes.isEmpty() ? 0 : Collections.max(indexes.keySet()).value();
+        if (greatestIndex > checkpoint.header().indexHighWater()) {
+            throw new LogReplay.ReplayCorruption("The index high-water is below the greatest live Index ID");
+        }
     }
 
     private static int compare(ClassId left, int leftVersion, ClassId right, int rightVersion) {
@@ -208,6 +230,7 @@ final class CheckpointReplay {
             Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors,
             Map<ClassId, DurableCatalogBinding> catalogBindings,
             Map<ClassId, List<DurableMigrationPath>> migrationPaths,
+            Map<IndexId, IndexDescriptor> indexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             HighWaterMarks highWaterMarks) {
@@ -224,6 +247,7 @@ final class CheckpointReplay {
                 pathCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
             migrationPaths = Collections.unmodifiableMap(pathCopy);
+            indexes = Collections.unmodifiableMap(new TreeMap<>(indexes));
             objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         }
     }

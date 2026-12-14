@@ -196,6 +196,19 @@ final class EngineReadTransaction implements ReadTransaction, QuerySource {
     }
 
     @Override
+    public java.util.List<org.ozim.db.api.index.IndexDescriptor> indexesOf(ClassId boundClassId) {
+        java.util.List<org.ozim.db.api.index.IndexDescriptor> visible = new java.util.ArrayList<>();
+        if (snapshot != null) {
+            for (org.ozim.db.api.index.IndexDescriptor descriptor : snapshot.indexes().values()) {
+                if (descriptor.classId().equals(boundClassId)) {
+                    visible.add(descriptor);
+                }
+            }
+        }
+        return java.util.List.copyOf(visible);
+    }
+
+    @Override
     public Object hydrate(Oid oid, Class<?> type) {
         return get(oid, type);
     }
@@ -233,7 +246,7 @@ final class EngineReadTransaction implements ReadTransaction, QuerySource {
     @Override
     public IndexCatalog indexes() {
         requireOpen("indexes");
-        return DatabaseState.emptyIndexCatalog();
+        return snapshot.indexCatalog();
     }
 
     @Override

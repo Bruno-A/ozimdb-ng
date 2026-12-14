@@ -263,6 +263,10 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 schemaEntries.add(SchemaValueCodec.encodeCheckpointMigrationPath(entry.getKey(), path));
             }
         }
+        List<byte[]> indexEntries = new ArrayList<>();
+        for (org.ozim.db.api.index.IndexDescriptor descriptor : state.indexes().values()) {
+            indexEntries.add(SchemaValueCodec.encodeCheckpointIndexDefinition(descriptor));
+        }
         List<byte[]> objectEntries = new ArrayList<>();
         for (Map.Entry<Oid, IRObject> entry : state.objects().entrySet()) {
             IRObject object = entry.getValue();
@@ -277,14 +281,14 @@ final class CheckpointPublisher implements CheckpointControlInjection.Listener {
                 capture.capturedAt(),
                 database.integrityKeys().mode(),
                 schemaCount,
-                0,
+                state.indexes().size(),
                 state.objects().size(),
                 marks.oidHighWater(),
                 marks.indexHighWater(),
                 marks.transactionHighWater());
         List<CheckpointBlock.Frame> blocks = new ArrayList<>();
         blocks.addAll(CheckpointContent.chunk(CheckpointBlock.TYPE_SCHEMA, schemaEntries));
-        blocks.addAll(CheckpointContent.chunk(CheckpointBlock.TYPE_INDEX_DEFINITION, List.of()));
+        blocks.addAll(CheckpointContent.chunk(CheckpointBlock.TYPE_INDEX_DEFINITION, indexEntries));
         blocks.addAll(CheckpointContent.chunk(CheckpointBlock.TYPE_OBJECT, objectEntries));
         Checkpoint checkpoint = Checkpoint.capture(header, blocks, capture.checkpointSigner());
         Manifest manifest = Manifest.initial(

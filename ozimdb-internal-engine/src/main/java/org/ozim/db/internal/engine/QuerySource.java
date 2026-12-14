@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.TransactionId;
+import org.ozim.db.api.index.IndexDescriptor;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.index.TokenizerId;
 import org.ozim.db.api.schema.ClassId;
@@ -42,6 +43,9 @@ interface QuerySource {
 
     /** Returns the rows of one exact Class ID visible to this view. */
     Map<Oid, IRObject> objectsOf(ClassId classId);
+
+    /** Returns this view's index catalog snapshot for one exact Class ID. */
+    java.util.List<IndexDescriptor> indexesOf(ClassId classId);
 
     /** Hydrates one visible row through this transaction. */
     Object hydrate(Oid oid, Class<?> type);

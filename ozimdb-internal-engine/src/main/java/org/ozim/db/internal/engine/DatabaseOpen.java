@@ -157,6 +157,7 @@ final class DatabaseOpen {
                 Map.of(),
                 Map.of(),
                 Map.of(),
+                replay.indexes(),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
                 chainHead);
@@ -173,6 +174,7 @@ final class DatabaseOpen {
                         startup.upcasters(),
                         startup.byClassId(),
                         startup.runtimeBindings(),
+                        replay.indexes(),
                         replay.objects(),
                         replay.lastCommittedTransactionId(),
                         chainHead);
