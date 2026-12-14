@@ -7,9 +7,16 @@ import java.util.List;
  *
  * <p>Transactions create concrete query implementations. Repeated {@link #where} calls combine
  * with AND, repeated {@link #orderBy} calls append lexicographic keys, and execution applies
- * filtering before sorting and pagination. Field references bind eagerly at {@code where} and
- * {@code orderBy} against the captured schema generation; execution evaluates persisted values
- * only and never invokes a field accessor.</p>
+ * exact filtering of the rows whose complete predicate is {@code TRUE} before sorting and
+ * pagination, so filtered-out rows never consume offset or limit slots. Sort keys compare
+ * persisted values with the fixed persisted comparators: nulls sort first ascending and last
+ * descending, and an implicit {@code Oid ASC} is appended as the final tie-breaker, including
+ * when no sort is supplied, so pagination is deterministic. Only the selected page is
+ * hydrated; a hydration failure on that page returns no partial list, and off-page rows are
+ * never constructed. Field references bind eagerly at {@code where} and {@code orderBy}
+ * against the captured schema generation; execution evaluates persisted values only and
+ * never invokes a field accessor. Every operation is confined to the creating transaction's
+ * owning thread, which is checked before lifecycle state.</p>
  *
  * @param <T> the result model type
  */
@@ -31,6 +38,9 @@ public interface Query<T> {
      * @throws org.ozim.db.api.exception.TransactionException with
      *     {@code AMBIGUOUS_ATTACHMENT} when a reference comparison operand is not attached to
      *     the query transaction or session under exactly one OID
+     * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
+     *     after the creating transaction closed, or with
+     *     {@code THREAD_CONFINEMENT_VIOLATION} when called from another thread (checked first)
      */
     Query<T> where(Predicate<? super T> predicate);
 
@@ -45,6 +55,9 @@ public interface Query<T> {
      *     root, with {@code INCOMPATIBLE_FIELD_TYPE} when the field type has no ordered
      *     comparator, or with {@code UNSUPPORTED_FIELD_ACCESSOR} when a sort field was not
      *     created by {@code FieldRef.field(...)}
+     * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
+     *     after the creating transaction closed, or with
+     *     {@code THREAD_CONFINEMENT_VIOLATION} when called from another thread (checked first)
      */
     Query<T> orderBy(Sort<T>... sorts);
 
@@ -52,13 +65,20 @@ public interface Query<T> {
      * Returns a query with the supplied zero-based offset.
      *
      * @throws IllegalArgumentException if {@code offset} is negative
+     * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
+     *     after the creating transaction closed, or with
+     *     {@code THREAD_CONFINEMENT_VIOLATION} when called from another thread (checked first)
      */
     Query<T> offset(long offset);
 
     /**
-     * Returns a query with the supplied maximum result count.
+     * Returns a query with the supplied maximum result count. Zero is valid and selects an
+     * empty page, which constructs no objects when executed.
      *
      * @throws IllegalArgumentException if {@code limit} is negative
+     * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
+     *     after the creating transaction closed, or with
+     *     {@code THREAD_CONFINEMENT_VIOLATION} when called from another thread (checked first)
      */
     Query<T> limit(long limit);
 
@@ -75,7 +95,9 @@ public interface Query<T> {
      *     full-text tokenizer fails or returns invalid tokens during execution
      * @throws org.ozim.db.api.exception.SchemaException when hydration of a selected-page
      *     object fails (for example {@code CONSTRUCTOR_REJECTED},
-     *     {@code MIGRATION_REQUIRED}, {@code UPCASTER_MISSING}, or {@code MIGRATION_FAILED});
+     *     {@code CONSTRUCTOR_NORMALIZATION_UNSUPPORTED}, {@code UNSUPPORTED_GRAPH_CYCLE},
+     *     {@code ADAPTER_ROUNDTRIP_MISMATCH}, {@code MIGRATION_REQUIRED},
+     *     {@code UPCASTER_MISSING}, or {@code MIGRATION_FAILED});
      *     no partial list is returned
      * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
      *     after the creating transaction closed, or with
