@@ -19,14 +19,19 @@ import org.ozim.db.api.internal.RawAccessorToken;
 import org.ozim.db.api.query.FieldAccessor;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldId;
+import org.ozim.db.api.schema.MigrationPath;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
+import org.ozim.db.api.schema.Upcaster;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
+import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.schema.accessor.AccessorNormalizer;
 import org.ozim.db.internal.schema.accessor.AccessorToken;
 import org.ozim.db.internal.schema.runtime.AdapterBinding;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.FieldSelection;
+import org.ozim.db.internal.schema.runtime.SchemaEvolution;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 import org.ozim.db.internal.schema.runtime.TransientSelection;
 
@@ -52,7 +57,8 @@ final class SchemaRegistrar {
     record RegistrationSelections(
             List<FieldSelection> fields,
             List<TransientSelection> transients,
-            List<AdapterBinding> adapters) {
+            List<AdapterBinding> adapters,
+            List<DurableMigrationPath> migrationPaths) {
     }
 
     private record PlannedDefinition(
@@ -93,7 +99,6 @@ final class SchemaRegistrar {
             metas.add(new PlannedDefinition(definition, type, classId, selections(definition, type, classId, "register")));
         }
         Map<ClassId, SchemaRuntime.ResolvedRegistration> resolved = new HashMap<>();
-        Map<ClassId, Boolean> newDescriptorByClass = new HashMap<>();
         SchemaRuntime.RegistrationContext context = registrationContext(batchClassIds, resolved);
         List<PlannedDefinition> remaining = new ArrayList<>(metas);
         while (!remaining.isEmpty()) {
@@ -105,14 +110,53 @@ final class SchemaRegistrar {
                         && !resolved.containsKey(batchClassIds.get(superclass))) {
                     continue;
                 }
-                int version = transaction.currentVersion(meta.classId());
-                SchemaDescriptor existing = version == 0 ? null : transaction.descriptor(meta.classId(), version);
-                SchemaRuntime.ResolvedRegistration registration = SchemaRuntime.register(
-                        meta.type(), meta.classId(), existing,
-                        meta.selections().fields(), meta.selections().transients(),
-                        meta.selections().adapters(), context);
+                SchemaDescriptor baseCurrent = transaction.baseCurrentDescriptor(meta.classId());
+                SchemaDescriptor staged = transaction.stagedDescriptor(meta.classId());
+                SchemaRuntime.ResolvedRegistration registration;
+                if (baseCurrent == null && staged == null) {
+                    registration = SchemaRuntime.register(
+                            meta.type(), meta.classId(), null,
+                            meta.selections().fields(), meta.selections().transients(),
+                            meta.selections().adapters(), context);
+                } else {
+                    // Net-final publication: classification always compares against
+                    // the pre-transaction current descriptor, and one transaction
+                    // mints at most one new version above it.
+                    SchemaDescriptor current = baseCurrent != null ? baseCurrent : staged;
+                    SchemaDescriptor superclassBefore = current.superclassClassId() == null
+                            ? null
+                            : transaction.baseCurrentDescriptor(current.superclassClassId());
+                    int newVersion = current.schemaVersion() + 1;
+                    registration = SchemaEvolution.evolve(
+                            meta.type(), meta.classId(), current, superclassBefore, newVersion,
+                            meta.selections().fields(), meta.selections().transients(),
+                            meta.selections().adapters(), meta.selections().migrationPaths(), context);
+                    if (baseCurrent == null
+                            && registration.outcome() == SchemaRuntime.Outcome.NEW_DESCRIPTOR) {
+                        throw EngineFailures.invalidSchemaDefinition(
+                                "register", meta.classId(), null,
+                                "The class " + meta.type().getTypeName()
+                                        + " was first registered in this transaction; commit that "
+                                        + "registration before evolving it structurally in the same "
+                                        + "transaction");
+                    }
+                }
+                // Retained-path identity is validated here, before anything in
+                // this registration call is staged, so a late failure cannot
+                // publish a partial multi-class batch.
+                for (DurableMigrationPath path : registration.migrationPaths()) {
+                    boolean retained = SchemaEvolution.covers(
+                            transaction.retainedMigrationPaths(meta.classId()),
+                            path.fromVersion(), path.toVersion());
+                    if (retained) {
+                        throw EngineFailures.invalidSchemaDefinition(
+                                "register", meta.classId(), null,
+                                "The migration path " + path.fromVersion() + "->" + path.toVersion()
+                                        + " is already retained for this Class ID; published path "
+                                        + "identities are immutable");
+                    }
+                }
                 resolved.put(meta.classId(), registration);
-                newDescriptorByClass.put(meta.classId(), existing == null);
                 remaining.remove(meta);
                 progress = true;
             }
@@ -127,9 +171,7 @@ final class SchemaRegistrar {
         Map<Class<?>, ClassId> bindings = new LinkedHashMap<>();
         for (PlannedDefinition meta : metas) {
             SchemaRuntime.ResolvedRegistration registration = resolved.get(meta.classId());
-            transaction.stageRegistration(
-                    meta.classId(), meta.type(), registration.descriptor(), registration.binding(),
-                    newDescriptorByClass.get(meta.classId()));
+            transaction.stageRegistration(meta.classId(), meta.type(), registration);
             bindings.put(meta.type(), meta.classId());
         }
         return ApiInternals.schemaRegistration(bindings);
@@ -164,26 +206,32 @@ final class SchemaRegistrar {
                 SchemaRuntime.ResolvedRegistration registration = resolved.get(classId);
                 return registration != null ? registration.binding() : transaction.binding(classId);
             }
+
+            @Override
+            public Set<FieldId> retainedFieldIdsOf(ClassId classId) {
+                return transaction.retainedFieldIds(classId);
+            }
         };
     }
 
     static RegistrationSelections selections(
             SchemaDefinition definition, Class<?> type, ClassId classId, String operation) {
-        int unsupported = ApiInternals.schemaDefinitionRenameCount(definition)
-                + ApiInternals.schemaDefinitionMigrationCount(definition);
-        if (unsupported > 0) {
-            throw EngineFailures.invalidSchemaDefinition(
-                    operation, classId, null,
-                    "Rename and migration declarations arrive with tickets 16 and 17; "
-                            + "this registration accepts persisted field and adapter selections only");
-        }
         List<FieldSelection> selections = new ArrayList<>();
         Set<String> names = new HashSet<>();
-        int count = ApiInternals.schemaDefinitionFieldCount(definition);
+        int fieldCount = ApiInternals.schemaDefinitionFieldCount(definition);
+        int count = fieldCount + ApiInternals.schemaDefinitionRenameCount(definition);
         for (int index = 0; index < count; index++) {
-            FieldId fieldId = ApiInternals.schemaDefinitionFieldId(definition, index);
-            Field field = ApiInternals.schemaDefinitionField(definition, index);
-            FieldAccessor<?, ?> accessor = ApiInternals.schemaDefinitionAccessor(definition, index);
+            boolean rename = index >= fieldCount;
+            int selectionIndex = rename ? index - fieldCount : index;
+            FieldId fieldId = rename
+                    ? ApiInternals.schemaDefinitionRenameFieldId(definition, selectionIndex)
+                    : ApiInternals.schemaDefinitionFieldId(definition, selectionIndex);
+            Field field = rename
+                    ? ApiInternals.schemaDefinitionRenameField(definition, selectionIndex)
+                    : ApiInternals.schemaDefinitionField(definition, selectionIndex);
+            FieldAccessor<?, ?> accessor = rename
+                    ? ApiInternals.schemaDefinitionRenameAccessor(definition, selectionIndex)
+                    : ApiInternals.schemaDefinitionAccessor(definition, selectionIndex);
             Method accessorMethod;
             if (field == null) {
                 if (!type.isRecord()) {
@@ -245,7 +293,37 @@ final class SchemaRegistrar {
             }
             adapters.add(new AdapterBinding(accessor, adapter, accessorMethod));
         }
-        return new RegistrationSelections(selections, transients, adapters);
+        List<DurableMigrationPath> migrationPaths = new ArrayList<>();
+        int migrationCount = ApiInternals.schemaDefinitionMigrationCount(definition);
+        for (int index = 0; index < migrationCount; index++) {
+            MigrationPath path = ApiInternals.schemaDefinitionMigration(definition, index);
+            ClassId pathClassId = ApiInternals.migrationClassId(path);
+            if (!classId.equals(pathClassId)) {
+                throw EngineFailures.invalidSchemaDefinition(
+                        operation, classId, null,
+                        "The migration path " + ApiInternals.migrationFromVersion(path)
+                                + "->" + ApiInternals.migrationToVersion(path)
+                                + " is declared for Class ID " + pathClassId
+                                + " but this definition is Class ID " + classId);
+            }
+            List<DurableMigrationStep> steps = new ArrayList<>();
+            for (Upcaster upcaster : ApiInternals.migrationSteps(path)) {
+                if (!classId.equals(upcaster.classId())) {
+                    throw EngineFailures.invalidSchemaDefinition(
+                            operation, classId, null,
+                            "The upcaster " + upcaster.id().value()
+                                    + " is declared for Class ID " + upcaster.classId()
+                                    + " but this definition is Class ID " + classId);
+                }
+                steps.add(new DurableMigrationStep(
+                        upcaster.id().value(), upcaster.fromVersion(), upcaster.toVersion()));
+            }
+            migrationPaths.add(new DurableMigrationPath(
+                    ApiInternals.migrationFromVersion(path),
+                    ApiInternals.migrationToVersion(path),
+                    steps));
+        }
+        return new RegistrationSelections(selections, transients, adapters, migrationPaths);
     }
 
     private static AccessorToken captureToken(FieldAccessor<?, ?> accessor, String operation) {
@@ -291,13 +369,9 @@ final class SchemaRegistrar {
             Map<Class<?>, ClassId> batchClassIds) {
         ClassId requested = ApiInternals.schemaDefinitionClassId(definition);
         if (requested != null) {
-            int version = transaction.currentVersion(requested);
-            SchemaDescriptor existing = version == 0 ? null : transaction.descriptor(requested, version);
-            if (existing != null && !Objects.equals(existing.javaBinaryName(), type.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", requested, null,
-                        "The Class ID is already bound to " + existing.javaBinaryName());
-            }
+            // An explicit Class ID is the identity mapping itself: class and
+            // package renames rebind it to the new Java type, and the schema
+            // runtime's structural classification decides what may follow.
             return requested;
         }
         ClassId bound = transaction.resolveClassId(type);
@@ -323,9 +397,7 @@ final class SchemaRegistrar {
             if (claimed.contains(classId)) {
                 continue;
             }
-            int version = transaction.currentVersion(classId);
-            SchemaDescriptor descriptor = version == 0 ? null : transaction.descriptor(classId, version);
-            if (descriptor != null && type.getName().equals(descriptor.javaBinaryName())) {
+            if (type.getName().equals(transaction.boundBinaryName(classId))) {
                 if (match != null) {
                     throw EngineFailures.invalidSchemaDefinition(
                             "register", classId, null,

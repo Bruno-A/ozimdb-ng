@@ -161,8 +161,9 @@ class OmissionFidelityAcceptanceTest {
                     "An adapter encoding the wrong declared type fails at capture");
             assertEquals("0", result.property("adapters.registerAdapterCalls"),
                     "Registration never executes adapter encode/decode");
-            assertEquals("SCHEMA_VERSION_CONFLICT", result.property("adapters.versionMismatch"),
-                    "A different adapter version under the same version fails closed at registration");
+            assertEquals("MIGRATION_REQUIRED", result.property("adapters.versionMismatch"),
+                    "A different adapter version is a migration-required change and fails closed "
+                            + "at registration without a supplied migration path");
             assertEquals("ADAPTER_ROUNDTRIP_MISMATCH", result.property("adapters.brokenDecode"),
                     "A non-canonical decode round trip fails at hydration");
             assertEquals("ada", result.property("adapters.goodToken"));

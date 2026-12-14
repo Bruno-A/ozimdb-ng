@@ -30,6 +30,7 @@ import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaRegistration;
 import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.SchemaValueCodec;
 import org.ozim.db.internal.schema.codec.SchemaValueCodecException;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
@@ -70,8 +71,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     private final ThreadConfinement confinement;
     private final TransactionId transactionId;
 
-    private final Map<ClassId, SchemaDescriptor> stagedDescriptors = new TreeMap<>();
-    private final Map<ClassId, DurableCatalogBinding> stagedCatalogBindings = new TreeMap<>();
+    private final CatalogStaging catalogStaging;
     private final Map<ClassId, ClassBinding> stagedBindings = new LinkedHashMap<>();
     private final Map<Class<?>, ClassId> stagedRuntimeBindings = new LinkedHashMap<>();
     private final Map<Oid, IRObject> stagedPuts = new TreeMap<>();
@@ -91,6 +91,7 @@ final class EngineWriteTransaction implements WriteTransaction {
         this.session = session;
         this.database = database;
         this.base = base;
+        this.catalogStaging = new CatalogStaging(base);
         this.logTransaction = logTransaction;
         this.confinement = new ThreadConfinement(database, "write transaction");
         this.transactionId = TransactionId.of(logTransaction.transactionId());
@@ -376,26 +377,40 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     java.util.Set<ClassId> stagedClassIds() {
-        return new java.util.TreeSet<>(stagedDescriptors.keySet());
+        return catalogStaging.stagedClassIds();
     }
 
     void stageRegistration(
-            ClassId classId, Class<?> type, SchemaDescriptor descriptor, ClassBinding binding,
-            boolean newDescriptor) {
-        if (newDescriptor) {
-            SchemaDescriptor clash = stagedDescriptors.putIfAbsent(classId, descriptor);
-            if (clash != null && !clash.equals(descriptor)) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "register", classId, null,
-                        "The Class ID is staged with a different descriptor");
-            }
-            if (clash == null) {
-                stagedCatalogBindings.put(classId, new DurableCatalogBinding(
-                        classId, descriptor.schemaVersion(), descriptor.javaBinaryName()));
-            }
-        }
-        stagedBindings.put(classId, binding);
+            ClassId classId, Class<?> type, SchemaRuntime.ResolvedRegistration registration) {
+        catalogStaging.stageRegistration(classId, type, registration);
+        stagedBindings.put(classId, registration.binding());
+        stagedRuntimeBindings.values().removeIf(classId::equals);
         stagedRuntimeBindings.put(type, classId);
+    }
+
+    /** Returns the descriptor of the pre-transaction catalog current for one Class ID. */
+    SchemaDescriptor baseCurrentDescriptor(ClassId classId) {
+        return catalogStaging.baseCurrentDescriptor(classId);
+    }
+
+    /** Returns the descriptor staged by this transaction for one Class ID, if any. */
+    SchemaDescriptor stagedDescriptor(ClassId classId) {
+        return catalogStaging.stagedDescriptor(classId);
+    }
+
+    /** Returns every Field ID retained by any version of one Class ID, staged or committed. */
+    Set<FieldId> retainedFieldIds(ClassId classId) {
+        return catalogStaging.retainedFieldIds(classId);
+    }
+
+    /** Returns the migration paths retained for one Class ID, staged or committed. */
+    List<DurableMigrationPath> retainedMigrationPaths(ClassId classId) {
+        return catalogStaging.retainedMigrationPaths(classId);
+    }
+
+    /** Returns the informational current binary name bound to one Class ID. */
+    String boundBinaryName(ClassId classId) {
+        return catalogStaging.boundBinaryName(classId);
     }
 
     Oid allocateOid() {
@@ -477,32 +492,8 @@ final class EngineWriteTransaction implements WriteTransaction {
 
     private List<MutationRecord> mutations() {
         List<MutationRecord> records = new ArrayList<>();
-        for (Map.Entry<ClassId, SchemaDescriptor> entry : stagedDescriptors.entrySet()) {
-            SchemaDescriptor descriptor = entry.getValue();
-            records.add(new MutationRecord.SchemaDefine(
-                    descriptor.classId().value(),
-                    descriptor.schemaVersion(),
-                    SchemaValueCodec.encodeSchemaDefineBody(
-                            descriptor, stagedCatalogBindings.get(entry.getKey()), null)));
-        }
-        Set<Oid> oids = new TreeSet<>(stagedPuts.keySet());
-        oids.addAll(stagedDeletes.keySet());
-        for (Oid oid : oids) {
-            IRObject put = stagedPuts.get(oid);
-            if (put != null) {
-                SchemaDescriptor descriptor = requireDescriptor(put.classId(), put.schemaVersion());
-                records.add(new MutationRecord.ObjectPut(
-                        oid.value(),
-                        put.classId().value(),
-                        put.schemaVersion(),
-                        descriptor.fields().size(),
-                        SchemaValueCodec.encodeObjectPutBody(put, descriptor)));
-            } else {
-                IRObject deleted = stagedDeletes.get(oid);
-                records.add(new MutationRecord.ObjectDelete(
-                        oid.value(), deleted.classId().value(), deleted.schemaVersion()));
-            }
-        }
+        records.addAll(catalogStaging.schemaDefines());
+        records.addAll(catalogStaging.objectRecords(stagedPuts, stagedDeletes, this::requireDescriptor));
         return records;
     }
 
@@ -511,24 +502,29 @@ final class EngineWriteTransaction implements WriteTransaction {
         for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : base.descriptors().entrySet()) {
             descriptors.put(entry.getKey(), new TreeMap<>(entry.getValue()));
         }
-        for (Map.Entry<ClassId, SchemaDescriptor> entry : stagedDescriptors.entrySet()) {
+        for (Map.Entry<ClassId, SchemaDescriptor> entry : catalogStaging.descriptorOverlay().entrySet()) {
             SchemaDescriptor descriptor = entry.getValue();
             descriptors.computeIfAbsent(entry.getKey(), key -> new TreeMap<>())
                     .put(descriptor.schemaVersion(), descriptor);
         }
         Map<ClassId, DurableCatalogBinding> catalogBindings = new TreeMap<>(base.catalogBindings());
-        catalogBindings.putAll(stagedCatalogBindings);
+        catalogBindings.putAll(catalogStaging.bindingOverlay());
         Map<ClassId, ClassBinding> bindings = new LinkedHashMap<>(base.bindings());
         bindings.putAll(stagedBindings);
         Map<Class<?>, ClassId> runtimeBindings = new LinkedHashMap<>(base.runtimeBindings());
+        for (ClassId changed : stagedBindings.keySet()) {
+            runtimeBindings.values().removeIf(changed::equals);
+        }
         runtimeBindings.putAll(stagedRuntimeBindings);
+        Map<ClassId, List<DurableMigrationPath>> migrationPaths =
+                catalogStaging.appliedMigrationPaths();
         Map<Oid, IRObject> objects = new TreeMap<>(base.objects());
         objects.keySet().removeAll(stagedDeletes.keySet());
         objects.putAll(stagedPuts);
         return new DatabaseState(
                 descriptors,
                 catalogBindings,
-                base.migrationPaths(),
+                migrationPaths,
                 bindings,
                 runtimeBindings,
                 objects,
@@ -537,45 +533,24 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     private Object hydrate(Oid oid, IRObject object, Class<?> type) {
-        SchemaDescriptor descriptor = descriptor(object.classId(), object.schemaVersion());
-        ClassBinding binding = binding(object.classId());
-        if (descriptor == null || binding == null) {
-            throw EngineFailures.classNotRegistered("get", type);
-        }
-        SchemaRuntime.HydrationContext hydration = new SchemaRuntime.HydrationContext() {
-            @Override
-            public IRObject objectOf(Oid candidate) {
-                return visibleObject(candidate);
-            }
+        return TransactionHydration.hydrate(this, oid, object, type);
+    }
 
-            @Override
-            public SchemaDescriptor descriptorOf(ClassId candidateClassId, int version) {
-                return descriptor(candidateClassId, version);
-            }
+    /** Returns the instance already materialized in this transaction for one OID. */
+    Object cachedLoaded(Oid oid) {
+        return loaded.get(oid);
+    }
 
-            @Override
-            public ClassBinding bindingOf(ClassId candidateClassId) {
-                return binding(candidateClassId);
-            }
-
-            @Override
-            public Object cachedInstance(Oid candidate) {
-                return loaded.get(candidate);
-            }
-        };
-        HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
-        if (!type.isInstance(graph.root())) {
-            throw EngineFailures.entityTypeMismatch("get", oid, type);
-        }
+    /** Registers one hydrated graph in the transaction identity overlay. */
+    void registerLoaded(HydratedGraph graph) {
         graph.instances().forEach((instanceOid, instance) -> {
             loaded.put(instanceOid, instance);
             putIdentity(instance, instanceOid);
             database.attachments().register(session, instance, instanceOid);
         });
-        return graph.root();
     }
 
-    private IRObject visibleObject(Oid oid) {
+    IRObject visibleObject(Oid oid) {
         IRObject staged = stagedPuts.get(oid);
         if (staged != null) {
             return staged;
@@ -592,16 +567,11 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     SchemaDescriptor descriptor(ClassId classId, int version) {
-        SchemaDescriptor staged = stagedDescriptors.get(classId);
-        if (staged != null && staged.schemaVersion() == version) {
-            return staged;
-        }
-        return base.descriptor(classId, version);
+        return catalogStaging.descriptor(classId, version);
     }
 
     int currentVersion(ClassId classId) {
-        SchemaDescriptor staged = stagedDescriptors.get(classId);
-        return staged != null ? staged.schemaVersion() : base.currentVersion(classId);
+        return catalogStaging.currentVersion(classId);
     }
 
     ClassBinding binding(ClassId classId) {

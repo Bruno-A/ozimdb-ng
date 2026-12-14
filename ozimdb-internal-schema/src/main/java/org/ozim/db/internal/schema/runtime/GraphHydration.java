@@ -25,6 +25,7 @@ import org.ozim.db.api.exception.ErrorCode;
 import org.ozim.db.api.exception.SchemaException;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldDescriptor;
+import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaDescriptor;
@@ -37,7 +38,12 @@ import org.ozim.db.api.schema.SchemaType;
  * is discovered, the complete stored graph is validated (descriptor field
  * sets, intermediate value types, durable reference targets, and the cycle
  * policy against the current construction strategy) before any constructor
- * runs, all POJO shells are constructed and registered in the identity map,
+ * runs, and each stored object is lazily evolved by Field ID from its stored
+ * schema version to the version current for the pinned snapshot (added fields
+ * receive Java defaults, removed fields are ignored, widening converts) under
+ * the compatibility classification of {@code SchemaEvolution} — a
+ * migration-required difference fails the affected hydration before any
+ * constructor runs. All POJO shells are constructed and registered in the identity map,
  * POJO fields are filled in reverse discovery order (records referenced from
  * a POJO construct lazily during that fill, so POJO-broken cycles close),
  * and every remaining record is constructed through its exact canonical
@@ -66,6 +72,8 @@ final class GraphHydration {
         private final SchemaRuntime.HydrationContext context;
         private final Map<Oid, IRObject> objects = new LinkedHashMap<>();
         private final Map<Oid, SchemaDescriptor> descriptors = new HashMap<>();
+        private final Map<Oid, IRObject> storedObjects = new LinkedHashMap<>();
+        private final Map<Oid, SchemaDescriptor> storedDescriptors = new HashMap<>();
         private final Map<Oid, ClassBinding> bindings = new HashMap<>();
         private final Map<Oid, Object> identity = new HashMap<>();
         private final Set<Oid> constructing = new HashSet<>();
@@ -81,7 +89,8 @@ final class GraphHydration {
     static HydratedGraph hydrateRoot(Oid root, SchemaRuntime.HydrationContext context) {
         State state = new State(context);
         discover(root, state);
-        StoredGraphValidator.validate(root, state.objects, state.descriptors, state.bindings, context);
+        StoredGraphValidator.validate(root, state.storedObjects, state.storedDescriptors,
+                state.objects, state.descriptors, state.bindings, context);
         for (Oid oid : state.pojoOids) {
             if (state.preexisting.contains(oid)) {
                 continue;
@@ -118,8 +127,8 @@ final class GraphHydration {
         if (state.objects.containsKey(oid)) {
             return;
         }
-        IRObject object = state.context.objectOf(oid);
-        if (object == null) {
+        IRObject stored = state.context.objectOf(oid);
+        if (stored == null) {
             throw new SchemaException(
                     ErrorCode.CORRUPTION_DETECTED,
                     SchemaRuntime.HYDRATE,
@@ -127,29 +136,52 @@ final class GraphHydration {
                     "A stored graph references OID " + oid.value() + " which is not present",
                     null);
         }
-        ClassBinding binding = state.context.bindingOf(object.classId());
+        ClassBinding binding = state.context.bindingOf(stored.classId());
         if (binding == null) {
             throw new SchemaException(
                     ErrorCode.CLASS_NOT_REGISTERED,
                     SchemaRuntime.HYDRATE,
-                    new SchemaException.Context(null, object.classId()),
-                    "No runtime binding is present for Class ID " + object.classId()
+                    new SchemaException.Context(null, stored.classId()),
+                    "No runtime binding is present for Class ID " + stored.classId()
                             + "; register the class explicitly in this catalog generation",
                     null);
         }
-        SchemaDescriptor descriptor =
-                state.context.descriptorOf(object.classId(), object.schemaVersion());
-        if (descriptor == null) {
+        SchemaDescriptor storedDescriptor =
+                state.context.descriptorOf(stored.classId(), stored.schemaVersion());
+        if (storedDescriptor == null) {
             throw new SchemaException(
                     ErrorCode.CORRUPTION_DETECTED,
                     SchemaRuntime.HYDRATE,
-                    new SchemaException.Context(null, object.classId()),
+                    new SchemaException.Context(null, stored.classId()),
                     "A stored object names a descriptor that is not retained: "
-                            + object.classId() + "/" + object.schemaVersion(),
+                            + stored.classId() + "/" + stored.schemaVersion(),
                     null);
         }
+        int targetVersion = state.context.currentVersion(stored.classId());
+        SchemaDescriptor targetDescriptor =
+                targetVersion > 0 && targetVersion != stored.schemaVersion()
+                        ? state.context.descriptorOf(stored.classId(), targetVersion)
+                        : storedDescriptor;
+        if (targetDescriptor == null) {
+            throw new SchemaException(
+                    ErrorCode.CORRUPTION_DETECTED,
+                    SchemaRuntime.HYDRATE,
+                    new SchemaException.Context(null, stored.classId()),
+                    "The current schema version " + targetVersion + " of Class ID "
+                            + stored.classId() + " is not retained in this catalog generation",
+                    null);
+        }
+        SchemaEvolution.Classification classification =
+                SchemaEvolution.classify(storedDescriptor, targetDescriptor);
+        if (classification.isMigrationRequired()) {
+            throw SchemaEvolution.migrationFailure(oid, stored.classId(), storedDescriptor, targetDescriptor,
+                    classification, state.context);
+        }
+        IRObject object = SchemaEvolution.evolveObject(stored, targetDescriptor);
         state.objects.put(oid, object);
-        state.descriptors.put(oid, descriptor);
+        state.descriptors.put(oid, targetDescriptor);
+        state.storedObjects.put(oid, stored);
+        state.storedDescriptors.put(oid, storedDescriptor);
         state.bindings.put(oid, binding);
         Object cached = state.context.cachedInstance(oid);
         if (cached != null) {
@@ -161,7 +193,7 @@ final class GraphHydration {
         } else {
             state.pojoOids.add(oid);
         }
-        for (FieldDescriptor field : descriptor.fields()) {
+        for (FieldDescriptor field : targetDescriptor.fields()) {
             IRValue value = object.fields().get(field.fieldId());
             if (value != null) {
                 discoverReferences(value, state);
@@ -356,58 +388,9 @@ final class GraphHydration {
             return null;
         }
         if (field.adapterId() != null) {
-            return decodeWithAdapter(value, field, fieldBinding, owner);
+            return AdaptedDecoding.decode(value, field, fieldBinding, owner);
         }
         return fromIRByType(value, field.type(), fieldBinding.field().getGenericType(), field, owner, state);
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Object decodeWithAdapter(
-            IRValue value, FieldDescriptor field, FieldBinding fieldBinding, ClassId owner) {
-        TypeAdapter adapter = fieldBinding.adapter();
-        if (adapter == null) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_UNAVAILABLE, owner, field,
-                    "No executable adapter is registered for (" + field.adapterId().value()
-                            + ", " + field.adapterVersion() + ")");
-        }
-        if (!adapter.id().equals(field.adapterId()) || adapter.version() != field.adapterVersion()) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_VERSION_MISMATCH, owner, field,
-                    "The supplied adapter (" + adapter.id().value() + ", " + adapter.version()
-                            + ") has no exact version match for the durable identity ("
-                            + field.adapterId().value() + ", " + field.adapterVersion() + ")");
-        }
-        Object decoded;
-        try {
-            decoded = adapter.decode(value);
-        } catch (RuntimeException exception) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_ROUNDTRIP_MISMATCH, owner, field,
-                    "The adapter of field " + field.name() + " failed to decode its value: "
-                            + exception.getMessage(), exception);
-        }
-        if (decoded == null) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_ROUNDTRIP_MISMATCH, owner, field,
-                    "The adapter of field " + field.name() + " decoded its value to null");
-        }
-        IRValue roundTrip;
-        try {
-            roundTrip = (IRValue) adapter.encode(decoded);
-        } catch (RuntimeException exception) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_ROUNDTRIP_MISMATCH, owner, field,
-                    "The adapter of field " + field.name() + " failed to re-encode its decoded value: "
-                            + exception.getMessage(), exception);
-        }
-        if (!value.equals(roundTrip)) {
-            throw adapterFailure(
-                    ErrorCode.ADAPTER_ROUNDTRIP_MISMATCH, owner, field,
-                    "The adapter of field " + field.name() + " does not round-trip canonically: "
-                            + "encode(decode(ir)) differs from the stored ir value");
-        }
-        return decoded;
     }
 
     private static Object fromIRByType(
@@ -447,7 +430,7 @@ final class GraphHydration {
             return string.value();
         }
         if (value instanceof IRValue.EnumValue enumValue) {
-            return enumConstant(rawClass(javaType), enumValue.value());
+            return AdaptedDecoding.enumConstant(rawClass(javaType), enumValue.value(), owner, field);
         }
         if (value instanceof IRValue.UuidValue uuid) {
             return uuid.value();
@@ -556,7 +539,7 @@ final class GraphHydration {
                     optional.value(), innerType, typeArgument(javaType, 0), field, owner, state));
         }
         if (value instanceof IRValue.OpaqueValue opaque) {
-            throw adapterFailure(
+            throw AdaptedDecoding.adapterFailure(
                     ErrorCode.ADAPTER_UNAVAILABLE, owner, field,
                     "No executable adapter is registered for (" + opaque.adapterId().value()
                             + ", " + opaque.adapterVersion() + ")");
@@ -615,22 +598,4 @@ final class GraphHydration {
                 cause);
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Object enumConstant(Class<?> declaredType, String name) {
-        if (!declaredType.isEnum()) {
-            throw new IllegalArgumentException(declaredType.getTypeName() + " is not an enum");
-        }
-        return Enum.valueOf((Class<? extends Enum>) declaredType.asSubclass(Enum.class), name);
-    }
-
-    private static SchemaException adapterFailure(
-            ErrorCode code, ClassId owner, FieldDescriptor field, String message) {
-        return adapterFailure(code, owner, field, message, null);
-    }
-
-    private static SchemaException adapterFailure(
-            ErrorCode code, ClassId owner, FieldDescriptor field, String message, Throwable cause) {
-        return SchemaRuntime.adapterFailure(
-                SchemaRuntime.HYDRATE, code, owner, field.fieldId(), message, cause);
-    }
 }

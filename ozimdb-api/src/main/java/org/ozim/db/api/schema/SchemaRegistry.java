@@ -10,7 +10,11 @@ import org.ozim.db.api.exception.TransactionException;
  *
  * <p>Registration is opt-in. Implementations validate reflection, inheritance,
  * structural identity, adapters, and migrations before publishing any class in
- * the supplied array.</p>
+ * the supplied array. Registering an already-registered Class ID evolves it:
+ * compatible changes publish the next schema version, pure field renames
+ * rebind runtime mappings only, and pure class or package renames update the
+ * durable catalog binding only; migration-required changes fail unless the
+ * declaration supplies a covering {@link MigrationPath}.</p>
  */
 public interface SchemaRegistry {
     /**
@@ -25,9 +29,12 @@ public interface SchemaRegistry {
      *         thread other than the one that started it
      * @throws SchemaException with {@link ErrorCode#INVALID_SCHEMA_DEFINITION},
      *         {@link ErrorCode#SCHEMA_VERSION_CONFLICT},
+     *         {@link ErrorCode#MIGRATION_REQUIRED},
      *         {@link ErrorCode#FINAL_POJO_FIELD_UNSUPPORTED}, or
      *         {@link ErrorCode#MODULE_NOT_OPEN} when a declaration cannot be
-     *         registered as persisted state
+     *         registered as persisted state; {@code MIGRATION_REQUIRED} names
+     *         the first change that needs an explicit migration path when an
+     *         evolved declaration has none
      * @throws TransactionException with {@link ErrorCode#TRANSACTION_POISONED}
      *         when the owning write transaction is rollback-only after a
      *         graph-capture failure, or after an ambiguous durable outcome;

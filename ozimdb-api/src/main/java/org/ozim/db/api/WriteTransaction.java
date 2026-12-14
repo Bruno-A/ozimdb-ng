@@ -41,7 +41,11 @@ public interface WriteTransaction extends AutoCloseable {
      *         the OID is not visible, or {@link ErrorCode#TYPE_MISMATCH} when it
      *         does not identify the requested type
      * @throws SchemaException with {@link ErrorCode#CLASS_NOT_REGISTERED} when the
-     *         requested type has no Runtime Java Binding
+     *         requested type has no Runtime Java Binding,
+     *         {@link ErrorCode#MIGRATION_REQUIRED} when a stored object needs a
+     *         migration that no retained path covers, or
+     *         {@link ErrorCode#UPCASTER_MISSING} when a retained migration path
+     *         has no bound executable upcaster in this transaction
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed
      * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION}

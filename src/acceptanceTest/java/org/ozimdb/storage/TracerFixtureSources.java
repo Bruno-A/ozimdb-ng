@@ -409,7 +409,7 @@ final class TracerFixtureSources {
                         }
                         try (Database database = open()) {
                             try (Session session = database.session(); WriteTransaction tx = session.write()) {
-                                expect("errors.drift", () -> tx.schemas().register(personDefinitionWithoutScore()));
+                                expect("errors.drift", () -> tx.schemas().register(personDefinitionWithSwappedIds()));
                                 tx.rollback();
                             }
                         }
@@ -579,10 +579,11 @@ final class TracerFixtureSources {
                                 .build();
                     }
 
-                    private static SchemaDefinition personDefinitionWithoutScore() {
+                    private static SchemaDefinition personDefinitionWithSwappedIds() {
                         return SchemaDefinition.builder(Person.class)
-                                .field(field(Person.class, "name"), Person::getName)
-                                .field(field(Person.class, "age"), Person::getAge)
+                                .field(org.ozim.db.api.schema.FieldId.of(2), field(Person.class, "name"), Person::getName)
+                                .field(org.ozim.db.api.schema.FieldId.of(3), field(Person.class, "age"), Person::getAge)
+                                .field(org.ozim.db.api.schema.FieldId.of(1), field(Person.class, "score"), Person::getScore)
                                 .build();
                     }
 

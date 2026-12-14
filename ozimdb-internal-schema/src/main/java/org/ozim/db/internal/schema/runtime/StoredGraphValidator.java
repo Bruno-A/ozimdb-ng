@@ -18,14 +18,15 @@ import org.ozim.db.api.schema.SchemaType;
 /**
  * The pre-construction validation of one stored graph.
  *
- * <p>Every reachable object is checked against its retained descriptor
- * (exact field set and intermediate values that match the declared schema
- * types), every stored reference is checked against its durable
- * {@code ReferenceType} target and the concrete runtime binding hierarchy,
- * and the complete graph is cycle-validated against the current
- * record/POJO strategy. Validation runs before any POJO shell is allocated
- * or any record constructor is invoked, so an unsupported stored cycle
- * returns no partial graph and executes no domain constructor.</p>
+ * <p>Every reachable object is checked against its retained (stored-version)
+ * descriptor (exact field set and intermediate values that match the declared
+ * schema types); references under fields that survive into the snapshot's
+ * current descriptor are checked against their durable {@code ReferenceType}
+ * target and the concrete runtime binding hierarchy, and the evolved graph is
+ * cycle-validated against the current record/POJO strategy. Validation runs
+ * before any POJO shell is allocated or any record constructor is invoked, so
+ * an unsupported stored cycle returns no partial graph and executes no domain
+ * constructor.</p>
  */
 final class StoredGraphValidator {
 
@@ -34,17 +35,26 @@ final class StoredGraphValidator {
 
     static void validate(
             Oid root,
-            Map<Oid, IRObject> objects,
-            Map<Oid, SchemaDescriptor> descriptors,
+            Map<Oid, IRObject> storedObjects,
+            Map<Oid, SchemaDescriptor> storedDescriptors,
+            Map<Oid, IRObject> evolvedObjects,
+            Map<Oid, SchemaDescriptor> targetDescriptors,
             Map<Oid, ClassBinding> bindings,
             SchemaRuntime.HydrationContext context) {
         Map<ClassId, SchemaDescriptor> descriptorByClass = new HashMap<>();
-        for (Map.Entry<Oid, SchemaDescriptor> entry : descriptors.entrySet()) {
+        for (Map.Entry<Oid, SchemaDescriptor> entry : storedDescriptors.entrySet()) {
             descriptorByClass.putIfAbsent(entry.getValue().classId(), entry.getValue());
         }
-        for (Oid oid : new TreeSet<>(objects.keySet())) {
-            IRObject object = objects.get(oid);
-            SchemaDescriptor descriptor = descriptors.get(oid);
+        for (Oid oid : new TreeSet<>(storedObjects.keySet())) {
+            IRObject object = storedObjects.get(oid);
+            SchemaDescriptor descriptor = storedDescriptors.get(oid);
+            SchemaDescriptor targetDescriptor = targetDescriptors.get(oid);
+            Set<FieldId> surviving = new TreeSet<>();
+            if (targetDescriptor != null) {
+                for (FieldDescriptor targetField : targetDescriptor.fields()) {
+                    surviving.add(targetField.fieldId());
+                }
+            }
             Set<FieldId> expected = new TreeSet<>();
             for (FieldDescriptor field : descriptor.fields()) {
                 expected.add(field.fieldId());
@@ -69,20 +79,25 @@ final class StoredGraphValidator {
                                     + "retained SchemaType " + field.type(),
                             null);
                 }
-                validateReferences(
-                        value, field.type(), object, field, objects, bindings, descriptorByClass, context);
+                // References under a removed field are not part of the current
+                // materialization; only surviving fields are reference-checked.
+                if (surviving.contains(field.fieldId())) {
+                    validateReferences(
+                            value, field.type(), object, field, evolvedObjects, bindings,
+                            descriptorByClass, context);
+                }
             }
         }
         GraphCycleValidator.requireSupportedCycles(
                 root,
                 SchemaRuntime.HYDRATE,
-                objects::get,
+                evolvedObjects::get,
                 oid -> {
                     ClassBinding binding = bindings.get(oid);
                     return binding != null && binding.type().isRecord();
                 },
                 oid -> {
-                    IRObject object = objects.get(oid);
+                    IRObject object = evolvedObjects.get(oid);
                     return object == null ? null : object.classId();
                 });
     }

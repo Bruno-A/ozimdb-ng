@@ -22,6 +22,7 @@ import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.api.schema.SchemaType;
+import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 
 /**
  * The registration runtime of the schema module: explicit descriptor
@@ -34,7 +35,12 @@ import org.ozim.db.api.schema.SchemaType;
  * contracts without executing adapter code. Exact re-registration rebuilds
  * the candidate descriptor and compares it with the retained one: identical
  * is an idempotent no-op, any drift under the same version fails closed.
- * Capture and hydration of whole graphs live in {@code GraphCapture} and
+ * Evolution of an already-registered Class ID is classified by
+ * {@code SchemaEvolution} and resolved here as a publication outcome: a new
+ * descriptor version for automatic changes, a binding-only change for pure
+ * class renames, no durable change for pure field renames, and
+ * {@code MIGRATION_REQUIRED} for migration-required changes without a covering
+ * supplied path. Capture and hydration of whole graphs live in {@code GraphCapture} and
  * {@code GraphHydration}; records register through their explicit component
  * backing fields and hydrate through their exact canonical constructors.
  * Constructor shape and reflective accessibility are validated here without
@@ -78,6 +84,17 @@ public final class SchemaRuntime {
          * @return its binding, or {@code null}
          */
         ClassBinding bindingOf(ClassId classId);
+
+        /**
+         * Returns every Field ID retained by any schema version of one Class
+         * ID, across the whole retained catalog. Evolution allocates fresh
+         * Field IDs above this set and rejects explicit reuse of an ID that an
+         * earlier version retired.
+         *
+         * @param classId the Class ID
+         * @return the retained Field IDs, possibly empty
+         */
+        Set<FieldId> retainedFieldIdsOf(ClassId classId);
     }
 
     /** Graph-capture lookup and staging supplied by the write transaction. */
@@ -187,21 +204,73 @@ public final class SchemaRuntime {
         default Object cachedInstance(Oid oid) {
             return null;
         }
+
+        /**
+         * Returns the schema version current for one Class ID in the pinned
+         * catalog generation: the hydration target for stored objects of older
+         * versions. {@code 0} when the generation retains no such class.
+         *
+         * @param classId the Class ID
+         * @return the current schema version, or {@code 0}
+         */
+        int currentVersion(ClassId classId);
+
+        /**
+         * Returns the durable migration paths retained for one Class ID in the
+         * pinned catalog generation, in canonical order.
+         *
+         * @param classId the Class ID
+         * @return the retained paths, possibly empty
+         */
+        List<DurableMigrationPath> migrationPathsOf(ClassId classId);
+    }
+
+    /** The durable publication outcome of one registration resolution. */
+    public enum Outcome {
+        /** A new descriptor version (with its catalog binding) is published. */
+        NEW_DESCRIPTOR,
+        /** Only the durable catalog binding changes: a pure class or package rename. */
+        BINDING_ONLY,
+        /** Nothing durable changes: exact re-registration or a pure field rename. */
+        NO_CHANGE
     }
 
     /**
      * The outcome of one registration resolution: the durable descriptor to
-     * publish (or the retained one on exact re-registration) and the live
-     * runtime binding rebuilt from the current declaration.
+     * publish (or the retained one on exact re-registration), the live runtime
+     * binding rebuilt from the current declaration, the publication outcome,
+     * and any durable migration paths the registration publishes.
      *
-     * @param descriptor the resolved descriptor
+     * @param descriptor the resolved descriptor (the retained one unless a new
+     *        version is published)
      * @param binding the reconstructed runtime binding
+     * @param outcome the durable publication outcome
+     * @param migrationPaths the durable migration paths to publish, empty unless
+     *        a migration-required change was supplied an explicit path
      */
-    public record ResolvedRegistration(SchemaDescriptor descriptor, ClassBinding binding) {
+    public record ResolvedRegistration(
+            SchemaDescriptor descriptor,
+            ClassBinding binding,
+            Outcome outcome,
+            List<DurableMigrationPath> migrationPaths) {
+
+        public ResolvedRegistration {
+            Objects.requireNonNull(descriptor, "Resolved descriptor cannot be null");
+            Objects.requireNonNull(binding, "Resolved binding cannot be null");
+            Objects.requireNonNull(outcome, "Resolved outcome cannot be null");
+            migrationPaths = migrationPaths == null ? List.of() : List.copyOf(migrationPaths);
+            if (outcome != Outcome.NEW_DESCRIPTOR && !migrationPaths.isEmpty()) {
+                throw new IllegalArgumentException("Only a new descriptor publishes migration paths");
+            }
+        }
     }
 
-    record FieldPlan(
-            FieldDescriptor descriptor, Field field, FieldAccessor<?, ?> accessor, TypeAdapter<?> adapter) {
+    record Candidate(
+            List<FieldDescriptor> fields,
+            ClassBinding binding,
+            ClassId superclassClassId,
+            SchemaDescriptor superclassDescriptor,
+            Set<FieldId> explicitFieldIds) {
     }
 
     /**
@@ -238,15 +307,43 @@ public final class SchemaRuntime {
         Objects.requireNonNull(adapters, "Adapter declarations cannot be null");
         Objects.requireNonNull(context, "Registration context cannot be null");
         requireSupportedModelClass(type, classId);
-        Map<String, FieldSelection> byName = new LinkedHashMap<>();
-        Map<Field, FieldSelection> byField = new LinkedHashMap<>();
+        Candidate candidate = buildCandidate(
+                type, classId, selections, transients, adapters, context, existing);
+        if (existing != null) {
+            SchemaDescriptor atVersion = new SchemaDescriptor(
+                    classId, existing.schemaVersion(), candidate.superclassClassId(),
+                    type.getName(), candidate.fields());
+            SchemaEvolution.Classification classification =
+                    SchemaEvolution.classify(existing, atVersion);
+            if (classification.isPureRename()
+                    && candidate.explicitFieldIds().containsAll(
+                            classification.renamedFieldIds().keySet())) {
+                return new ResolvedRegistration(existing, candidate.binding(),
+                        SchemaEvolution.renameOutcome(classification), List.of());
+            }
+            throw drift(classId, driftDetail(atVersion, existing));
+        }
+        SchemaDescriptor descriptor = new SchemaDescriptor(
+                classId, 1, candidate.superclassClassId(), type.getName(), candidate.fields());
+        return new ResolvedRegistration(
+                descriptor, candidate.binding(), Outcome.NEW_DESCRIPTOR, List.of());
+    }
+
+    static Candidate buildCandidate(
+            Class<?> type,
+            ClassId classId,
+            List<FieldSelection> selections,
+            List<TransientSelection> transients,
+            List<AdapterBinding> adapters,
+            RegistrationContext context,
+            SchemaDescriptor current) {
+        Set<String> declaredFieldNames = new HashSet<>();
         for (FieldSelection selection : selections) {
             requireSupportedSelection(type, classId, selection);
-            if (byName.putIfAbsent(selection.field().getName(), selection) != null) {
+            if (!declaredFieldNames.add(selection.field().getName())) {
                 throw invalidDefinition(classId, selection.fieldId(),
                         "The field " + selection.field().getName() + " is declared more than once");
             }
-            byField.put(selection.field(), selection);
         }
         OmissionResolver.resolve(type, classId, selections, transients, adapters);
         Class<?> superclass = applicationSuperclass(type);
@@ -270,29 +367,33 @@ public final class SchemaRuntime {
         ClassBinding superclassBinding = superclassDescriptor == null
                 ? null
                 : context.bindingOf(superclassDescriptor.classId());
-        List<FieldPlan> plans = buildPlans(
+        Map<String, FieldId> currentFieldIdsByName = new LinkedHashMap<>();
+        if (current != null) {
+            for (FieldDescriptor field : current.fields()) {
+                currentFieldIdsByName.put(field.name(), field.fieldId());
+            }
+        }
+        SchemaPlans.Allocation allocation = new SchemaPlans.Allocation(
+                currentFieldIdsByName, context.retainedFieldIdsOf(classId));
+        List<SchemaPlans.FieldPlan> plans = SchemaPlans.buildPlans(
                 type, classId, selections, adapters, context,
-                byName, byField, superclassDescriptor, superclassBinding);
+                superclassDescriptor, superclassBinding, allocation);
         List<FieldDescriptor> fields = new ArrayList<>(plans.size());
         Map<FieldId, FieldBinding> bindings = new LinkedHashMap<>();
-        for (FieldPlan plan : plans) {
+        for (SchemaPlans.FieldPlan plan : plans) {
             fields.add(plan.descriptor());
             bindings.put(plan.descriptor().fieldId(), new FieldBinding(
                     plan.descriptor().fieldId(), plan.field(), plan.accessor(), plan.adapter()));
         }
         ClassBinding binding = new ClassBinding(type, bindings);
         ConstructionValidator.validateConstruction(type, classId, plans);
-        if (existing != null) {
-            SchemaDescriptor candidate = new SchemaDescriptor(
-                    classId, existing.schemaVersion(), superclassClassId, type.getName(), fields);
-            if (!candidate.equals(existing)) {
-                throw drift(classId, driftDetail(candidate, existing));
+        Set<FieldId> explicitFieldIds = new HashSet<>();
+        for (FieldSelection selection : selections) {
+            if (selection.fieldId() != null) {
+                explicitFieldIds.add(selection.fieldId());
             }
-            return new ResolvedRegistration(existing, binding);
         }
-        SchemaDescriptor descriptor = new SchemaDescriptor(
-                classId, 1, superclassClassId, type.getName(), fields);
-        return new ResolvedRegistration(descriptor, binding);
+        return new Candidate(fields, binding, superclassClassId, superclassDescriptor, explicitFieldIds);
     }
 
     /**
@@ -373,170 +474,6 @@ public final class SchemaRuntime {
         return GraphHydration.hydrateRoot(root, context);
     }
 
-    private static List<FieldPlan> buildPlans(
-            Class<?> type,
-            ClassId classId,
-            List<FieldSelection> selections,
-            List<AdapterBinding> adapters,
-            RegistrationContext context,
-            Map<String, FieldSelection> byName,
-            Map<Field, FieldSelection> byField,
-            SchemaDescriptor superclassDescriptor,
-            ClassBinding superclassBinding) {
-        List<FieldPlan> plans = new ArrayList<>();
-        Set<FieldSelection> consumed = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<AdapterBinding> matchedAdapters = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<Long> usedFieldIds = new HashSet<>();
-        Set<String> inheritedNames = new HashSet<>();
-        if (superclassDescriptor != null) {
-            for (FieldDescriptor inherited : superclassDescriptor.fields()) {
-                inheritedNames.add(inherited.name());
-                FieldBinding superBinding = superclassBinding == null
-                        ? null
-                        : superclassBinding.fields().get(inherited.fieldId());
-                FieldSelection selection = superBinding == null
-                        ? null
-                        : byField.get(superBinding.field());
-                if (selection == null) {
-                    FieldSelection named = byName.get(inherited.name());
-                    if (named != null && named.field().getDeclaringClass() != type) {
-                        selection = named;
-                    }
-                }
-                if (selection != null) {
-                    plans.add(inheritedPlan(
-                            classId, inherited, selection, adapters, context, matchedAdapters,
-                            superBinding));
-                    consumed.add(selection);
-                } else if (superBinding != null) {
-                    plans.add(new FieldPlan(
-                            inherited, superBinding.field(), superBinding.accessor(), superBinding.adapter()));
-                } else {
-                    throw invalidDefinition(classId, inherited.fieldId(),
-                            "The inherited field " + inherited.name()
-                                    + " has no runtime binding; declare it explicitly or register "
-                                    + "the superclass in this registration");
-                }
-                usedFieldIds.add(inherited.fieldId().value());
-            }
-        }
-        Set<Long> explicitOwnIds = new HashSet<>();
-        for (FieldSelection selection : selections) {
-            if (!consumed.contains(selection) && selection.fieldId() != null) {
-                long value = selection.fieldId().value();
-                if (usedFieldIds.contains(value) || !explicitOwnIds.add(value)) {
-                    throw invalidDefinition(classId, selection.fieldId(),
-                            "The Field ID " + value + " is declared more than once");
-                }
-            }
-        }
-        for (FieldSelection selection : selections) {
-            if (consumed.contains(selection)) {
-                continue;
-            }
-            if (inheritedNames.contains(selection.field().getName())) {
-                throw invalidDefinition(classId, selection.fieldId(),
-                        "The field " + selection.field().getName()
-                                + " hides an inherited persisted field; hidden fields fail closed");
-            }
-            long fieldIdValue = selection.fieldId() != null
-                    ? selection.fieldId().value()
-                    : allocateFieldId(classId, usedFieldIds, explicitOwnIds);
-            usedFieldIds.add(fieldIdValue);
-            FieldId fieldId = FieldId.of(fieldIdValue);
-            AdapterBinding binding = findAdapter(adapters, matchedAdapters, selection);
-            if (binding != null) {
-                TypeAdapter<?> adapter = binding.adapter();
-                SchemaTypeResolver.AdapterContract contract =
-                        SchemaTypeResolver.validateAdapter(adapter, classId, fieldId);
-                FieldDescriptor descriptor = new FieldDescriptor(
-                        fieldId, selection.field().getName(), contract.declaredType(),
-                        contract.adapterId(), contract.adapterVersion(), contract.enumNames());
-                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), adapter));
-            } else {
-                SchemaTypeResolver.Resolved resolved = SchemaTypeResolver.resolve(
-                        selection.field().getGenericType(), context::classIdOf, classId, fieldId);
-                FieldDescriptor descriptor = new FieldDescriptor(
-                        fieldId, selection.field().getName(), resolved.type(),
-                        null, 0, resolved.enumNames());
-                plans.add(new FieldPlan(descriptor, selection.field(), selection.accessor(), null));
-            }
-        }
-        for (AdapterBinding adapter : adapters) {
-            if (!matchedAdapters.contains(adapter)) {
-                throw invalidDefinition(classId, null,
-                        "An adapter is declared for a field that is not persisted");
-            }
-        }
-        return plans;
-    }
-
-    private static AdapterBinding findAdapter(
-            List<AdapterBinding> adapters, Set<AdapterBinding> matched, FieldSelection selection) {
-        for (AdapterBinding candidate : adapters) {
-            if (matched.contains(candidate)) {
-                continue;
-            }
-            if (candidate.accessor() == selection.accessor()
-                    || (candidate.accessorMethod() != null
-                            && candidate.accessorMethod().equals(selection.accessorMethod()))) {
-                matched.add(candidate);
-                return candidate;
-            }
-        }
-        return null;
-    }
-
-    private static FieldPlan inheritedPlan(
-            ClassId classId,
-            FieldDescriptor inherited,
-            FieldSelection selection,
-            List<AdapterBinding> adapters,
-            RegistrationContext context,
-            Set<AdapterBinding> matchedAdapters,
-            FieldBinding superBinding) {
-        if (selection.fieldId() != null && !selection.fieldId().equals(inherited.fieldId())) {
-            throw invalidDefinition(classId, inherited.fieldId(),
-                    "The inherited field " + inherited.name() + " retains Field ID "
-                            + inherited.fieldId().value());
-        }
-        AdapterBinding adapterBinding = findAdapter(adapters, matchedAdapters, selection);
-        if (adapterBinding != null) {
-            TypeAdapter<?> adapter = adapterBinding.adapter();
-            SchemaTypeResolver.AdapterContract contract =
-                    SchemaTypeResolver.validateAdapter(adapter, classId, inherited.fieldId());
-            boolean matches = inherited.adapterId() != null
-                    && inherited.adapterId().equals(contract.adapterId())
-                    && inherited.adapterVersion() == contract.adapterVersion()
-                    && inherited.type().equals(contract.declaredType())
-                    && new HashSet<>(inherited.enumNames()).equals(new HashSet<>(contract.enumNames()));
-            if (!matches) {
-                throw invalidDefinition(classId, inherited.fieldId(),
-                        "The adapter declared for the inherited field " + inherited.name()
-                                + " conflicts with its retained identity; adapter changes require "
-                                + "a new schema version and an explicit migration path");
-            }
-            return new FieldPlan(inherited, selection.field(), selection.accessor(), adapter);
-        }
-        SchemaTypeResolver.Resolved resolved = SchemaTypeResolver.resolve(
-                selection.field().getGenericType(), context::classIdOf, classId, inherited.fieldId());
-        if (!resolved.type().equals(inherited.type())) {
-            throw invalidDefinition(classId, inherited.fieldId(),
-                    "The inherited field " + inherited.name() + " is retained as " + inherited.type()
-                            + " but is declared as " + resolved.type());
-        }
-        TypeAdapter<?> borrowed = superBinding == null ? null : superBinding.adapter();
-        return new FieldPlan(inherited, selection.field(), selection.accessor(), borrowed);
-    }
-
-    private static long allocateFieldId(ClassId classId, Set<Long> used, Set<Long> explicit) {
-        long next = 1;
-        while (used.contains(next) || explicit.contains(next)) {
-            next++;
-        }
-        return next;
-    }
-
     private static String driftDetail(SchemaDescriptor candidate, SchemaDescriptor existing) {
         if (!Objects.equals(candidate.superclassClassId(), existing.superclassClassId())) {
             return "The direct superclass Class ID changed from " + existing.superclassClassId()
@@ -559,7 +496,7 @@ public final class SchemaRuntime {
                 + " fields but the declaration resolves to " + candidate.fields().size();
     }
 
-    private static void requireSupportedModelClass(Class<?> type, ClassId classId) {
+    static void requireSupportedModelClass(Class<?> type, ClassId classId) {
         if (type.isInterface()) {
             throw invalidDefinition(classId, null,
                     "The persisted type " + type.getTypeName() + " must be a class, not an interface");

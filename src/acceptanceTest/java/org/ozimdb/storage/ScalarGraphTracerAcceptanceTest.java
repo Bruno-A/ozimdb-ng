@@ -135,8 +135,9 @@ class ScalarGraphTracerAcceptanceTest {
             assertEquals("TRANSACTION_CLOSED", result.property("errors.getAfterCommit"));
             assertEquals("ACTIVE_TRANSACTIONS", result.property("errors.sessionActive"));
             assertEquals("ACTIVE_TRANSACTIONS", result.property("errors.databaseActive"));
-            assertEquals("SCHEMA_VERSION_CONFLICT", result.property("errors.drift"),
-                    "A changed declaration under a retained Class ID fails closed");
+            assertEquals("MIGRATION_REQUIRED", result.property("errors.drift"),
+                    "Swapping Field IDs under a retained Class ID is a migration-required "
+                            + "identity change and fails closed (compatible changes now evolve)");
             assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.transientKeyword"),
                     "A Java transient field cannot be persisted");
             assertEquals("INVALID_SCHEMA_DEFINITION", result.property("errors.transientAnnotation"),

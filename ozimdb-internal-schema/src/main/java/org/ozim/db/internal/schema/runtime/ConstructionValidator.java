@@ -23,11 +23,11 @@ final class ConstructionValidator {
     private ConstructionValidator() {
     }
 
-    static void validateConstruction(Class<?> type, ClassId classId, List<SchemaRuntime.FieldPlan> plans) {
+    static void validateConstruction(Class<?> type, ClassId classId, List<SchemaPlans.FieldPlan> plans) {
         if (type.isRecord()) {
             RecordComponent[] components = type.getRecordComponents();
             Set<String> selected = new HashSet<>();
-            for (SchemaRuntime.FieldPlan plan : plans) {
+            for (SchemaPlans.FieldPlan plan : plans) {
                 selected.add(plan.descriptor().name());
             }
             Class<?>[] componentTypes = new Class<?>[components.length];
@@ -68,7 +68,7 @@ final class ConstructionValidator {
                 throw SchemaRuntime.notOpen(type, classId, SchemaRuntime.REGISTER, exception);
             }
         }
-        for (SchemaRuntime.FieldPlan plan : plans) {
+        for (SchemaPlans.FieldPlan plan : plans) {
             try {
                 plan.field().setAccessible(true);
             } catch (InaccessibleObjectException exception) {

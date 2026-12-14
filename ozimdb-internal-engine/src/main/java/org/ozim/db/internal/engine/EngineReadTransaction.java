@@ -97,6 +97,17 @@ final class EngineReadTransaction implements ReadTransaction {
             public Object cachedInstance(Oid candidate) {
                 return loaded.get(candidate);
             }
+
+            @Override
+            public int currentVersion(ClassId candidateClassId) {
+                return snapshot.currentVersion(candidateClassId);
+            }
+
+            @Override
+            public java.util.List<org.ozim.db.internal.schema.codec.DurableMigrationPath> migrationPathsOf(
+                    ClassId candidateClassId) {
+                return snapshot.migrationPaths().getOrDefault(candidateClassId, java.util.List.of());
+            }
         };
         HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
         if (!type.isInstance(graph.root())) {

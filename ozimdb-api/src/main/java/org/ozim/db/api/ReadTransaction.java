@@ -43,8 +43,12 @@ public interface ReadTransaction extends AutoCloseable {
      *         requested type has no Runtime Java Binding in this snapshot,
      *         {@link ErrorCode#UNSUPPORTED_GRAPH_CYCLE} when the stored graph
      *         contains a cycle with no supported POJO shell under the current
-     *         bindings, or {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE} when a
-     *         stored container cannot be materialized without losing entries;
+     *         bindings, {@link ErrorCode#UNSUPPORTED_CONTAINER_VALUE} when a
+     *         stored container cannot be materialized without losing entries,
+     *         {@link ErrorCode#MIGRATION_REQUIRED} when a stored object needs a
+     *         migration that no retained path covers, or
+     *         {@link ErrorCode#UPCASTER_MISSING} when a retained migration path
+     *         has no bound executable upcaster in this snapshot;
      *         no partial root is returned and unaffected reads stay usable
      * @throws LifecycleException with {@link ErrorCode#TRANSACTION_CLOSED} after
      *         the transaction closed

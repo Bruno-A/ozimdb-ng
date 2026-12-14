@@ -13,6 +13,7 @@ import org.ozim.db.api.internal.ApiInternals;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.SchemaDefinition;
 import org.ozim.db.api.schema.SchemaDescriptor;
+import org.ozim.db.internal.schema.codec.DurableCatalogBinding;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
 import org.ozim.db.internal.schema.runtime.SchemaRuntime;
 
@@ -21,7 +22,9 @@ import org.ozim.db.internal.schema.runtime.SchemaRuntime;
  *
  * <p>Definitions carried by the builder are resolved against the retained
  * catalog reconstructed by replay: every definition must already have a
- * retained descriptor and must reproduce it exactly, and any drift, missing
+ * retained descriptor and must reproduce it exactly, pure class or field
+ * renames aside (an explicit Class ID binds the renamed Java type and a
+ * no-ID definition recovers the Class ID from the durable binding name), and any drift, missing
  * descriptor, or binding conflict (including the same Class ID presented by
  * a different classloader) fails the open before anything is published. A
  * successful resolution publishes only in-memory runtime bindings; no
@@ -147,6 +150,17 @@ final class StartupRegistration {
                 SchemaRuntime.ResolvedRegistration registration = resolved.get(classId);
                 return registration != null ? registration.binding() : state.binding(classId);
             }
+
+            @Override
+            public Set<org.ozim.db.api.schema.FieldId> retainedFieldIdsOf(ClassId classId) {
+                Set<org.ozim.db.api.schema.FieldId> ids = new TreeSet<>();
+                Map<Integer, SchemaDescriptor> versions = state.descriptors().get(classId);
+                if (versions != null) {
+                    versions.values().forEach(descriptor ->
+                            descriptor.fields().forEach(field -> ids.add(field.fieldId())));
+                }
+                return ids;
+            }
         };
     }
 
@@ -158,14 +172,11 @@ final class StartupRegistration {
             DatabaseState state) {
         ClassId requested = ApiInternals.schemaDefinitionClassId(definition);
         if (requested != null) {
-            int version = state.currentVersion(requested);
-            SchemaDescriptor existing = version == 0 ? null : state.descriptor(requested, version);
-            if (existing != null && !Objects.equals(existing.javaBinaryName(), type.getName())) {
-                throw EngineFailures.invalidSchemaDefinition(
-                        "open", requested, null,
-                        "The Class ID is retained for " + existing.javaBinaryName()
-                                + " and cannot startup-bind " + type.getName());
-            }
+            // An explicit Class ID is the identity mapping itself: a class or
+            // package renamed since the database was written startup-binds
+            // under its new name, and the resolution that follows verifies the
+            // declaration still reproduces the retained descriptor (pure
+            // renames aside), failing the open atomically on any drift.
             return requested;
         }
         ClassId byName = uniqueRetainedClassId(type, state, batchClassIds, claimed);
@@ -198,7 +209,11 @@ final class StartupRegistration {
             }
             int version = state.currentVersion(classId);
             SchemaDescriptor descriptor = version == 0 ? null : state.descriptor(classId, version);
-            if (descriptor != null && type.getName().equals(descriptor.javaBinaryName())) {
+            DurableCatalogBinding binding = state.catalogBindings().get(classId);
+            String boundName = binding != null && binding.javaBinaryName() != null
+                    ? binding.javaBinaryName()
+                    : descriptor == null ? null : descriptor.javaBinaryName();
+            if (type.getName().equals(boundName)) {
                 if (match != null) {
                     throw EngineFailures.invalidSchemaDefinition(
                             "open", classId, null,
