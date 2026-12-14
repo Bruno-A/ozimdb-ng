@@ -167,6 +167,17 @@ final class GraphIntegrityFixtureSources {
                 """;
     }
 
+    static String childSetClass() {
+        return """
+                package org.ozimdb.test.graphintegrity;
+
+                import java.util.Set;
+
+                public record ChildSet(Set<Child> children) {
+                }
+                """;
+    }
+
     static String mixedClass() {
         return """
                 package org.ozimdb.test.graphintegrity;
@@ -373,6 +384,7 @@ final class GraphIntegrityFixtureSources {
                                 case "update" -> update();
                                 case "delete" -> deleteScenario();
                                 case "collapse" -> collapse();
+                                case "recordset" -> recordSet();
                                 default -> throw new IllegalArgumentException("Unknown scenario " + scenario);
                             }
                             print("scenario.ok", "true");
@@ -935,6 +947,26 @@ final class GraphIntegrityFixtureSources {
                         }
                     }
 
+                    private static void recordSet() {
+                        Oid[] oid = new Oid[1];
+                        try (Database database = open()) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                registerAll(tx);
+                                ChildSet childSet = new ChildSet(
+                                        new LinkedHashSet<>(List.of(new Child("a"), new Child("b"))));
+                                oid[0] = tx.persist(childSet);
+                                tx.commit();
+                            }
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                registerAll(tx);
+                                ChildSet loaded = tx.get(oid[0], ChildSet.class);
+                                print("recordset.size", loaded.children().size());
+                                print("recordset.names", joinChildNames(new ArrayList<>(loaded.children())));
+                                tx.rollback();
+                            }
+                        }
+                    }
+
                     private static void applyEdge(Holder holder, Child child, String edge) {
                         switch (edge) {
                             case "direct" -> holder.setDirect(child);
@@ -990,7 +1022,7 @@ final class GraphIntegrityFixtureSources {
                         tx.schemas().register(
                                 childDefinition(), holderDefinition(), loopDefinition(), boxDefinition(),
                                 mixedDefinition(), recADefinition(), recBDefinition(), recListDefinition(),
-                                hubDefinition());
+                                hubDefinition(), childSetDefinition());
                     }
 
                     private static SchemaDefinition childDefinition() {
@@ -1062,6 +1094,12 @@ final class GraphIntegrityFixtureSources {
                         return SchemaDefinition.builder(RecB.class)
                                 .field(field(RecB.class, "name"), RecB::name)
                                 .field(field(RecB.class, "as"), RecB::as)
+                                .build();
+                    }
+
+                    private static SchemaDefinition childSetDefinition() {
+                        return SchemaDefinition.builder(ChildSet.class)
+                                .field(field(ChildSet.class, "children"), ChildSet::children)
                                 .build();
                     }
 
@@ -1156,6 +1194,7 @@ final class GraphIntegrityFixtureSources {
         sources.put("org/ozimdb/test/graphintegrity/RecList.java", recListClass());
         sources.put("org/ozimdb/test/graphintegrity/Hub.java", hubClass());
         sources.put("org/ozimdb/test/graphintegrity/Box.java", boxClass());
+        sources.put("org/ozimdb/test/graphintegrity/ChildSet.java", childSetClass());
         sources.put("org/ozimdb/test/graphintegrity/BrokenSet.java", brokenSetClass());
         sources.put("org/ozimdb/test/graphintegrity/GraphIntegrityMain.java", mainClass());
         return sources;

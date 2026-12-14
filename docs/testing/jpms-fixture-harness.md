@@ -38,7 +38,7 @@ path, which is the fast way to exercise a scenario while building it:
 The fixture names are `checkpoint`, `creation`, `crash`, `graphintegrity`, `graphschema`, `hydration`,
 `lease`, `recovery`, `swmr`, and `tracer`. The workspace directory becomes the fixture's
 first argument, exactly as in a test — and for the fixtures whose first argument
-is a database directory (`checkpoint`, `creation`, `graphintegrity`, `graphschema`, `lease`,
+is a database directory (`checkpoint`, `creation`, `graphintegrity`, `graphschema`, `hydration`, `lease`,
 `recovery`, `swmr`, `tracer`), the first argument is `<workspace>/database`,
 which does not exist
 yet, because open creates the database directory (see the directory contract
@@ -46,7 +46,10 @@ below). The crash fixture is the exception: it takes the workspace root and
 creates its own case directories under it. The task clears the workspace
 before every run. The
 task prints the fixture's `key=value` output and fails on a nonzero exit code
-or a missing `scenario.ok=true` marker.
+or a missing `scenario.ok=true` marker. Compiler errors in a fixture scenario
+name the generated copy under `build/fixture-run/fixture/classes-sources/<fixture>/…`,
+not the inline text block: open that file to locate the reported line, then
+edit the matching method in the suite's `*FixtureSources` class.
 
 ## Technique
 

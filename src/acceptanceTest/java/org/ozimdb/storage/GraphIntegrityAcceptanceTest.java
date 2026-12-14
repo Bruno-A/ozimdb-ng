@@ -192,6 +192,16 @@ class GraphIntegrityAcceptanceTest {
         });
     }
 
+    @Test
+    void recordComponentContainersObservePopulatedShells() {
+        Map<IntegrityMode, ModulePathProcess.Result> results = run("recordset");
+        IntegrityModes.each(results, (mode, result) -> {
+            assertEquals("2", result.property("recordset.size"));
+            assertEquals("a,b", result.property("recordset.names"),
+                    "A record component set of value-equal POJOs hydrates populated, not collapsed");
+        });
+    }
+
     private Map<IntegrityMode, ModulePathProcess.Result> run(String scenario) {
         Path database = workspace.resolve(scenario).resolve("database");
         Map<IntegrityMode, ModulePathProcess.Result> results = ApplicationFixtureModes.runAll(

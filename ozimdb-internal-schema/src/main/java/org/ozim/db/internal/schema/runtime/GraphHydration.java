@@ -38,9 +38,12 @@ import org.ozim.db.api.schema.SchemaType;
  * sets, intermediate value types, durable reference targets, and the cycle
  * policy against the current construction strategy) before any constructor
  * runs, all POJO shells are constructed and registered in the identity map,
- * records are then constructed lazily through their exact canonical
- * constructors (a record may reference an already-allocated POJO shell, so
- * POJO-broken cycles close), and POJO fields are filled last. Shared
+ * POJO fields are filled in reverse discovery order (records referenced from
+ * a POJO construct lazily during that fill, so POJO-broken cycles close),
+ * and every remaining record is constructed through its exact canonical
+ * constructor only after all shells are populated, so a record component
+ * container keyed by value equality over POJO shells observes populated
+ * instances instead of collapsing on their empty state. Shared
  * references resolve to one instance by OID and POJO cycles close; instances
  * the reading transaction already cached for an OID are reused and never
  * reconstructed. Structural containers are rebuilt as {@code ArrayList},
@@ -85,17 +88,21 @@ final class GraphHydration {
             state.identity.put(oid, SchemaRuntime.instantiate(
                     state.bindings.get(oid).type(), object.classId()));
         }
-        for (Oid oid : state.recordOids) {
-            constructRecord(oid, state);
-        }
-        // Fill in reverse discovery order so referenced shells are populated
-        // before a referrer materializes sets or map keys around them; cycle
+        // Fill POJOs before constructing the remaining records, in reverse
+        // discovery order, so referenced shells are populated before a
+        // referrer materializes sets or map keys around them; cycle
         // back-references still resolve because every shell already exists.
+        // A record referenced from a POJO is constructed lazily during the
+        // fill; records not reached that way are constructed afterwards,
+        // with every shell already populated.
         for (int index = state.pojoOids.size() - 1; index >= 0; index--) {
             Oid oid = state.pojoOids.get(index);
             if (!state.preexisting.contains(oid)) {
                 fillPojo(oid, state);
             }
+        }
+        for (Oid oid : state.recordOids) {
+            constructRecord(oid, state);
         }
         return new HydratedGraph(state.identity.get(root), state.identity);
     }

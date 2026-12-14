@@ -55,6 +55,10 @@ signature implements when the link is not obvious.
   decision.
 - Library modules declare no `opens`. Opening is mediated by the API and belongs
   to the application's descriptor.
+- A production source approaching the 700-line ceiling is split by
+  responsibility in the same change that would push it past roughly 600
+  lines (extract a collaborator), not trimmed after the layout check fails
+  at the gate: the extraction is design work and reads better unhurried.
 
 ## Tests
 
