@@ -168,7 +168,7 @@ class ComparatorIndexAcceptanceTest {
         assertEquals("c", result.property("idx.indexNe"), result.output());
         assertEquals("op=scan;used=;fallback=unsupported-predicate;residual=true", result.property("idx.indexNePlan"), result.output());
         assertEquals("a,d,e", result.property("idx.indexOr"), result.output());
-        assertEquals("op=scan;used=;fallback=unsupported-predicate;residual=true", result.property("idx.indexOrPlan"), result.output());
+        assertEquals("op=scan;used=;fallback=no-index,incomplete-or;residual=true", result.property("idx.indexOrPlan"), result.output());
         assertEquals("2", result.property("idx.abortedDefineId"), result.output());
         assertEquals("1", result.property("idx.catalogAfterAbort"), result.output());
         assertEquals("", result.property("idx.abortedRowAbsent"), result.output());

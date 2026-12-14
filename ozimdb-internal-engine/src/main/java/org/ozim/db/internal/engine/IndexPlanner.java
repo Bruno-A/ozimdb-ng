@@ -2,38 +2,40 @@ package org.ozim.db.internal.engine;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.index.IndexDescriptor;
 import org.ozim.db.api.index.IndexKind;
-import java.util.function.Function;
+import org.ozim.db.api.index.TokenizerId;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
-import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaType;
 
 /**
- * The deterministic single-field planner of ticket 20.
+ * The deterministic planner of tickets 20–21.
  *
- * <p>Candidate narrowing follows the Query Planner Contract's algebra restricted
- * to its single-field slice: conjuncts of the top-level {@code AND} contribute
- * the intersection of their candidate sets, an applicable single-field ordered
- * index probes its logical entries (null as a first-class key state, present
- * values in fixed comparator order, OID tie-break), and every other conjunct —
- * {@code ne}, {@code NOT}, {@code OR}, full text, or a leaf with no matching
- * index — contributes the full row set as a recorded scan fallback. Every
- * candidate set is a superset of the rows where its leaf is {@code TRUE}, and
- * the exact residual predicate still runs over the candidates, so indexed and
- * scan execution return identical rows under three-valued logic. Duplicate
- * logical indexes all participate and are recorded in ascending Index ID
- * order. Composite probes, complete-{@code OR} unions, and safe normalization
- * arrive with ticket 21; this planner never narrows through them.</p>
+ * <p>Candidate narrowing follows the Query Planner Contract's algebra with no
+ * statistics: an applicable leaf probes a single-field, leading composite, or
+ * matching-tokenizer full-text index; {@code AND} intersects its conjuncts
+ * (a composite probe first consumes a contiguous leading equality/null prefix
+ * plus at most one following range, every duplicate usable index of the chosen
+ * shape participating); {@code OR} unions only when every branch is complete,
+ * otherwise it contributes the full row set; {@code NOT} contributes the full
+ * row set except for the safe normalization below (double negation and
+ * null-test inversion), which the planner owns — normalization rewrites a
+ * private copy for candidate generation only, the original predicate remains
+ * the exact residual. Proven contradictions (see {@link PlannerContradictions})
+ * are the empty candidate set. Every candidate set is a superset of the rows
+ * where its predicate is {@code TRUE}, the exact three-valued residual still
+ * runs over the candidates, and a descriptor that is absent from the pinned
+ * catalog or whose fields are absent or ineligible in the pinned descriptor
+ * is never probed, so pending and stale definitions fall back to scan.</p>
  */
 final class IndexPlanner {
 
@@ -51,160 +53,425 @@ final class IndexPlanner {
             BoundPredicate predicate,
             Map<Oid, IRObject> rows,
             List<IndexDescriptor> indexes) {
-        Set<String> fallbacks = new LinkedHashSet<>();
         if (predicate == null) {
-            fallbacks.add("no-predicate");
+            LinkedHashSet<String> fallbacks = new LinkedHashSet<>(List.of("no-predicate"));
             return new Plan(new TreeSet<>(rows.keySet()), List.of(), List.copyOf(fallbacks), "scan");
         }
-        List<BoundPredicate> conjuncts = new ArrayList<>();
-        flattenAnd(predicate, conjuncts);
-        Map<org.ozim.db.api.index.IndexId, List<Map.Entry<Oid, IRValue>>> entriesByIndex = new HashMap<>();
-        Set<Oid> candidates = null;
-        TreeSet<Long> used = new TreeSet<>();
-        int usable = 0;
-        for (BoundPredicate conjunct : conjuncts) {
-            Probe probe = probe(conjunct, root, fieldTypeOf, rows, indexes, entriesByIndex, used);
-            if (probe == null) {
-                fallbacks.add(fallbackReason(conjunct));
-                continue;
+        Evaluator evaluator = new Evaluator(root, fieldTypeOf, rows, indexes);
+        Result result = evaluator.evaluate(normalize(predicate));
+        return new Plan(
+                result.candidates(), List.copyOf(result.used()), List.copyOf(result.fallbacks()), result.operation());
+    }
+
+    /**
+     * Safe normalization for candidate generation only: double negation is
+     * removed and {@code NOT(isNull)} / {@code NOT(isNotNull)} invert. No
+     * De Morgan expansion and no {@code P OR NOT P} simplification is applied.
+     */
+    static BoundPredicate normalize(BoundPredicate predicate) {
+        if (predicate instanceof BoundPredicate.Not not) {
+            BoundPredicate operand = not.operand();
+            if (operand instanceof BoundPredicate.Not inner) {
+                return normalize(inner.operand());
             }
-            usable++;
+            if (operand instanceof BoundPredicate.NullTest nullTest) {
+                return new BoundPredicate.NullTest(nullTest.fieldId(), !nullTest.expectNull());
+            }
+            return new BoundPredicate.Not(normalize(operand));
+        }
+        if (predicate instanceof BoundPredicate.Junction junction) {
+            return new BoundPredicate.Junction(
+                    normalize(junction.left()), normalize(junction.right()), junction.and());
+        }
+        return predicate;
+    }
+
+    private record Result(Set<Oid> candidates, boolean complete, TreeSet<Long> used,
+            LinkedHashSet<String> fallbacks, String operation) {
+
+        static Result scan(TreeSet<Oid> all, String reason) {
+            return new Result(
+                    new TreeSet<>(all), false, new TreeSet<>(),
+                    new LinkedHashSet<>(List.of(reason)), "scan");
+        }
+
+        static Result exact(Set<Oid> candidates, TreeSet<Long> used, String operation) {
+            return new Result(new TreeSet<>(candidates), true, used, new LinkedHashSet<>(), operation);
+        }
+
+        static Result contradiction() {
+            return new Result(
+                    new TreeSet<>(), true, new TreeSet<>(),
+                    new LinkedHashSet<>(List.of("contradiction")), "empty");
+        }
+    }
+
+    private record CompositeProbe(Set<Integer> consumed, Set<Oid> candidates) {
+    }
+
+    private static final class Evaluator {
+        private final ClassId root;
+        private final Function<FieldId, SchemaType> fieldTypeOf;
+        private final Map<Oid, IRObject> rows;
+        private final List<IndexDescriptor> indexes;
+        private final TreeSet<Oid> all;
+
+        Evaluator(
+                ClassId root,
+                Function<FieldId, SchemaType> fieldTypeOf,
+                Map<Oid, IRObject> rows,
+                List<IndexDescriptor> indexes) {
+            this.root = root;
+            this.fieldTypeOf = fieldTypeOf;
+            this.rows = rows;
+            this.indexes = indexes.stream()
+                    .sorted(Comparator.comparingLong(descriptor -> descriptor.indexId().value()))
+                    .toList();
+            this.all = new TreeSet<>(rows.keySet());
+        }
+
+        Result evaluate(BoundPredicate node) {
+            if (node instanceof BoundPredicate.Comparison comparison) {
+                return evaluateComparison(comparison);
+            }
+            if (node instanceof BoundPredicate.NullTest nullTest) {
+                return evaluateNullTest(nullTest);
+            }
+            if (node instanceof BoundPredicate.FullText fullText) {
+                return evaluateFullText(fullText);
+            }
+            if (node instanceof BoundPredicate.Not) {
+                return Result.scan(all, "unsupported-predicate");
+            }
+            if (node instanceof BoundPredicate.Junction junction) {
+                return junction.and() ? evaluateAnd(junction) : evaluateOr(junction);
+            }
+            throw new IllegalStateException("Unknown bound predicate: " + node);
+        }
+
+        private Result evaluateAnd(BoundPredicate.Junction junction) {
+            List<BoundPredicate> conjuncts = new ArrayList<>();
+            flatten(junction, true, conjuncts);
+            if (PlannerContradictions.isContradiction(conjuncts)) {
+                return Result.contradiction();
+            }
+            Set<Oid> candidates = null;
+            TreeSet<Long> used = new TreeSet<>();
+            LinkedHashSet<String> fallbacks = new LinkedHashSet<>();
+            boolean[] covered = new boolean[conjuncts.size()];
+            boolean anyComposite = false;
+            for (IndexDescriptor descriptor : indexes) {
+                if (descriptor.kind() != IndexKind.COMPOSITE || !descriptor.classId().equals(root)) {
+                    continue;
+                }
+                if (!compositeTypesUsable(descriptor)) {
+                    continue;
+                }
+                CompositeProbe probe = compositeProbe(descriptor, conjuncts);
+                if (probe == null) {
+                    continue;
+                }
+                anyComposite = true;
+                used.add(descriptor.indexId().value());
+                for (int index : probe.consumed()) {
+                    covered[index] = true;
+                }
+                candidates = intersect(candidates, probe.candidates());
+            }
+            boolean complete = true;
+            for (int index = 0; index < conjuncts.size(); index++) {
+                if (covered[index]) {
+                    continue;
+                }
+                Result child = evaluate(conjuncts.get(index));
+                used.addAll(child.used());
+                fallbacks.addAll(child.fallbacks());
+                candidates = intersect(candidates, child.candidates());
+                if (!child.complete()) {
+                    complete = false;
+                }
+            }
             if (candidates == null) {
-                candidates = new TreeSet<>(probe.oids());
+                candidates = new TreeSet<>(all);
+            }
+            String operation;
+            if (used.isEmpty()) {
+                operation = "scan";
+            } else if (anyComposite && allCovered(covered)) {
+                operation = "composite-probe";
             } else {
-                candidates.retainAll(probe.oids());
+                operation = "index-intersection";
             }
+            return new Result(new TreeSet<>(candidates), complete, used, fallbacks, operation);
         }
-        if (candidates == null) {
-            return new Plan(new TreeSet<>(rows.keySet()), List.of(), List.copyOf(fallbacks), "scan");
+
+        private Result evaluateOr(BoundPredicate.Junction junction) {
+            List<BoundPredicate> branches = new ArrayList<>();
+            flatten(junction, false, branches);
+            List<Result> children = new ArrayList<>(branches.size());
+            for (BoundPredicate branch : branches) {
+                children.add(evaluate(branch));
+            }
+            LinkedHashSet<String> fallbacks = new LinkedHashSet<>();
+            for (Result child : children) {
+                fallbacks.addAll(child.fallbacks());
+            }
+            if (children.stream().anyMatch(child -> !child.complete())) {
+                fallbacks.add("incomplete-or");
+                return new Result(new TreeSet<>(all), false, new TreeSet<>(), fallbacks, "scan");
+            }
+            TreeSet<Oid> union = new TreeSet<>();
+            TreeSet<Long> used = new TreeSet<>();
+            for (Result child : children) {
+                union.addAll(child.candidates());
+                used.addAll(child.used());
+            }
+            return new Result(union, true, used, fallbacks, "index-union");
         }
-        String operation = usable == 1 && conjuncts.size() == 1 ? "index-probe" : "index-intersection";
-        return new Plan(candidates, List.copyOf(used), List.copyOf(fallbacks), operation);
-    }
 
-    private record Probe(Set<Oid> oids) {
-    }
-
-    private static void flattenAnd(BoundPredicate predicate, List<BoundPredicate> conjuncts) {
-        if (predicate instanceof BoundPredicate.Junction junction && junction.and()) {
-            flattenAnd(junction.left(), conjuncts);
-            flattenAnd(junction.right(), conjuncts);
-        } else {
-            conjuncts.add(predicate);
-        }
-    }
-
-    private static Probe probe(
-            BoundPredicate conjunct,
-            ClassId root,
-            Function<FieldId, SchemaType> fieldTypeOf,
-            Map<Oid, IRObject> rows,
-            List<IndexDescriptor> indexes,
-            Map<org.ozim.db.api.index.IndexId, List<Map.Entry<Oid, IRValue>>> entriesByIndex,
-            TreeSet<Long> used) {
-        FieldId fieldId;
-        SchemaType type;
-        if (conjunct instanceof BoundPredicate.Comparison comparison) {
+        private Result evaluateComparison(BoundPredicate.Comparison comparison) {
             if (comparison.operator().equals("ne")) {
-                return null;
+                return Result.scan(all, "unsupported-predicate");
             }
-            fieldId = comparison.fieldId();
-            type = comparison.type();
-        } else if (conjunct instanceof BoundPredicate.NullTest nullTest) {
-            fieldId = nullTest.fieldId();
-            type = fieldTypeOf.apply(fieldId);
-            if (type == null) {
-                return null;
+            List<IndexDescriptor> singles = matchingSingle(comparison.fieldId());
+            if (!singles.isEmpty()) {
+                Result probed = probeLeaf(comparison, singles, "index-probe");
+                if (probed != null) {
+                    return probed;
+                }
             }
-        } else {
-            return null;
-        }
-        List<IndexDescriptor> matching = new ArrayList<>();
-        for (IndexDescriptor candidate : indexes) {
-            if (candidate.kind() == IndexKind.SINGLE_FIELD
-                    && candidate.classId().equals(root)
-                    && candidate.fieldIds().size() == 1
-                    && candidate.fieldIds().get(0).equals(fieldId)) {
-                matching.add(candidate);
-            }
-        }
-        if (matching.isEmpty()) {
-            return null;
-        }
-        try {
-            Set<Oid> union = new TreeSet<>();
-            for (IndexDescriptor index : matching) {
-                List<Map.Entry<Oid, IRValue>> entries = entriesByIndex.computeIfAbsent(
-                        index.indexId(), id -> buildEntries(index, type, rows));
-                used.add(index.indexId().value());
-                for (Map.Entry<Oid, IRValue> entry : entries) {
-                    if (matches(conjunct, type, entry.getValue())) {
-                        union.add(entry.getKey());
+            if (comparison.operator().equals("eq")) {
+                List<IndexDescriptor> composites = matchingCompositeFirst(comparison.fieldId());
+                if (!composites.isEmpty()) {
+                    Result probed = probeLeaf(comparison, composites, "composite-probe");
+                    if (probed != null) {
+                        return probed;
                     }
                 }
             }
-            return new Probe(union);
-        } catch (RuntimeException failure) {
-            return null;
+            return Result.scan(all, leafFallbackReason(comparison.fieldId()));
         }
-    }
 
-    private static String fallbackReason(BoundPredicate conjunct) {
-        if (conjunct instanceof BoundPredicate.Comparison comparison) {
-            return comparison.operator().equals("ne") ? "unsupported-predicate" : "no-index";
+        private Result evaluateNullTest(BoundPredicate.NullTest nullTest) {
+            List<IndexDescriptor> singles = matchingSingle(nullTest.fieldId());
+            if (!singles.isEmpty()) {
+                Result probed = probeLeaf(nullTest, singles, "index-probe");
+                if (probed != null) {
+                    return probed;
+                }
+            }
+            List<IndexDescriptor> composites = matchingCompositeFirst(nullTest.fieldId());
+            if (!composites.isEmpty()) {
+                Result probed = probeLeaf(nullTest, composites, "composite-probe");
+                if (probed != null) {
+                    return probed;
+                }
+            }
+            return Result.scan(all, leafFallbackReason(nullTest.fieldId()));
         }
-        if (conjunct instanceof BoundPredicate.NullTest) {
+
+        private Result evaluateFullText(BoundPredicate.FullText fullText) {
+            TokenizerId queryTokenizer;
+            try {
+                queryTokenizer = fullText.tokenizer().id();
+            } catch (RuntimeException failure) {
+                return Result.scan(all, "tokenizer-mismatch");
+            }
+            if (queryTokenizer == null) {
+                return Result.scan(all, "tokenizer-mismatch");
+            }
+            List<IndexDescriptor> usable = new ArrayList<>();
+            boolean anyOnField = false;
+            boolean anyMatchingTokenizer = false;
+            for (IndexDescriptor descriptor : indexes) {
+                if (descriptor.kind() != IndexKind.FULL_TEXT
+                        || !descriptor.classId().equals(root)
+                        || descriptor.fieldIds().isEmpty()
+                        || !descriptor.fieldIds().get(0).equals(fullText.fieldId())) {
+                    continue;
+                }
+                anyOnField = true;
+                if (queryTokenizer.equals(descriptor.tokenizerId())) {
+                    anyMatchingTokenizer = true;
+                    if (fieldTypeOf.apply(fullText.fieldId()) == SchemaType.SimpleType.STRING) {
+                        usable.add(descriptor);
+                    }
+                }
+            }
+            if (!usable.isEmpty()) {
+                Result probed = probeLeaf(fullText, usable, "fulltext-probe");
+                if (probed != null) {
+                    return probed;
+                }
+                return Result.scan(all, "tokenizer-mismatch");
+            }
+            if (anyMatchingTokenizer) {
+                return Result.scan(all, "pending-index");
+            }
+            if (anyOnField) {
+                return Result.scan(all, "tokenizer-mismatch");
+            }
+            return Result.scan(all, "no-index");
+        }
+
+        private Result probeLeaf(
+                BoundPredicate leaf, List<IndexDescriptor> descriptors, String operation) {
+            try {
+                TreeSet<Oid> candidates = new TreeSet<>();
+                for (Map.Entry<Oid, IRObject> row : rows.entrySet()) {
+                    if (ThreeValuedLogic.evaluate(leaf, row.getValue()) == ThreeValuedLogic.Tri.TRUE) {
+                        candidates.add(row.getKey());
+                    }
+                }
+                TreeSet<Long> used = new TreeSet<>();
+                for (IndexDescriptor descriptor : descriptors) {
+                    used.add(descriptor.indexId().value());
+                }
+                return Result.exact(candidates, used, operation);
+            } catch (RuntimeException failure) {
+                return null;
+            }
+        }
+
+        private CompositeProbe compositeProbe(
+                IndexDescriptor descriptor, List<BoundPredicate> conjuncts) {
+            Set<Integer> consumed = new LinkedHashSet<>();
+            int defining = 0;
+            for (FieldId fieldId : descriptor.fieldIds()) {
+                boolean hasEquality = false;
+                boolean hasRange = false;
+                boolean hasNull = false;
+                List<Integer> ordinary = new ArrayList<>();
+                for (int index = 0; index < conjuncts.size(); index++) {
+                    BoundPredicate conjunct = conjuncts.get(index);
+                    if (conjunct instanceof BoundPredicate.Comparison comparison
+                            && comparison.fieldId().equals(fieldId)) {
+                        ordinary.add(index);
+                        if (comparison.operator().equals("eq")) {
+                            hasEquality = true;
+                        } else if (!comparison.operator().equals("ne")) {
+                            hasRange = true;
+                        }
+                    } else if (conjunct instanceof BoundPredicate.NullTest nullTest
+                            && nullTest.fieldId().equals(fieldId)) {
+                        ordinary.add(index);
+                        hasNull = true;
+                    }
+                }
+                if (hasEquality || hasNull) {
+                    defining++;
+                    consumed.addAll(ordinary);
+                    continue;
+                }
+                if (hasRange) {
+                    if (defining == 0) {
+                        return null;
+                    }
+                    consumed.addAll(ordinary);
+                    break;
+                }
+                break;
+            }
+            if (defining == 0 || consumed.isEmpty()) {
+                return null;
+            }
+            try {
+                TreeSet<Oid> candidates = new TreeSet<>();
+                for (Map.Entry<Oid, IRObject> row : rows.entrySet()) {
+                    boolean matches = true;
+                    for (int index : consumed) {
+                        if (ThreeValuedLogic.evaluate(conjuncts.get(index), row.getValue())
+                                != ThreeValuedLogic.Tri.TRUE) {
+                            matches = false;
+                            break;
+                        }
+                    }
+                    if (matches) {
+                        candidates.add(row.getKey());
+                    }
+                }
+                return new CompositeProbe(consumed, candidates);
+            } catch (RuntimeException failure) {
+                return null;
+            }
+        }
+
+        private boolean compositeTypesUsable(IndexDescriptor descriptor) {
+            if (descriptor.fieldIds().size() < 2) {
+                return false;
+            }
+            for (FieldId fieldId : descriptor.fieldIds()) {
+                SchemaType type = fieldTypeOf.apply(fieldId);
+                if (type == null || !PersistedComparators.isOrderedEligible(type)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private List<IndexDescriptor> matchingSingle(FieldId fieldId) {
+            List<IndexDescriptor> matching = new ArrayList<>();
+            for (IndexDescriptor descriptor : indexes) {
+                if (descriptor.kind() == IndexKind.SINGLE_FIELD
+                        && descriptor.classId().equals(root)
+                        && descriptor.fieldIds().size() == 1
+                        && descriptor.fieldIds().get(0).equals(fieldId)) {
+                    matching.add(descriptor);
+                }
+            }
+            return matching;
+        }
+
+        private List<IndexDescriptor> matchingCompositeFirst(FieldId fieldId) {
+            List<IndexDescriptor> matching = new ArrayList<>();
+            for (IndexDescriptor descriptor : indexes) {
+                if (descriptor.kind() == IndexKind.COMPOSITE
+                        && descriptor.classId().equals(root)
+                        && !descriptor.fieldIds().isEmpty()
+                        && descriptor.fieldIds().get(0).equals(fieldId)
+                        && compositeTypesUsable(descriptor)) {
+                    matching.add(descriptor);
+                }
+            }
+            return matching;
+        }
+
+        private String leafFallbackReason(FieldId fieldId) {
+            for (IndexDescriptor descriptor : indexes) {
+                if (descriptor.kind() == IndexKind.COMPOSITE
+                        && descriptor.classId().equals(root)
+                        && descriptor.fieldIds().contains(fieldId)) {
+                    return "unsupported-composite";
+                }
+            }
             return "no-index";
         }
-        return "unsupported-predicate";
-    }
 
-    private static List<Map.Entry<Oid, IRValue>> buildEntries(
-            IndexDescriptor index, SchemaType type, Map<Oid, IRObject> rows) {
-        FieldId fieldId = index.fieldIds().get(0);
-        List<Map.Entry<Oid, IRValue>> entries = new ArrayList<>(rows.size());
-        for (Map.Entry<Oid, IRObject> row : rows.entrySet()) {
-            entries.add(Map.entry(row.getKey(), ThreeValuedLogic.fieldValue(row.getValue(), fieldId)));
-        }
-        entries.sort(entryComparator(type));
-        return entries;
-    }
-
-    private static Comparator<Map.Entry<Oid, IRValue>> entryComparator(SchemaType type) {
-        return (left, right) -> {
-            boolean leftNull = left.getValue() instanceof IRValue.NullValue;
-            boolean rightNull = right.getValue() instanceof IRValue.NullValue;
-            if (leftNull && rightNull) {
-                return left.getKey().compareTo(right.getKey());
+        private static void flatten(
+                BoundPredicate predicate, boolean and, List<BoundPredicate> out) {
+            if (predicate instanceof BoundPredicate.Junction junction && junction.and() == and) {
+                flatten(junction.left(), and, out);
+                flatten(junction.right(), and, out);
+            } else {
+                out.add(predicate);
             }
-            if (leftNull) {
-                return -1;
-            }
-            if (rightNull) {
-                return 1;
-            }
-            int byValue = PersistedComparators.compare(type, left.getValue(), right.getValue());
-            return byValue != 0 ? byValue : left.getKey().compareTo(right.getKey());
-        };
-    }
-
-    private static boolean matches(BoundPredicate conjunct, SchemaType type, IRValue stored) {
-        if (conjunct instanceof BoundPredicate.NullTest nullTest) {
-            boolean isNull = stored instanceof IRValue.NullValue;
-            return isNull == nullTest.expectNull();
         }
-        BoundPredicate.Comparison comparison = (BoundPredicate.Comparison) conjunct;
-        if (stored instanceof IRValue.NullValue) {
-            return false;
-        }
-        return switch (comparison.operator()) {
-            case "eq" -> PersistedComparators.persistedEquals(type, stored, comparison.operand());
-            case "gt" -> PersistedComparators.compare(type, stored, comparison.operand()) > 0;
-            case "ge" -> PersistedComparators.compare(type, stored, comparison.operand()) >= 0;
-            case "lt" -> PersistedComparators.compare(type, stored, comparison.operand()) < 0;
-            case "le" -> PersistedComparators.compare(type, stored, comparison.operand()) <= 0;
-            default -> false;
-        };
-    }
 
+        private static Set<Oid> intersect(Set<Oid> candidates, Set<Oid> next) {
+            if (candidates == null) {
+                return new TreeSet<>(next);
+            }
+            candidates.retainAll(next);
+            return candidates;
+        }
+
+        private static boolean allCovered(boolean[] covered) {
+            for (boolean value : covered) {
+                if (!value) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
 }

@@ -24,10 +24,11 @@ import org.ozim.db.internal.storage.seam.QueryPlanInjection;
  * bind eagerly against that generation; {@code list()} scans the captured snapshot (or, for a
  * write transaction, the live private overlay), evaluates the bound predicate with exact
  * three-valued logic over persisted values — never invoking a Java accessor — then sorts,
- * paginates, and hydrates only the selected page. Single-field indexes narrow candidates
- * through the ticket-20 planner over the catalog captured at construction; the exact
- * residual predicate still runs over every candidate, so indexed and scan execution
- * return identical rows.</p>
+ * paginates, and hydrates only the selected page. The deterministic planner narrows
+ * candidates through the catalog captured at construction (single-field, composite
+ * leading-prefix, and matching-tokenizer full-text probes, with recorded scan
+ * fallbacks); the exact residual predicate still runs over every candidate, so
+ * indexed and scan execution return identical rows.</p>
  */
 final class EngineQuery<T> implements Query<T> {
 
