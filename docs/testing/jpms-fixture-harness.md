@@ -65,6 +65,10 @@ edit the matching method in the suite's `*FixtureSources` class.
   the build wires to the Java 17 toolchain launcher.
 - Fixtures report through `key=value` lines on stdout. Assert properties, not
   whole transcripts, so a fixture may print more without breaking a test.
+  Fixture stdout reaches the failure message only when the fixture crashes
+  (exit-code dump): to debug a wrong property on a succeeding fixture, throw
+  from the `Main` with the diagnostic in the message, or assert probe
+  properties — ticket 16 lost several rounds to invisible property output.
 - Simulate Windows with `-Dos.name="Windows 11"` on the child JVM. The runtime
   file system stays native, so "the directory was not created" remains a real
   assertion rather than a mock.

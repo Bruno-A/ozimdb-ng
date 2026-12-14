@@ -41,6 +41,10 @@ signature implements when the link is not obvious.
 - A handle that failed definitively re-reports that same definitive cause and
   never reports the code reserved for a closed handle; a poisoned handle keeps
   the original failure as the cause of every later blocked operation.
+- Validate-then-stage: in registration and commit flows, every check that can
+  reject the batch runs before any part of it is staged, so a late failure
+  cannot publish a partial batch (ticket 16's retained-path check originally
+  ran interleaved with staging and broke multi-class atomicity).
 
 ## Modules
 
@@ -61,6 +65,9 @@ signature implements when the link is not obvious.
   at the gate: the extraction is design work and reads better unhurried.
   Count the lines of any touched source past roughly 600 in the slice that
   grows it — ticket 15 pushed one to 750 before the extraction landed.
+  Enumerate the touched production sources from the diff, bridge files
+  included: ticket 16 counted the schema/engine files it split and missed
+  `ApiInternals` (686 lines before its bridges grew it past the ceiling).
 
 ## Tests
 
@@ -71,7 +78,10 @@ signature implements when the link is not obvious.
 - Derive negative cases from the governed decisions' normative sentences
   (must-not, only-when, never), not only from the ticket's checklist bullets:
   ticket 15's spec review found cross-wired record pairing and
-  dispatch-locality gaps that checklist-derived tests missed.
+  dispatch-locality gaps that checklist-derived tests missed. Enumerate the
+  matrix rows against the classification inputs, especially where flattening
+  or canonicalisation erases the distinguishing evidence: ticket 16's spec
+  review found hierarchy field moves invisible in flattened descriptors.
 - A change touching hydration, capture, or accessor resolution runs
   `NamedModuleHydrationAcceptanceTest` and `ModuleOpeningAcceptanceTest`
   targeted in the same slice: classpath suites cannot see JPMS opening
@@ -80,6 +90,16 @@ signature implements when the link is not obvious.
 - A change to a seam or fault-vocabulary type updates every pinned contract list
   that names it (exact enum or set assertions in the acceptance suites) in the
   same change, and runs the owning package's suite before the full gate.
+- A change that alters which error code a scenario surfaces searches the
+  acceptance suites for pinned assertions by property key
+  (`result.property("...")` expecting the old code) and runs those suites
+  targeted: ticket 16's gate found two stale `SCHEMA_VERSION_CONFLICT` pins
+  (adapter version, tracer drift) that targeted runs had not covered.
+- A targeted run proves it ran the intended suite: with several `--tests`
+  patterns the build passes if any one matches, so a wrong-package pattern
+  silently runs nothing (ticket 16's layout run named `org.ozimdb.storage`
+  while the test lives in `org.ozimdb.buildsupport`). Take the fully-qualified
+  name from the file path and check the results XML test count is non-zero.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
 - A rule enforced at one layer (codec encode/decode, registration-time static
