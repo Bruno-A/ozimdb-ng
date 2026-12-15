@@ -24,3 +24,4 @@
 | --- | --- |
 | Each claimed Linux x86-64 runtime/filesystem/device profile has a complete environment | `QualifiedEvidenceAcceptanceTest` (pin fields established for every field, environment manifest qualification fields non-blank, verifier fail-closed on missing trials) |
 | tmpfs, network filesystems, removable storage, unqualified virtual storage | `QualifiedEvidenceAcceptanceTest` (unsupported list named in the profile pin, including windows-strict-durable and podman-container-rig) |
+| Every applicable integrated real-platform matrix cell has at least three independent power-loss or qualified VM-snapshot trials | `./gradlew qualifiedAcceptance` at frozen revision `0f41d92` (exit 0, status qualified, gaps empty, 369 valid trials over 123 cells), `QualifiedEvidenceAcceptanceTest` |
