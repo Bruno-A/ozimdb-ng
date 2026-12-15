@@ -75,6 +75,11 @@ for passes:
   and really opens a database. On a real Windows host the directory
   synchronization that open needs is exactly what Windows cannot provide, so
   that method remains a Linux-host proof and is not selected on Windows.
+- Suites whose fixtures really open a database are not selected on Windows:
+  the integrity-extension suite (its log-fixture child JVMs create real
+  databases) and the one builder test that calls `open()` (selected by
+  method everywhere else; on Windows the platform preflight fires before
+  provider resolution, so its Linux expectation cannot hold there).
 - The read-only offline suites are not selected on Windows. Their fixtures
   create source databases through strict durable open, so on a real Windows
   host they would fail at fixture creation, before reaching the offline

@@ -51,7 +51,10 @@ jobs:
   # Linux-host proof). Suites that create databases, drive the durable
   # storage seam, or create offline sources through strict open are excluded
   # here; on a real Windows host they would fail at fixture creation, before
-  # reaching the behaviour they name. Running them on Windows needs sources
+  # reaching the behaviour they name. That includes the one builder test that
+  # calls open() (selected by method everywhere else) and the integrity
+  # extension suite, whose fixtures create real databases. Running them on
+  # Windows needs sources
   # built from bytes without a durable open; until that exists, the read-only
   # offline behaviour is proven on Linux under a faked os.name (tickets
   # 24-26) and no real-Windows offline claim is made. See
@@ -79,7 +82,11 @@ jobs:
         run: >-
           .\gradlew.bat acceptanceTest
           --tests "org.ozimdb.api.ConfigModuleOpeningPolicyAcceptanceTest"
-          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest.everyConfigurationMethodReturnsAnIndependentBuilder"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest.nullAndNegativeBuilderArgumentsAreRejected"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest.duplicateAdapterAndTokenizerIdsUseConfigurationCodes"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest.invalidExtensionMetadataIsRejectedBeforeOpen"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest.registriesAreSnapshottedAndUnmodifiable"
           --tests "org.ozimdb.api.ExceptionCategoryAcceptanceTest"
           --tests "org.ozimdb.api.IdentifierValidationTest"
           --tests "org.ozimdb.api.PackageDocumentationAcceptanceTest"
@@ -95,7 +102,6 @@ jobs:
           --tests "org.ozimdb.storage.SchemaTypeScalarVectorAcceptanceTest"
           --tests "org.ozimdb.storage.SchemaDefinePayloadAcceptanceTest"
           --tests "org.ozimdb.storage.ObjectPayloadAcceptanceTest"
-          --tests "org.ozimdb.storage.IntegrityExtensionAcceptanceTest"
           --tests "org.ozimdb.jpms.WindowsPreflightAcceptanceTest.windowsStrictOpenFailsWithDurabilityUnsupportedBeforeAnySideEffect"
           --tests "org.ozimdb.jpms.WindowsPreflightAcceptanceTest.thePlatformPreflightRunsBeforeTheProviderIsResolved"
 

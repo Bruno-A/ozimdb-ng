@@ -1,5 +1,6 @@
 package org.ozimdb.buildsupport;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -41,10 +42,16 @@ class CiAcceptanceGuardrailTest {
                 "org.ozim.db.api.query.QueryConstructionAcceptanceTest",
                 "org.ozim.db.api.schema.SchemaCatalogContractAcceptanceTest",
                 "org.ozimdb.storage.ScalarValueVectorAcceptanceTest",
-                "org.ozimdb.storage.SchemaDefinePayloadAcceptanceTest",
-                "org.ozimdb.storage.IntegrityExtensionAcceptanceTest")) {
+                "org.ozimdb.storage.SchemaDefinePayloadAcceptanceTest")) {
             assertTrue(content.contains(suite), "Windows CI must run " + suite);
         }
+        // Suites (or methods) whose fixtures really open a database cannot run
+        // on Windows: strict durable open is excluded there by design, so they
+        // stay Linux proofs and must not be selected.
+        assertFalse(content.contains("IntegrityExtensionAcceptanceTest"),
+                "Windows CI must not select the durable-open integrity fixtures");
+        assertFalse(content.contains("defaultsAreImmutableAndOpenPerformsNoIo"),
+                "Windows CI must not select the builder test that calls open()");
         // Durable open/export/restore prove fail-fast on the real Windows host.
         assertTrue(content.contains(
                         "WindowsPreflightAcceptanceTest.windowsStrictOpenFailsWithDurabilityUnsupportedBeforeAnySideEffect"),
