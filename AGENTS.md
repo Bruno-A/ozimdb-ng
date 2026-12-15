@@ -32,6 +32,10 @@ Production modules live at the repository root, one directory per module (`ozimd
 
 Acceptance fixtures, the named-module harness, and test-side seam hooks: `docs/testing/jpms-fixture-harness.md` — read before adding or changing fixture scenarios, inline fixture sources, or harness/seam hooks.
 
+## Parallel worktrees
+
+Set `TMPDIR=<worktree>/tmp` for Gradle/JMH runs in parallel worktrees: JMH's lock lives in the shared `java.io.tmpdir` (`/tmp/jmh.lock`) and collides across worktrees (retro 2026-12-15).
+
 ## Git workflow
 
 This is an early-phase greenfield project. Work and commit directly on `main` unless the user requests a different branch.

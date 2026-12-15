@@ -8,6 +8,7 @@ import org.ozimdb.buildsupport.RunJmhBenchmark
 import org.ozimdb.buildsupport.UpdateApiBaseline
 import org.ozimdb.buildsupport.VerifyAcceptanceEvidence
 import org.ozimdb.buildsupport.VerifyAcceptanceInputs
+import org.ozimdb.buildsupport.VerifyAcceptanceTestPatterns
 import org.ozimdb.buildsupport.VerifyQualifiedEvidence
 import org.ozimdb.buildsupport.WriteApiManifest
 import org.ozimdb.buildsupport.WriteEnvironmentManifest
@@ -461,6 +462,29 @@ fun moduleSystemProperties(task: JavaForkOptions) {
     }
 }
 
+// Parsed at configuration time into a plain list so the guardrail doFirst
+// below captures no script object (configuration-cache safe).
+val acceptanceTestPatterns: List<String> = run {
+    val cliArgs = gradle.startParameter.taskRequests.flatMap { it.args }
+    val parsed = mutableListOf<String>()
+    var i = 0
+    while (i < cliArgs.size) {
+        val arg = cliArgs[i]
+        when {
+            arg == "--tests" && i + 1 < cliArgs.size -> {
+                parsed.add(cliArgs[i + 1])
+                i += 2
+            }
+            arg.startsWith("--tests=") -> {
+                parsed.add(arg.removePrefix("--tests="))
+                i++
+            }
+            else -> i++
+        }
+    }
+    parsed
+}
+
 val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
     description = "Runs black-box acceptance checks against the built module artifacts."
     group = "verification"
@@ -487,6 +511,7 @@ val acceptanceTestTask = tasks.register<Test>("acceptanceTest") {
         logFixture.java.destinationDirectory.get().asFile.absolutePath,
     )
     moduleSystemProperties(this)
+
 }
 
 // The check that keeps the acceptance gate honest: every artifact the task
@@ -504,6 +529,23 @@ val verifyAcceptanceInputs = tasks.register<VerifyAcceptanceInputs>("verifyAccep
             .filterKeys { key -> key.startsWith("ozimdb.module.") || key in acceptanceArtifactProperties }
             .mapValues { (_, value) -> Path.of(value.toString()).toAbsolutePath().toString() }
     })
+}
+
+// Retro 2026-12-15 (#1): a --tests pattern matching no compiled test class
+// must fail before any suite runs, not pass silently when another pattern
+// matched (the ticket-16 lesson: fully-qualified name from the file path,
+// proven in build/test-results/acceptanceTest).
+val verifyAcceptanceTestPatterns = tasks.register<VerifyAcceptanceTestPatterns>("verifyAcceptanceTestPatterns") {
+    group = "verification"
+    description = "Fails when a --tests pattern matches no compiled acceptance class."
+
+    patterns.set(acceptanceTestPatterns)
+    testClasses.from(acceptanceTest.output.classesDirs)
+    dependsOn(":compileAcceptanceTestJava")
+}
+
+acceptanceTestTask.configure {
+    dependsOn(verifyAcceptanceTestPatterns)
 }
 
 // The fixture runner compiles one inline fixture and runs it in a child JVM on

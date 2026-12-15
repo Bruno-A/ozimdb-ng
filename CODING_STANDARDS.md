@@ -41,6 +41,13 @@ signature implements when the link is not obvious.
 - A handle that failed definitively re-reports that same definitive cause and
   never reports the code reserved for a closed handle; a poisoned handle keeps
   the original failure as the cause of every later blocked operation.
+- A new publication or lease seam lands with its outcome table in the
+  governing addendum: one row per boundary (seam operation × pre-effect /
+  post-effect), each cell fault-injection-tested at that boundary. The
+  durability rules above state the semantics; the table is how a seam proves
+  it classified every boundary it introduces (retro 2026-12-15: tickets
+  24/25's export/restore and offline-lease seams needed both crash cells
+  written for them by review).
 - Validate-then-stage: in registration and commit flows, every check that can
   reject the batch runs before any part of it is staged, so a late failure
   cannot publish a partial batch (ticket 16's retained-path check originally
@@ -100,8 +107,17 @@ signature implements when the link is not obvious.
   silently runs nothing (ticket 16's layout run named `org.ozimdb.storage`
   while the test lives in `org.ozimdb.buildsupport`). Take the fully-qualified
   name from the file path and check the results XML test count is non-zero.
+  The acceptance task enforces the zero-match half mechanically
+  (`verifyAcceptanceTestPatterns` fails when a `--tests` pattern matches no
+  compiled class); the XML count check still proves the intended suite ran
+  with the intended count.
 - A required test fails loudly when its prerequisite is missing. It never skips,
   samples down, or demotes itself to a warning.
+- A between-instant in a test is derived from observed timestamps
+  (`first.plus(Duration.between(first, second).dividedBy(2))`), never by
+  averaging clock components (epoch seconds and nanoseconds separately): the
+  average can land outside the interval it meant to split (retro 2026-12-15,
+  ticket 24's merger-caught flake).
 - A rule enforced at one layer (codec encode/decode, registration-time static
   validation, log/checkpoint replay validation) is checked at every other layer
   that accepts the same artifact before the change is accepted; review
