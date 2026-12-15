@@ -88,6 +88,8 @@ Windows strict durable open/export/restore, tmpfs, network filesystems, FUSE, re
 storage, unqualified virtual storage, and Podman-container rigs. Windows remains fail-fast
 with `DURABILITY_UNSUPPORTED` before any filesystem side effect, as
 `WindowsPreflightAcceptanceTest` proves; that exclusion is scope, not Windows evidence.
+[Platform Evidence](platform-evidence.md) states the claimed profile, this exclusion list,
+the Windows CI posture, and the operator runs a re-qualification at a new revision requires.
 
 ## Applicable subset
 

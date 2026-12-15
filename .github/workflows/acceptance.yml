@@ -8,14 +8,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: acceptance-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency:
+      group: acceptance-linux-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -37,5 +36,73 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: acceptance-evidence
+          path: build/evidence/
+          retention-days: 14
+
+  # Windows posture (ticket 29; governed by the Windows Directory Durability
+  # Posture decision): strict durable open, export, and State Restore are
+  # excluded on Windows and fail fast with DURABILITY_UNSUPPORTED before any
+  # filesystem side effect. This job therefore runs only the suites that do
+  # not require strict durable open: API construction and contract suites,
+  # schema/codec vectors, query/index/integrity construction, and crypto
+  # vectors, plus the two WindowsPreflight fail-fast methods (the third
+  # method fakes a supported platform and really opens a database, which
+  # needs directory synchronization Windows cannot provide, so it stays a
+  # Linux-host proof). Suites that create databases, drive the durable
+  # storage seam, or create offline sources through strict open are excluded
+  # here; on a real Windows host they would fail at fixture creation, before
+  # reaching the behaviour they name. Running them on Windows needs sources
+  # built from bytes without a durable open; until that exists, the read-only
+  # offline behaviour is proven on Linux under a faked os.name (tickets
+  # 24-26) and no real-Windows offline claim is made. See
+  # docs/testing/platform-evidence.md.
+  windows-acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    concurrency:
+      group: acceptance-windows-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+
+      - name: Compile everything and run the Windows-safe suites
+        run: >-
+          .\gradlew.bat acceptanceTest
+          --tests "org.ozimdb.api.ConfigModuleOpeningPolicyAcceptanceTest"
+          --tests "org.ozimdb.api.CoreDatabaseBuilderAcceptanceTest"
+          --tests "org.ozimdb.api.ExceptionCategoryAcceptanceTest"
+          --tests "org.ozimdb.api.IdentifierValidationTest"
+          --tests "org.ozimdb.api.PackageDocumentationAcceptanceTest"
+          --tests "org.ozimdb.api.SchemaApiShapeAcceptanceTest"
+          --tests "org.ozimdb.api.SchemaBuilderImmutabilityAcceptanceTest"
+          --tests "org.ozimdb.api.SchemaValueImmutabilityAcceptanceTest"
+          --tests "org.ozim.db.api.history.OfflineHistoryContractAcceptanceTest"
+          --tests "org.ozim.db.api.index.IndexConstructionAcceptanceTest"
+          --tests "org.ozim.db.api.integrity.IntegrityContractAcceptanceTest"
+          --tests "org.ozim.db.api.query.QueryConstructionAcceptanceTest"
+          --tests "org.ozim.db.api.schema.SchemaCatalogContractAcceptanceTest"
+          --tests "org.ozimdb.storage.ScalarValueVectorAcceptanceTest"
+          --tests "org.ozimdb.storage.SchemaTypeScalarVectorAcceptanceTest"
+          --tests "org.ozimdb.storage.SchemaDefinePayloadAcceptanceTest"
+          --tests "org.ozimdb.storage.ObjectPayloadAcceptanceTest"
+          --tests "org.ozimdb.storage.IntegrityExtensionAcceptanceTest"
+          --tests "org.ozimdb.jpms.WindowsPreflightAcceptanceTest.windowsStrictOpenFailsWithDurabilityUnsupportedBeforeAnySideEffect"
+          --tests "org.ozimdb.jpms.WindowsPreflightAcceptanceTest.thePlatformPreflightRunsBeforeTheProviderIsResolved"
+
+      - name: Upload Windows acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-evidence
           path: build/evidence/
           retention-days: 14
