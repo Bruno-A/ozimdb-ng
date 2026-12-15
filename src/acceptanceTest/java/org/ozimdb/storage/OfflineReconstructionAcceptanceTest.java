@@ -146,14 +146,20 @@ class OfflineReconstructionAcceptanceTest {
                 "Before the first commit resolves to genesis");
         assertEquals("1", reconstructAt(database, first).property("target.resolvedTx"),
                 "The exact commit instant is inclusive");
-        Instant between = Instant.ofEpochSecond(
-                first.getEpochSecond() + (second.getEpochSecond() - first.getEpochSecond()) / 2,
-                (first.getNano() + second.getNano()) / 2);
-        if (!between.isAfter(first) && !between.isBefore(second)) {
-            between = first.plusNanos(1);
-        }
+        // The midpoint must be derived from the observed instants as a whole:
+        // averaging epoch seconds and nanoseconds separately breaks when the
+        // second commit crosses a second boundary (the averaged instant can
+        // land before the first commit and resolve to genesis).
+        assertTrue(second.isAfter(first.plusNanos(1)),
+                "Fixture commits 1 and 2 must be more than a nanosecond apart: first=" + first
+                        + " second=" + second);
+        Instant between = first.plus(java.time.Duration.between(first, second).dividedBy(2));
+        assertTrue(between.isAfter(first) && between.isBefore(second),
+                "Derived between instant must lie strictly between the commits: first=" + first
+                        + " between=" + between + " second=" + second);
         assertEquals("1", reconstructAt(database, between).property("target.resolvedTx"),
-                "Between commits resolves to the earlier commit");
+                "Between commits resolves to the earlier commit: first=" + first + " between=" + between
+                        + " second=" + second);
         assertEquals("2", reconstructAt(database, second).property("target.resolvedTx"));
         assertEquals("7", reconstructAt(database, head.plusSeconds(86400)).property("target.resolvedTx"),
                 "After the head resolves to the head");

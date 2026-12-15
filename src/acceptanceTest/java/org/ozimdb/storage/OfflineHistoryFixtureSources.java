@@ -622,6 +622,10 @@ final class OfflineHistoryFixtureSources {
                                     print("build.b", bOid.value());
                                     tx.commit();
                                 }
+                                // Keep the tx1/tx2 commit timestamps well apart so the
+                                // suites can derive a strictly-between instant from the
+                                // observed timestamps even on coarse wall clocks.
+                                Thread.sleep(5);
                                 requestCheckpoint(checkpoints);
                                 try (Session session = database.session(); WriteTransaction tx = session.write()) {
                                     tx.schemas().register(linkDefinition(), holderDefinition());
