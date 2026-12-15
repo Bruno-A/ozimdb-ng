@@ -19,8 +19,7 @@ import org.ozimdb.jpms.ModulePathProcess;
  * supported-cycle, query/index, signed-integrity, and offline-history
  * examples run as real mains of the {@code ozimdb.examples} module on a real
  * module path against fresh database directories, and each asserts its own
- * observable outcome before printing it. The modular-application example
- * stays compile-proven only.</p>
+ * observable outcome before printing it.</p>
  */
 class ExamplesExecutionAcceptanceTest {
 
@@ -87,6 +86,15 @@ class ExamplesExecutionAcceptanceTest {
         assertEquals("1", result.property("restored"), result.output());
         assertTrue(Files.isRegularFile(export), "the example export must exist");
         assertTrue(Files.isDirectory(restored), "the example restore must exist");
+    }
+
+    @Test
+    void modularApplicationExampleOpensCallsiteAndModelAndQueries() throws Exception {
+        ModulePathProcess.Result result = runExample(
+                "org.ozim.db.examples.ModularApplicationExample", "modular");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("alice|100", result.property("modular"), result.output());
     }
 
     @Test
