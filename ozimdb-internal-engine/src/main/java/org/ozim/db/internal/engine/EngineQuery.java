@@ -38,6 +38,7 @@ final class EngineQuery<T> implements Query<T> {
     private final QueryBinding binder;
     private final BoundPredicate predicate;
     private final List<IndexDescriptor> indexes;
+    private final java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexes;
     private final List<QueryBinding.BoundSort> sorts;
     private final long offset;
     private final Long limit;
@@ -60,6 +61,7 @@ final class EngineQuery<T> implements Query<T> {
                         source.databaseUuid()),
                 null,
                 source.indexesOf(classId),
+                source.pendingIndexesOf(classId),
                 List.of(),
                 0L,
                 null);
@@ -72,6 +74,7 @@ final class EngineQuery<T> implements Query<T> {
             QueryBinding binder,
             BoundPredicate predicate,
             List<IndexDescriptor> indexes,
+            java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexes,
             List<QueryBinding.BoundSort> sorts,
             long offset,
             Long limit) {
@@ -81,6 +84,7 @@ final class EngineQuery<T> implements Query<T> {
         this.binder = binder;
         this.predicate = predicate;
         this.indexes = indexes;
+        this.pendingIndexes = pendingIndexes;
         this.sorts = sorts;
         this.offset = offset;
         this.limit = limit;
@@ -95,7 +99,7 @@ final class EngineQuery<T> implements Query<T> {
         BoundPredicate bound = binder.bindPredicate(predicate, "where");
         BoundPredicate combined =
                 this.predicate == null ? bound : new BoundPredicate.Junction(this.predicate, bound, true);
-        return new EngineQuery<>(source, type, classId, binder, combined, indexes, sorts, offset, limit);
+        return new EngineQuery<>(source, type, classId, binder, combined, indexes, pendingIndexes, sorts, offset, limit);
     }
 
     @Override
@@ -117,7 +121,7 @@ final class EngineQuery<T> implements Query<T> {
             combined.add(binder.bindSort(sort, "orderBy"));
         }
         return new EngineQuery<>(
-                source, type, classId, binder, predicate, indexes, List.copyOf(combined), offset, limit);
+                source, type, classId, binder, predicate, indexes, pendingIndexes, List.copyOf(combined), offset, limit);
     }
 
     @Override
@@ -126,7 +130,7 @@ final class EngineQuery<T> implements Query<T> {
         if (offset < 0) {
             throw new IllegalArgumentException("Query offset cannot be negative");
         }
-        return new EngineQuery<>(source, type, classId, binder, predicate, indexes, sorts, offset, limit);
+        return new EngineQuery<>(source, type, classId, binder, predicate, indexes, pendingIndexes, sorts, offset, limit);
     }
 
     @Override
@@ -135,14 +139,15 @@ final class EngineQuery<T> implements Query<T> {
         if (limit < 0) {
             throw new IllegalArgumentException("Query limit cannot be negative");
         }
-        return new EngineQuery<>(source, type, classId, binder, predicate, indexes, sorts, offset, limit);
+        return new EngineQuery<>(source, type, classId, binder, predicate, indexes, pendingIndexes, sorts, offset, limit);
     }
 
     @Override
     public List<T> list() {
         source.requireOpen("list");
         Map<Oid, IRObject> rows = source.objectsOf(classId);
-        IndexPlanner.Plan plan = IndexPlanner.plan(classId, binder::fieldTypeOf, predicate, rows, indexes);
+        IndexPlanner.Plan plan = IndexPlanner.plan(
+                classId, binder::fieldTypeOf, predicate, rows, indexes, pendingIndexes);
         QueryPlanInjection.record(new QueryPlanInjection.Plan(
                 classId.value(), plan.operation(), plan.usedIndexIds(), plan.fallbackReasons(), predicate != null));
         List<Map.Entry<Oid, IRObject>> matched = new ArrayList<>();

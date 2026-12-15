@@ -196,6 +196,15 @@ final class EngineReadTransaction implements ReadTransaction, QuerySource {
     }
 
     @Override
+    public java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexesOf(ClassId boundClassId) {
+        if (snapshot == null) {
+            return java.util.Set.of();
+        }
+        return IndexEvolution.pendingForClass(snapshot.pendingIndexes(),
+                indexesOf(boundClassId));
+    }
+
+    @Override
     public java.util.List<org.ozim.db.api.index.IndexDescriptor> indexesOf(ClassId boundClassId) {
         java.util.List<org.ozim.db.api.index.IndexDescriptor> visible = new java.util.ArrayList<>();
         if (snapshot != null) {

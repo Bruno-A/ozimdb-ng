@@ -12,13 +12,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
- * Proves the Graph/Schema examples actually run (ticket 17).
+ * Proves the Graph/Schema and Query/Index examples actually run (tickets 17, 22).
  *
- * <p>Compiling is not passing: the basic-CRUD, schema-evolution-upcaster, and
- * supported-cycle examples run as real mains of the {@code ozimdb.examples}
- * module on a real module path against fresh database directories, and each
- * asserts its own observable outcome before printing it. The remaining
- * examples belong to later milestones and stay compile-proven only.</p>
+ * <p>Compiling is not passing: the basic-CRUD, schema-evolution-upcaster,
+ * supported-cycle, and query/index examples run as real mains of the
+ * {@code ozimdb.examples} module on a real module path against fresh database
+ * directories, and each asserts its own observable outcome before printing it.
+ * The remaining examples belong to later milestones and stay compile-proven
+ * only.</p>
  */
 class ExamplesExecutionAcceptanceTest {
 
@@ -41,6 +42,15 @@ class ExamplesExecutionAcceptanceTest {
 
         assertEquals(0, result.exitCode(), result.output());
         assertEquals("alice|100", result.property("migrated"), result.output());
+    }
+
+    @Test
+    void queryAndIndexExampleMatchesThroughTheIndex() throws Exception {
+        ModulePathProcess.Result result = runExample(
+                "org.ozim.db.examples.QueryAndIndexExample", "query-index");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("alice|100", result.property("matched"), result.output());
     }
 
     @Test

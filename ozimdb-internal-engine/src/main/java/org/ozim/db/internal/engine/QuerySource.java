@@ -47,6 +47,9 @@ interface QuerySource {
     /** Returns this view's index catalog snapshot for one exact Class ID. */
     java.util.List<IndexDescriptor> indexesOf(ClassId classId);
 
+    /** Returns this view's internally pending Index IDs for one exact Class ID. */
+    java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexesOf(ClassId classId);
+
     /** Hydrates one visible row through this transaction. */
     Object hydrate(Oid oid, Class<?> type);
 

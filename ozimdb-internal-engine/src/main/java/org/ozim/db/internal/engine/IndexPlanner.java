@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.index.IndexDescriptor;
+import org.ozim.db.api.index.IndexId;
 import org.ozim.db.api.index.IndexKind;
 import org.ozim.db.api.index.TokenizerId;
 import org.ozim.db.api.schema.ClassId;
@@ -52,12 +53,13 @@ final class IndexPlanner {
             Function<FieldId, SchemaType> fieldTypeOf,
             BoundPredicate predicate,
             Map<Oid, IRObject> rows,
-            List<IndexDescriptor> indexes) {
+            List<IndexDescriptor> indexes,
+            Set<IndexId> pendingIndexes) {
         if (predicate == null) {
             LinkedHashSet<String> fallbacks = new LinkedHashSet<>(List.of("no-predicate"));
             return new Plan(new TreeSet<>(rows.keySet()), List.of(), List.copyOf(fallbacks), "scan");
         }
-        Evaluator evaluator = new Evaluator(root, fieldTypeOf, rows, indexes);
+        Evaluator evaluator = new Evaluator(root, fieldTypeOf, rows, indexes, pendingIndexes);
         Result result = evaluator.evaluate(normalize(predicate));
         return new Plan(
                 result.candidates(), List.copyOf(result.used()), List.copyOf(result.fallbacks()), result.operation());
@@ -114,20 +116,27 @@ final class IndexPlanner {
         private final Function<FieldId, SchemaType> fieldTypeOf;
         private final Map<Oid, IRObject> rows;
         private final List<IndexDescriptor> indexes;
+        private final Set<IndexId> pendingIndexes;
         private final TreeSet<Oid> all;
 
         Evaluator(
                 ClassId root,
                 Function<FieldId, SchemaType> fieldTypeOf,
                 Map<Oid, IRObject> rows,
-                List<IndexDescriptor> indexes) {
+                List<IndexDescriptor> indexes,
+                Set<IndexId> pendingIndexes) {
             this.root = root;
             this.fieldTypeOf = fieldTypeOf;
             this.rows = rows;
             this.indexes = indexes.stream()
                     .sorted(Comparator.comparingLong(descriptor -> descriptor.indexId().value()))
                     .toList();
+            this.pendingIndexes = pendingIndexes == null ? Set.of() : pendingIndexes;
             this.all = new TreeSet<>(rows.keySet());
+        }
+
+        private boolean isPending(IndexDescriptor descriptor) {
+            return pendingIndexes.contains(descriptor.indexId());
         }
 
         Result evaluate(BoundPredicate node) {
@@ -161,7 +170,8 @@ final class IndexPlanner {
             boolean[] covered = new boolean[conjuncts.size()];
             boolean anyComposite = false;
             for (IndexDescriptor descriptor : indexes) {
-                if (descriptor.kind() != IndexKind.COMPOSITE || !descriptor.classId().equals(root)) {
+                if (descriptor.kind() != IndexKind.COMPOSITE || !descriptor.classId().equals(root)
+                        || isPending(descriptor)) {
                     continue;
                 }
                 if (!compositeTypesUsable(descriptor)) {
@@ -283,6 +293,7 @@ final class IndexPlanner {
             List<IndexDescriptor> usable = new ArrayList<>();
             boolean anyOnField = false;
             boolean anyMatchingTokenizer = false;
+            boolean anyPendingOnField = false;
             for (IndexDescriptor descriptor : indexes) {
                 if (descriptor.kind() != IndexKind.FULL_TEXT
                         || !descriptor.classId().equals(root)
@@ -291,6 +302,10 @@ final class IndexPlanner {
                     continue;
                 }
                 anyOnField = true;
+                if (isPending(descriptor)) {
+                    anyPendingOnField = true;
+                    continue;
+                }
                 if (queryTokenizer.equals(descriptor.tokenizerId())) {
                     anyMatchingTokenizer = true;
                     if (fieldTypeOf.apply(fullText.fieldId()) == SchemaType.SimpleType.STRING) {
@@ -305,7 +320,7 @@ final class IndexPlanner {
                 }
                 return Result.scan(all, "tokenizer-mismatch");
             }
-            if (anyMatchingTokenizer) {
+            if (anyPendingOnField || anyMatchingTokenizer) {
                 return Result.scan(all, "pending-index");
             }
             if (anyOnField) {
@@ -413,6 +428,7 @@ final class IndexPlanner {
             List<IndexDescriptor> matching = new ArrayList<>();
             for (IndexDescriptor descriptor : indexes) {
                 if (descriptor.kind() == IndexKind.SINGLE_FIELD
+                        && !isPending(descriptor)
                         && descriptor.classId().equals(root)
                         && descriptor.fieldIds().size() == 1
                         && descriptor.fieldIds().get(0).equals(fieldId)) {
@@ -426,6 +442,7 @@ final class IndexPlanner {
             List<IndexDescriptor> matching = new ArrayList<>();
             for (IndexDescriptor descriptor : indexes) {
                 if (descriptor.kind() == IndexKind.COMPOSITE
+                        && !isPending(descriptor)
                         && descriptor.classId().equals(root)
                         && !descriptor.fieldIds().isEmpty()
                         && descriptor.fieldIds().get(0).equals(fieldId)
@@ -437,6 +454,12 @@ final class IndexPlanner {
         }
 
         private String leafFallbackReason(FieldId fieldId) {
+            for (IndexDescriptor descriptor : indexes) {
+                if (isPending(descriptor) && descriptor.classId().equals(root)
+                        && descriptor.fieldIds().contains(fieldId)) {
+                    return "pending-index";
+                }
+            }
             for (IndexDescriptor descriptor : indexes) {
                 if (descriptor.kind() == IndexKind.COMPOSITE
                         && descriptor.classId().equals(root)

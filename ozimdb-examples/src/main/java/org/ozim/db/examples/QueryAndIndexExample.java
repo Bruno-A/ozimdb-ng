@@ -15,8 +15,9 @@ import org.ozim.db.examples.model.Account;
 /**
  * Example 2: query and index use.
  *
- * <p>The index definition binds inside the defining write transaction. The
- * query is bound to the snapshot of the read transaction that built it.</p>
+ * <p>The index definition binds inside the defining write transaction, after the schema
+ * registration it binds against. The query is bound to the snapshot of the read transaction
+ * that built it, and the index narrows its candidates without changing its result.</p>
  */
 public final class QueryAndIndexExample {
 
@@ -41,6 +42,8 @@ public final class QueryAndIndexExample {
                     transaction.indexes().define(IndexDefinition.builder(Account.class)
                             .singleField(Account::owner)
                             .build());
+                    transaction.persist(new Account("alice", 100));
+                    transaction.persist(new Account("bob", 200));
                     transaction.commit();
                 }
 
@@ -48,7 +51,11 @@ public final class QueryAndIndexExample {
                     Query<Account> query = read.query(Account.class)
                             .where(FieldRef.field(Account::owner).eq("alice"));
                     List<Account> accounts = query.list();
-                    System.out.println("matched=" + accounts.size());
+                    if (accounts.size() != 1 || !accounts.get(0).equals(new Account("alice", 100))) {
+                        throw new IllegalStateException("Unexpected indexed query result: " + accounts);
+                    }
+                    Account matched = accounts.get(0);
+                    System.out.println("matched=" + matched.owner() + "|" + matched.balance());
                 }
             }
         }

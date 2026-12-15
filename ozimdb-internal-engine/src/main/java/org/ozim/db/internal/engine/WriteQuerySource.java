@@ -67,6 +67,12 @@ final class WriteQuerySource implements QuerySource {
     }
 
     @Override
+    public java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexesOf(ClassId classId) {
+        return IndexEvolution.pendingForClass(
+                IndexEvolution.pendingForWriteTransaction(transaction), indexesOf(classId));
+    }
+
+    @Override
     public java.util.List<org.ozim.db.api.index.IndexDescriptor> indexesOf(ClassId classId) {
         java.util.List<org.ozim.db.api.index.IndexDescriptor> visible = new java.util.ArrayList<>();
         for (org.ozim.db.api.index.IndexDescriptor descriptor : transaction.visibleIndexes()) {

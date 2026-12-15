@@ -18,7 +18,10 @@ import org.ozim.db.api.exception.TransactionException;
  * re-registration that publishes nothing durable may still carry a retained
  * migration path to bind its executable upcasters for this catalog
  * generation; a supplied path whose steps do not exactly match the retained
- * durable steps fails the whole registration.</p>
+ * durable steps fails the whole registration. A schema commit automatically
+ * drops, whole, every index whose structural definition cannot remain valid
+ * against the final target descriptor; structurally valid indexes retain their
+ * Index IDs across the change.</p>
  */
 public interface SchemaRegistry {
     /**

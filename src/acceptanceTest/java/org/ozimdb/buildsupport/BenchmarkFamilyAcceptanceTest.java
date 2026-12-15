@@ -9,13 +9,15 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Proves the benchmark Smoke covers every Durable Core benchmark family.
+ * Proves the benchmark Smoke covers every benchmark family its gates require.
  *
  * <p>The Durable Core gate requires the transaction, recovery, checkpoint,
- * storage, and graph-write families. The Foundation skeleton benchmark alone
- * does not satisfy it, so the compiled benchmark classes and the JMH benchmark
- * list must name every family, and the Smoke run must select the whole
- * benchmark package rather than one class.</p>
+ * storage, and graph-write families, the Graph/Schema gate adds schema
+ * evolution, and the Query/Index gate adds query, index, and index-rebuild.
+ * The Foundation skeleton benchmark alone does not satisfy any of them, so
+ * the compiled benchmark classes and the JMH benchmark list must name every
+ * family, and the Smoke run must select the whole benchmark package rather
+ * than one class.</p>
  */
 class BenchmarkFamilyAcceptanceTest {
 
@@ -26,7 +28,8 @@ class BenchmarkFamilyAcceptanceTest {
             "CheckpointBenchmark",
             "StorageBenchmark",
             "GraphWriteBenchmark",
-            "SchemaEvolutionBenchmark");
+            "SchemaEvolutionBenchmark",
+            "QueryIndexBenchmark");
 
     @Test
     void everyDurableCoreBenchmarkFamilyIsCompiled() throws IOException {

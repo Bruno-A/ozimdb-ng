@@ -158,6 +158,7 @@ final class DatabaseOpen {
                 Map.of(),
                 Map.of(),
                 replay.indexes(),
+                pendingIndexes(replay, Map.of(), configuration),
                 replay.objects(),
                 replay.lastCommittedTransactionId(),
                 chainHead);
@@ -175,6 +176,7 @@ final class DatabaseOpen {
                         startup.byClassId(),
                         startup.runtimeBindings(),
                         replay.indexes(),
+                        pendingIndexes(replay, startup.upcasters(), configuration),
                         replay.objects(),
                         replay.lastCommittedTransactionId(),
                         chainHead);
@@ -197,6 +199,25 @@ final class DatabaseOpen {
                 configuration.writerTimeout(),
                 authority.manifest(),
                 configuration.tokenizers());
+    }
+
+    /**
+     * Recomputes the internally pending definitions of the recovered generation:
+     * available indexes rebuild from authoritative state, while custom-tokenizer
+     * and migration-dependent definitions stay pending until matching executables
+     * are registered with this handle.
+     */
+    private static java.util.Set<org.ozim.db.api.index.IndexId> pendingIndexes(
+            LogReplay.ReplayResult replay,
+            Map<org.ozim.db.api.schema.ClassId, Map<org.ozim.db.internal.schema.codec.DurableMigrationStep,
+                    org.ozim.db.api.schema.Upcaster>> upcasters,
+            EngineConfiguration configuration) {
+        return IndexEvolution.pendingIndexes(
+                replay.indexes().values(),
+                classId -> new java.util.ArrayList<>(
+                        replay.descriptors().getOrDefault(classId, Map.of()).values()),
+                upcasters,
+                configuration.tokenizers().keySet());
     }
 
     private static byte[] chainHead(

@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import org.ozim.db.api.Oid;
 import org.ozim.db.api.index.IndexCatalog;
 import org.ozim.db.api.index.IndexDescriptor;
@@ -32,6 +33,14 @@ import org.ozim.db.internal.schema.runtime.ClassBinding;
  * a schema commit that binds (or rebinds) executables affects only snapshots
  * created after it, and a reopened handle starts with none bound until the
  * application supplies them again.</p>
+ *
+ * <p>The internally pending index definitions are pinned beside the catalog:
+ * a definition whose executable semantics are unavailable in this generation
+ * (an unregistered full-text tokenizer, or a migration-required key change
+ * with no bound executable) stays pending and unprobed, an evolution commit
+ * that binds the missing executables completes its rebuild for later
+ * snapshots, and a drop removes it from the pending set with the catalog.
+ * Pending status is never persisted and never changes a descriptor.</p>
  */
 final class DatabaseState {
 
@@ -42,6 +51,7 @@ final class DatabaseState {
     private final Map<ClassId, ClassBinding> bindings;
     private final Map<Class<?>, ClassId> runtimeBindings;
     private final Map<IndexId, IndexDescriptor> indexes;
+    private final java.util.Set<IndexId> pendingIndexes;
     private final Map<Oid, IRObject> objects;
     private final long lastCommittedTransactionId;
     private final byte[] chainHead;
@@ -54,6 +64,7 @@ final class DatabaseState {
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
             Map<IndexId, IndexDescriptor> indexes,
+            java.util.Set<IndexId> pendingIndexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
@@ -64,6 +75,7 @@ final class DatabaseState {
         this.bindings = Collections.unmodifiableMap(new LinkedHashMap<>(bindings));
         this.runtimeBindings = Collections.unmodifiableMap(new LinkedHashMap<>(runtimeBindings));
         this.indexes = Collections.unmodifiableMap(new TreeMap<>(indexes));
+        this.pendingIndexes = Collections.unmodifiableSet(new TreeSet<>(pendingIndexes));
         this.objects = Collections.unmodifiableMap(new TreeMap<>(objects));
         this.lastCommittedTransactionId = lastCommittedTransactionId;
         this.chainHead = chainHead.clone();
@@ -77,12 +89,14 @@ final class DatabaseState {
             Map<ClassId, ClassBinding> bindings,
             Map<Class<?>, ClassId> runtimeBindings,
             Map<IndexId, IndexDescriptor> indexes,
+            java.util.Set<IndexId> pendingIndexes,
             Map<Oid, IRObject> objects,
             long lastCommittedTransactionId,
             byte[] chainHead) {
         return new DatabaseState(
                 descriptors, catalogBindings, migrationPaths, upcasters,
-                bindings, runtimeBindings, indexes, objects, lastCommittedTransactionId, chainHead);
+                bindings, runtimeBindings, indexes, pendingIndexes, objects,
+                lastCommittedTransactionId, chainHead);
     }
 
     Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors() {
@@ -116,6 +130,11 @@ final class DatabaseState {
 
     Map<IndexId, IndexDescriptor> indexes() {
         return indexes;
+    }
+
+    /** Returns the internally pending (unusable) Index IDs pinned by this generation. */
+    java.util.Set<IndexId> pendingIndexes() {
+        return pendingIndexes;
     }
 
     IndexCatalog indexCatalog() {

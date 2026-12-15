@@ -89,11 +89,6 @@ final class CatalogStaging {
         return stagedDescriptors;
     }
 
-    /** Returns the staged catalog-binding overlay for application to committed state. */
-    Map<ClassId, DurableCatalogBinding> bindingOverlay() {
-        return stagedCatalogBindings;
-    }
-
     /** Returns the descriptor of the pre-transaction catalog current for one Class ID. */
     SchemaDescriptor baseCurrentDescriptor(ClassId classId) {
         int version = base.currentVersion(classId);
@@ -192,6 +187,27 @@ final class CatalogStaging {
                             paths == null || paths.isEmpty() ? null : paths)));
         }
         return records;
+    }
+
+    /** Returns the descriptor map after applying this transaction's staged descriptors. */
+    Map<ClassId, Map<Integer, SchemaDescriptor>> appliedDescriptors() {
+        Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
+        for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : base.descriptors().entrySet()) {
+            descriptors.put(entry.getKey(), new TreeMap<>(entry.getValue()));
+        }
+        for (Map.Entry<ClassId, SchemaDescriptor> entry : stagedDescriptors.entrySet()) {
+            SchemaDescriptor descriptor = entry.getValue();
+            descriptors.computeIfAbsent(entry.getKey(), key -> new TreeMap<>())
+                    .put(descriptor.schemaVersion(), descriptor);
+        }
+        return descriptors;
+    }
+
+    /** Returns the catalog bindings after applying this transaction's staged bindings. */
+    Map<ClassId, DurableCatalogBinding> appliedCatalogBindings() {
+        Map<ClassId, DurableCatalogBinding> bindings = new TreeMap<>(base.catalogBindings());
+        bindings.putAll(stagedCatalogBindings);
+        return bindings;
     }
 
     /** Returns the committed migration paths after merging this transaction's staged paths. */

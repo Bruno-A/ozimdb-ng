@@ -9,7 +9,9 @@ import org.ozim.db.api.exception.TransactionException;
  * Transactional runtime index-definition operations.
  *
  * <p>A write transaction binds definitions to its schema snapshot. Definitions and drops become
- * durable only when that transaction commits.</p>
+ * durable only when that transaction commits. A schema commit in the same transaction
+ * automatically drops, whole, every index whose structural definition cannot remain valid
+ * against the final target descriptor; valid definitions keep their Index IDs.</p>
  */
 public interface IndexRegistry {
 

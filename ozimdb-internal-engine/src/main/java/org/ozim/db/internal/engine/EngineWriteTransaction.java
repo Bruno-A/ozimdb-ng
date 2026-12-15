@@ -480,7 +480,19 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     java.util.List<org.ozim.db.api.index.IndexDescriptor> visibleIndexes() {
+        return IndexEvolution.validAmong(indexStaging.visible(), classId -> descriptor(classId, currentVersion(classId)));
+    }
+
+    java.util.List<org.ozim.db.api.index.IndexDescriptor> rawVisibleIndexes() {
         return indexStaging.visible();
+    }
+
+    CatalogStaging catalogStaging() {
+        return catalogStaging;
+    }
+
+    StagedUpcasters stagedUpcasters() {
+        return stagedUpcasters;
     }
 
     Oid attachedOid(Object instance) {
@@ -525,6 +537,7 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     private List<MutationRecord> mutations() {
+        IndexEvolution.stageAutoDrops(this);
         List<MutationRecord> records = new ArrayList<>();
         records.addAll(catalogStaging.schemaDefines());
         records.addAll(indexStaging.records());
@@ -533,17 +546,8 @@ final class EngineWriteTransaction implements WriteTransaction {
     }
 
     private DatabaseState applied(byte[] chainHead) {
-        Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = new TreeMap<>();
-        for (Map.Entry<ClassId, Map<Integer, SchemaDescriptor>> entry : base.descriptors().entrySet()) {
-            descriptors.put(entry.getKey(), new TreeMap<>(entry.getValue()));
-        }
-        for (Map.Entry<ClassId, SchemaDescriptor> entry : catalogStaging.descriptorOverlay().entrySet()) {
-            SchemaDescriptor descriptor = entry.getValue();
-            descriptors.computeIfAbsent(entry.getKey(), key -> new TreeMap<>())
-                    .put(descriptor.schemaVersion(), descriptor);
-        }
-        Map<ClassId, DurableCatalogBinding> catalogBindings = new TreeMap<>(base.catalogBindings());
-        catalogBindings.putAll(catalogStaging.bindingOverlay());
+        Map<ClassId, Map<Integer, SchemaDescriptor>> descriptors = catalogStaging.appliedDescriptors();
+        Map<ClassId, DurableCatalogBinding> catalogBindings = catalogStaging.appliedCatalogBindings();
         Map<ClassId, ClassBinding> bindings = new LinkedHashMap<>(base.bindings());
         bindings.putAll(stagedBindings);
         Map<Class<?>, ClassId> runtimeBindings = new LinkedHashMap<>(base.runtimeBindings());
@@ -556,14 +560,20 @@ final class EngineWriteTransaction implements WriteTransaction {
         Map<Oid, IRObject> objects = new TreeMap<>(base.objects());
         objects.keySet().removeAll(stagedDeletes.keySet());
         objects.putAll(stagedPuts);
+        Map<org.ozim.db.api.index.IndexId, org.ozim.db.api.index.IndexDescriptor> appliedIndexes =
+                indexStaging.applied();
+        Map<ClassId, Map<DurableMigrationStep, Upcaster>> appliedUpcasters = stagedUpcasters.applied();
+        java.util.Set<org.ozim.db.api.index.IndexId> pending = IndexEvolution.pendingForAppliedState(
+                descriptors, appliedIndexes, appliedUpcasters, database.tokenizers().keySet());
         return new DatabaseState(
                 descriptors,
                 catalogBindings,
                 migrationPaths,
-                stagedUpcasters.applied(),
+                appliedUpcasters,
                 bindings,
                 runtimeBindings,
-                indexStaging.applied(),
+                appliedIndexes,
+                pending,
                 objects,
                 logTransaction.transactionId(),
                 chainHead);
