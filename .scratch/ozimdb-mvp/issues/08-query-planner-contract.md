@@ -216,3 +216,7 @@ Deterministic plan inspection is an internal immutable test-support seam, not a 
 - Hydration only for the selected page, including `limit(0)` and off-page failures.
 - Snapshot-pinned schema/index/tokenizer plans and staged write-overlay changes.
 - Recovery rebuild and absence of aborted index state.
+
+## Ratification (2026-12-15)
+
+Maintainer ratified foundation addendum §9.20: where decision 05 (Schema Compatibility Matrix) and this contract tension on unbound migration executors, decision 05 governs queries — an unbound executor or missing chain fails the affected query (`UPCASTER_MISSING`/`MIGRATION_REQUIRED`) rather than evaluating stored values. This contract's stored-value operation applies where evaluation remains exact: automatic-only evolution chains and rows with no migration-required stored-to-current difference. Executable chains evaluate post-upcast persisted values (IR-level, recorded `migration` scan fallback) per §9.20.

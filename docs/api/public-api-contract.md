@@ -775,7 +775,7 @@ public final class HydrationOptions {
 
 ```
 
-`HydrationOptions.classLoader` is retained for compatibility but locates no classes and has no effect on materialization: `SchemaBindings` carry exact `Class` objects already loaded by the caller's loader, and no class is loaded by name (foundation addendum §9.20 flags the supplied-loader semantics for a maintainer decision).
+`HydrationOptions.classLoader` is retained for compatibility but locates no classes and has no effect on materialization: `SchemaBindings` carry exact `Class` objects already loaded by the caller's loader, and no class is loaded by name (maintainer decision 2026-12-15, foundation addendum §9.20: keep inert and documented; revisit only if name-based resolution is introduced).
 
 ```java
 public final class RestoreOptions {
