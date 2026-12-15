@@ -11,6 +11,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -49,6 +50,10 @@ public class SchemaEvolutionBenchmark {
 
     private static final ClassId ACCOUNT = ClassId.of(771);
     private static final int OBJECTS = 10;
+
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
 
     private Path directory;
     private Database database;
@@ -205,7 +210,7 @@ public class SchemaEvolutionBenchmark {
     @Setup(Level.Trial)
     public void setUp() {
         directory = BenchmarkFixture.createDirectory("schema-evolution");
-        database = BenchmarkFixture.open(directory);
+        database = BenchmarkFixture.open(directory, integrityMode);
         try (Session session = database.session(); WriteTransaction transaction = session.write()) {
             transaction.schemas().register(accountV1Definition());
             for (int index = 0; index < OBJECTS; index++) {
@@ -258,7 +263,7 @@ public class SchemaEvolutionBenchmark {
         Path fresh = BenchmarkFixture.createDirectory("schema-evolution-fresh");
         try {
             int verified = 0;
-            try (Database freshDatabase = BenchmarkFixture.open(fresh)) {
+            try (Database freshDatabase = BenchmarkFixture.open(fresh, integrityMode)) {
                 List<Oid> freshOids = new ArrayList<>();
                 try (Session session = freshDatabase.session();
                         WriteTransaction transaction = session.write()) {

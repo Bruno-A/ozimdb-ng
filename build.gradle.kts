@@ -13,6 +13,7 @@ import org.ozimdb.buildsupport.VerifyQualifiedEvidence
 import org.ozimdb.buildsupport.WriteApiManifest
 import org.ozimdb.buildsupport.WriteEnvironmentManifest
 import org.ozimdb.buildsupport.WriteJsonFile
+import org.ozimdb.buildsupport.WriteBenchmarkFullEvidence
 import org.ozimdb.buildsupport.WriteModuleManifest
 
 plugins {
@@ -348,9 +349,15 @@ data class BenchmarkProfile(
     val gcProfiling: Boolean = false,
 )
 
-fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<RunJmhBenchmark> {
-    val resultFile = evidenceDirectory.get().file("benchmark-${profile.mode}.json").asFile
-    val rawOutputPath = evidenceDirectory.get().file("benchmark-${profile.mode}.txt").asFile
+fun registerBenchmarkRun(
+    name: String,
+    profile: BenchmarkProfile,
+    outputBase: String,
+    selectors: List<String>,
+    integrityModes: List<String>,
+): TaskProvider<RunJmhBenchmark> {
+    val resultPath = evidenceDirectory.get().file("benchmark-$outputBase.json").asFile
+    val rawOutputPath = evidenceDirectory.get().file("benchmark-$outputBase.txt").asFile
 
     return tasks.register<RunJmhBenchmark>(name) {
         group = "benchmark"
@@ -377,17 +384,17 @@ fun registerBenchmarkRun(name: String, profile: BenchmarkProfile): TaskProvider<
         if (profile.gcProfiling) {
             jmhArguments.addAll(listOf("-prof", "gc"))
         }
-        jmhArguments.addAll(
-            listOf(
-                "-rf", "json",
-                "-rff", resultFile.absolutePath,
-                "org.ozimdb.benchmarks",
-            ),
-        )
+        if (integrityModes.isNotEmpty()) {
+            // JMH executes the parameter values in the order given here, and
+            // benchmarks that declare no such parameter are unaffected.
+            jmhArguments.addAll(listOf("-p", "integrityMode=" + integrityModes.joinToString(",")))
+        }
+        jmhArguments.addAll(listOf("-rf", "json", "-rff", resultPath.absolutePath))
+        jmhArguments.addAll(selectors)
         args(jmhArguments)
 
+        resultFile.set(resultPath)
         rawOutputFile.set(rawOutputPath)
-        outputs.file(resultFile)
     }
 }
 
@@ -408,13 +415,80 @@ val benchmarkFullProfile = BenchmarkProfile(
     warmupTime = "1s",
     gcProfiling = true,
 )
-val benchmarkSmokeRun = registerBenchmarkRun("benchmarkSmokeRun", benchmarkSmokeProfile)
-val benchmarkFullRun = registerBenchmarkRun("benchmarkFullRun", benchmarkFullProfile)
+// Harness version 2 (ticket 30): benchmarks declare an integrityMode JMH
+// parameter, the Smoke run pins it to NONE, and the Full bundle executes as
+// three ordered parts per baseline run so scenario and Integrity Mode order
+// vary between the three retained runs as decisions 13/14 require. JMH
+// itself sorts benchmarks alphabetically within one invocation, so the
+// variation is achieved by rotating which family group executes in which
+// part (and in which order the mode parameter values are passed).
+val benchmarkHarnessVersion = "2"
+val benchmarkFixtureIdentity = "deterministic-indexed-benchmark-fixtures-v1"
+val benchmarkIntegrityModes = listOf("NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN")
+val benchmarkRunIndex = providers.gradleProperty("benchmarkRun").orElse("1").get().toIntOrNull()
+    ?.takeIf { it in 1..3 }
+    ?: throw GradleException("benchmarkFull needs -PbenchmarkRun=1, 2 or 3 (the baseline run index)")
+
+fun <T> List<T>.rotatedBy(offset: Int): List<T> = drop(offset) + take(offset)
+
+val benchmarkRunModeOrder = benchmarkIntegrityModes.rotatedBy(benchmarkRunIndex - 1)
+val benchmarkFullGroups = listOf(
+    listOf(
+        "org.ozimdb.benchmarks.BuildSkeletonBenchmark",
+        "org.ozimdb.benchmarks.CheckpointBenchmark",
+        "org.ozimdb.benchmarks.CrashTailRecoveryBenchmark",
+        "org.ozimdb.benchmarks.GraphWriteBenchmark",
+    ),
+    listOf(
+        "org.ozimdb.benchmarks.OfflineHistoryBenchmark",
+        "org.ozimdb.benchmarks.QueryIndexBenchmark",
+        "org.ozimdb.benchmarks.RecoveryBenchmark",
+    ),
+    listOf(
+        "org.ozimdb.benchmarks.SchemaEvolutionBenchmark",
+        "org.ozimdb.benchmarks.StorageBenchmark",
+        "org.ozimdb.benchmarks.TransactionBenchmark",
+    ),
+).rotatedBy(benchmarkRunIndex - 1)
+
+val benchmarkSmokeRun = registerBenchmarkRun(
+    "benchmarkSmokeRun",
+    benchmarkSmokeProfile,
+    "smoke",
+    listOf("org.ozimdb.benchmarks"),
+    listOf("NONE"),
+)
+val benchmarkFullPartRuns = benchmarkFullGroups.mapIndexed { index, selectors ->
+    registerBenchmarkRun(
+        "benchmarkFullRunPart${index + 1}",
+        benchmarkFullProfile,
+        "full-run$benchmarkRunIndex-part${index + 1}",
+        selectors,
+        benchmarkRunModeOrder,
+    )
+}
+benchmarkFullPartRuns.forEachIndexed { index, part ->
+    part.configure {
+        // A baseline run must execute even when invoked twice on the same
+        // revision; an up-to-date skip would retain stale raw output.
+        outputs.upToDateWhen { false }
+        if (index > 0) {
+            dependsOn(benchmarkFullPartRuns[index - 1])
+        }
+    }
+}
+val benchmarkFullRun = tasks.register("benchmarkFullRun") {
+    group = "benchmark"
+    description = "Runs the ordered parts of Full baseline run $benchmarkRunIndex."
+    dependsOn(benchmarkFullPartRuns)
+}
 
 fun benchmarkEvidence(profile: BenchmarkProfile): Map<String, Any> = linkedMapOf(
     "schemaVersion" to 1,
     "mode" to profile.mode,
     "status" to "executed",
+    "harnessVersion" to benchmarkHarnessVersion,
+    "fixtureSeed" to benchmarkFixtureIdentity,
     "forks" to profile.forks,
     "warmupIterations" to profile.warmupIterations,
     "measurementIterations" to profile.measurementIterations,
@@ -425,7 +499,6 @@ fun benchmarkEvidence(profile: BenchmarkProfile): Map<String, Any> = linkedMapOf
 )
 
 val benchmarkSmokeEvidence = benchmarkEvidence(benchmarkSmokeProfile)
-val benchmarkFullEvidence = benchmarkEvidence(benchmarkFullProfile)
 
 val writeBenchmarkSmokeEvidence = tasks.register<WriteJsonFile>("writeBenchmarkSmokeEvidence") {
     group = "benchmark"
@@ -433,11 +506,22 @@ val writeBenchmarkSmokeEvidence = tasks.register<WriteJsonFile>("writeBenchmarkS
     json.set(JsonOutput.toJson(benchmarkSmokeEvidence) + "\n")
     outputFile.set(evidenceDirectory.map { it.file("benchmark-smoke-evidence.json") })
 }
-val writeBenchmarkFullEvidence = tasks.register<WriteJsonFile>("writeBenchmarkFullEvidence") {
+val writeBenchmarkFullEvidence = tasks.register<WriteBenchmarkFullEvidence>("writeBenchmarkFullEvidence") {
     group = "benchmark"
     dependsOn(benchmarkFullRun)
-    json.set(JsonOutput.toJson(benchmarkFullEvidence) + "\n")
-    outputFile.set(evidenceDirectory.map { it.file("benchmark-full-evidence.json") })
+    runIndex.set(benchmarkRunIndex)
+    harnessVersion.set(benchmarkHarnessVersion)
+    fixtureIdentity.set(benchmarkFixtureIdentity)
+    forks.set(benchmarkFullProfile.forks)
+    warmupIterations.set(benchmarkFullProfile.warmupIterations)
+    measurementIterations.set(benchmarkFullProfile.measurementIterations)
+    gcProfiling.set(benchmarkFullProfile.gcProfiling)
+    integrityModeOrder.set(benchmarkRunModeOrder.joinToString(","))
+    scenarioGroups.set(benchmarkFullGroups.joinToString(";") { group -> group.joinToString(",") })
+    environmentManifest.set(environmentManifestFile)
+    resultFiles.set(benchmarkFullPartRuns.map { it.get().resultFile.get() })
+    rawOutputFiles.set(benchmarkFullPartRuns.map { it.get().rawOutputFile.get() })
+    outputFile.set(evidenceDirectory.map { it.file("benchmark-full-evidence-run$benchmarkRunIndex.json") })
 }
 
 val benchmarkSmoke = tasks.register("benchmarkSmoke") {
@@ -447,7 +531,7 @@ val benchmarkSmoke = tasks.register("benchmarkSmoke") {
 }
 val benchmarkFull = tasks.register("benchmarkFull") {
     group = "benchmark"
-    description = "Runs three independent JMH full benchmark forks and retains raw evidence."
+    description = "Runs one Full baseline run (-PbenchmarkRun=1, 2 or 3) and retains raw evidence per part."
     dependsOn(benchmarkFullRun, writeBenchmarkFullEvidence)
 }
 
@@ -726,6 +810,8 @@ val buildModel = linkedMapOf<String, Any>(
     "benchmarkFullWarmupIterations" to benchmarkFullProfile.warmupIterations,
     "benchmarkFullMeasurementIterations" to benchmarkFullProfile.measurementIterations,
     "benchmarkFullGcProfiling" to benchmarkFullProfile.gcProfiling,
+    "benchmarkHarnessVersion" to benchmarkHarnessVersion,
+    "benchmarkFullParts" to benchmarkFullPartRuns.size,
     "benchmarkJmhDependencies" to benchmarkJmhDependencies,
     "apiJmhDependencies" to apiJmhDependencies,
 )

@@ -8,6 +8,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -41,6 +42,10 @@ public class QueryIndexBenchmark {
     private static final ClassId ACCOUNT = ClassId.of(881);
     private static final int OBJECTS = 20;
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path directory;
     private Database database;
 
@@ -58,7 +63,7 @@ public class QueryIndexBenchmark {
     @Setup(Level.Trial)
     public void setUp() {
         directory = BenchmarkFixture.createDirectory("query-index");
-        database = BenchmarkFixture.open(directory);
+        database = BenchmarkFixture.open(directory, integrityMode);
         try (Session session = database.session(); WriteTransaction transaction = session.write()) {
             transaction.schemas().register(accountV1Definition());
             transaction.indexes().define(IndexDefinition.builder(AccountV1.class)
@@ -136,7 +141,7 @@ public class QueryIndexBenchmark {
         Path fresh = BenchmarkFixture.createDirectory("query-index-rebuild");
         try {
             long matched;
-            try (Database freshDatabase = BenchmarkFixture.open(fresh)) {
+            try (Database freshDatabase = BenchmarkFixture.open(fresh, integrityMode)) {
                 try (Session session = freshDatabase.session();
                         WriteTransaction transaction = session.write()) {
                     transaction.schemas().register(accountV1Definition());

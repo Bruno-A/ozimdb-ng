@@ -8,6 +8,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -19,7 +20,6 @@ import org.ozim.db.api.WriteTransaction;
 import org.ozim.db.api.history.HistoricalState;
 import org.ozim.db.api.history.HistoryTarget;
 import org.ozim.db.api.history.OfflineHistory;
-import org.ozim.db.api.history.OfflineOptions;
 import org.ozim.db.api.integrity.VerificationReport;
 import org.ozim.db.api.integrity.VerificationStatus;
 
@@ -42,6 +42,10 @@ public class OfflineHistoryBenchmark {
     private static final int FIRST_TRANSACTION_OBJECTS = 20;
     private static final long FIRST_TRANSACTION_AGE_SUM = 190L;
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path directory;
 
     /**
@@ -50,7 +54,7 @@ public class OfflineHistoryBenchmark {
     @Setup(Level.Trial)
     public void setUp() {
         directory = BenchmarkFixture.createDirectory("offline-history");
-        try (Database database = BenchmarkFixture.open(directory)) {
+        try (Database database = BenchmarkFixture.open(directory, integrityMode)) {
             try (Session session = database.session(); WriteTransaction transaction = session.write()) {
                 transaction.schemas().register(BenchmarkFixture.personDefinition());
                 for (int index = 0; index < FIRST_TRANSACTION_OBJECTS; index++) {
@@ -86,7 +90,7 @@ public class OfflineHistoryBenchmark {
      */
     @Benchmark
     public long verifyOpen() {
-        try (OfflineHistory history = OfflineHistory.open(directory, OfflineOptions.builder().build())) {
+        try (OfflineHistory history = OfflineHistory.open(directory, BenchmarkFixture.offlineOptions(integrityMode))) {
             VerificationReport report = history.verificationReport();
             if (report.status() != VerificationStatus.VALID || report.counts().transactions() != 2L) {
                 throw new IllegalStateException("Unexpected verification digest: " + report.status());
@@ -102,7 +106,7 @@ public class OfflineHistoryBenchmark {
      */
     @Benchmark
     public long reconstructFirstTransaction() {
-        try (OfflineHistory history = OfflineHistory.open(directory, OfflineOptions.builder().build())) {
+        try (OfflineHistory history = OfflineHistory.open(directory, BenchmarkFixture.offlineOptions(integrityMode))) {
             HistoricalState state = history.reconstruct(
                     HistoryTarget.atTransaction(TransactionId.of(1)));
             if (state.objects().size() != FIRST_TRANSACTION_OBJECTS) {
@@ -129,7 +133,7 @@ public class OfflineHistoryBenchmark {
         Path parent = BenchmarkFixture.createDirectory("offline-export");
         try {
             Path output = parent.resolve("export.json");
-            try (OfflineHistory history = OfflineHistory.open(directory, OfflineOptions.builder().build())) {
+            try (OfflineHistory history = OfflineHistory.open(directory, BenchmarkFixture.offlineOptions(integrityMode))) {
                 history.export(output, HistoryTarget.atTransaction(TransactionId.of(1)));
             }
             long size = Files.size(output);

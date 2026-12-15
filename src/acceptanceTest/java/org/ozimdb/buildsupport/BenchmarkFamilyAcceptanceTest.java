@@ -62,16 +62,40 @@ class BenchmarkFamilyAcceptanceTest {
     }
 
     @Test
+    void everyDatabaseBenchmarkFamilyDeclaresAnIntegrityModeParameter() throws IOException {
+        Path list = benchmarkClasses().resolve("META-INF/BenchmarkList");
+        String content = Files.readString(list);
+
+        // The Full baseline (ticket 30) varies Integrity Mode order across its
+        // three retained runs; a family that opens a database must therefore
+        // declare the mode as a JMH parameter so each raw result records the
+        // mode it actually ran under. The skeleton benchmark opens nothing.
+        for (String family : FAMILIES) {
+            for (String line : content.lines().toList()) {
+                if (line.contains("org.ozimdb.benchmarks." + family + " ")) {
+                    // JMH encodes the parameter values in this list, so the
+                    // mode names themselves are proven from the retained JMH
+                    // JSON parameters of the Smoke/Full runs; here only the
+                    // declared parameter is pinned.
+                    org.junit.jupiter.api.Assertions.assertTrue(
+                            line.contains("integrityMode"),
+                            "The " + family + " benchmark must declare an integrityMode parameter: " + line);
+                }
+            }
+        }
+    }
+
+    @Test
     void theSmokeRunSelectsTheWholeBenchmarkPackage() throws IOException {
         Path build = repositoryDirectory().resolve("build.gradle.kts");
         String content = Files.readString(build);
 
         assertTrue(
-                content.contains("\"org.ozimdb.benchmarks\""),
+                content.contains("listOf(\"org.ozimdb.benchmarks\")"),
                 "The Smoke run must select the whole benchmark package, not one class");
-        assertTrue(
-                !content.contains("org.ozimdb.benchmarks.BuildSkeletonBenchmark\""),
-                "The Smoke run must not be limited to the Foundation skeleton benchmark");
+        // The skeleton class name legitimately appears as one selector among
+        // the Full bundle's family groups (ticket 30); the Smoke selector
+        // above is the package, never that single class.
     }
 
     private static Path benchmarkClasses() {

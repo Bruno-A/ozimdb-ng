@@ -26,6 +26,16 @@ final class JsonSupport {
         return object(map, "JSON document");
     }
 
+    static List<Object> readArray(Path path) throws IOException {
+        Object value = parse(Files.readString(path, StandardCharsets.UTF_8));
+        if (!(value instanceof List<?> list)) {
+            throw new IllegalArgumentException("Expected a JSON array in " + path);
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> result = (List<Object>) list;
+        return result;
+    }
+
     static void writeFile(Path path, Object value) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) {

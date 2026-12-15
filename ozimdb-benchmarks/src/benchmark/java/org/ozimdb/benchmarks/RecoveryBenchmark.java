@@ -10,6 +10,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -34,6 +35,10 @@ import org.ozim.db.test.support.storage.EngineCheckpointControl;
 @State(Scope.Benchmark)
 public class RecoveryBenchmark {
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path checkpointOnly;
     private Path replayed;
     private Path source;
@@ -45,7 +50,7 @@ public class RecoveryBenchmark {
     public void setUp() {
         source = BenchmarkFixture.createDirectory("recovery-source");
         try (CheckpointControl control = EngineCheckpointControl.install(1000);
-                Database database = BenchmarkFixture.open(source)) {
+                Database database = BenchmarkFixture.open(source, integrityMode)) {
             seed(database, 20);
             replayed = copy(source);
             control.requestAndAwait();
@@ -70,7 +75,7 @@ public class RecoveryBenchmark {
      */
     @Benchmark
     public Database openWithReplay() {
-        Database database = BenchmarkFixture.open(replayed);
+        Database database = BenchmarkFixture.open(replayed, integrityMode);
         database.close();
         return database;
     }
@@ -82,7 +87,7 @@ public class RecoveryBenchmark {
      */
     @Benchmark
     public Database openCheckpointOnly() {
-        Database database = BenchmarkFixture.open(checkpointOnly);
+        Database database = BenchmarkFixture.open(checkpointOnly, integrityMode);
         database.close();
         return database;
     }

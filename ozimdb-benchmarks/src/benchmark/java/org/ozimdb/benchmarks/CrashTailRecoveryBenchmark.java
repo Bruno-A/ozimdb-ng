@@ -13,6 +13,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -31,6 +32,10 @@ import org.ozim.db.api.Database;
 @State(Scope.Benchmark)
 public class CrashTailRecoveryBenchmark {
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path source;
     private Path database;
 
@@ -40,7 +45,7 @@ public class CrashTailRecoveryBenchmark {
     @Setup(Level.Trial)
     public void setUp() {
         source = BenchmarkFixture.createDirectory("crash-tail-source");
-        try (Database seeded = BenchmarkFixture.open(source)) {
+        try (Database seeded = BenchmarkFixture.open(source, integrityMode)) {
             RecoveryBenchmark.seed(seeded, 20);
         }
         database = RecoveryBenchmark.copy(source);
@@ -81,7 +86,7 @@ public class CrashTailRecoveryBenchmark {
      */
     @Benchmark
     public Database recoverCrashTail() {
-        Database opened = BenchmarkFixture.open(database);
+        Database opened = BenchmarkFixture.open(database, integrityMode);
         opened.close();
         return opened;
     }

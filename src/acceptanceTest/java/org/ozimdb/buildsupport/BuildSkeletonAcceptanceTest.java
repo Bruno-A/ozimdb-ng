@@ -116,6 +116,11 @@ class BuildSkeletonAcceptanceTest {
         assertTrue(hasField(model, "benchmarkFullWarmupIterations", "5"));
         assertTrue(hasField(model, "benchmarkFullMeasurementIterations", "10"));
         assertTrue(hasField(model, "benchmarkFullGcProfiling", "true"));
+        // Ticket 30: the Full bundle's harness version is recorded in the
+        // build model and in every retained baseline manifest, and the
+        // bundle executes as three ordered parts so scenario order can vary.
+        assertTrue(hasField(model, "benchmarkHarnessVersion", "2"));
+        assertTrue(hasField(model, "benchmarkFullParts", "3"));
 
         String classesPath = System.getProperty("ozimdb.benchmarkClassesDirectory");
         assertNotNull(classesPath, "Missing benchmark classes directory");

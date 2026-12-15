@@ -15,6 +15,9 @@ public abstract class RunJmhBenchmark extends JavaExec {
     @OutputFile
     public abstract RegularFileProperty getRawOutputFile();
 
+    @OutputFile
+    public abstract RegularFileProperty getResultFile();
+
     @Override
     @TaskAction
     public void exec() {

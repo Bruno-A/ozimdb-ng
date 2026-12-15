@@ -7,6 +7,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -29,6 +30,10 @@ import org.ozim.db.api.WriteTransaction;
 @State(Scope.Benchmark)
 public class TransactionBenchmark {
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path directory;
     private Database database;
     private int counter;
@@ -39,7 +44,7 @@ public class TransactionBenchmark {
     @Setup(Level.Trial)
     public void setUp() {
         directory = BenchmarkFixture.createDirectory("transaction");
-        database = BenchmarkFixture.open(directory);
+        database = BenchmarkFixture.open(directory, integrityMode);
     }
 
     /**

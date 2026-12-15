@@ -7,6 +7,7 @@ import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -30,6 +31,10 @@ import org.ozim.db.test.support.storage.EngineCheckpointControl;
 @State(Scope.Benchmark)
 public class CheckpointBenchmark {
 
+    /** The integrity mode this trial runs under; varied by the Full bundle. */
+    @Param({"NONE", "HASH_CHAIN", "SIGNED_HASH_CHAIN"})
+    public String integrityMode;
+
     private Path directory;
     private Database database;
     private CheckpointControl control;
@@ -42,7 +47,7 @@ public class CheckpointBenchmark {
     public void setUp() {
         directory = BenchmarkFixture.createDirectory("checkpoint");
         control = EngineCheckpointControl.install(1000);
-        database = BenchmarkFixture.open(directory);
+        database = BenchmarkFixture.open(directory, integrityMode);
     }
 
     /**
