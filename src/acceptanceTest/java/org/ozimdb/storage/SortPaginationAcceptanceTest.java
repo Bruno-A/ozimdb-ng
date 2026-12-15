@@ -26,6 +26,25 @@ class SortPaginationAcceptanceTest {
     Path workspace;
 
     @Test
+    void predicatesAndSortsEvaluatePostUpcasterValues() {
+        ModulePathProcess.Result result = run("migrated");
+        assertEquals("M:alpha/99", result.property("migrated.whereRewritten"),
+                "The predicate sees the label the bound upcaster rewrites surviving field 1 to");
+        assertEquals("", result.property("migrated.whereStored"),
+                "The stored pre-upcast label no longer matches after migration");
+        assertEquals("M:gamma/97,M:beta/98,M:alpha/99", result.property("migrated.sortRank"),
+                "Sorting sees the ranks the upcaster rewrites (100 - stored), not the stored order");
+        assertEquals("0:0", result.property("migrated.limitZero"),
+                "Evaluation migrates at IR level only: limit(0) still constructs nothing");
+        assertEquals("UPCASTER_MISSING", result.property("migrated.missingWhereCode"),
+                "A predicate over rows needing a migration whose executor is unbound fails the query");
+        assertEquals("UPCASTER_MISSING", result.property("migrated.missingSortCode"),
+                "A sort over rows needing that migration likewise fails the query");
+        assertEquals("2", result.property("migrated.missingUnaffected"),
+                "The same transaction still serves unaffected inspection after the failed queries");
+    }
+
+    @Test
     void lexicographicSortsPlaceNullsPerDirectionAndBreakTiesByOid() {
         ModulePathProcess.Result result = run("order");
         // Null ages first (their names order them: a before m), then age 10 with

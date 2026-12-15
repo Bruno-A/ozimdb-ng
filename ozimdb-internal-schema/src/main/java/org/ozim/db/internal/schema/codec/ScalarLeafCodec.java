@@ -19,7 +19,8 @@ import org.ozim.db.api.schema.SchemaType;
  * floating, decimal, string, enum, UUID, and byte-array tag bodies.
  *
  * <p>Encoding canonicalises NaN and rejects values that cannot be represented
- * in their declared width or plain decimal form. Decoding validates the tag,
+ * in their declared width or canonical decimal form (plain for a non-negative
+ * scale, scientific for a negative scale). Decoding validates the tag,
  * the width, the canonical form, and the value against the expected
  * {@code SchemaType} before returning anything. The recursive grammar around
  * these leaves lives in {@code ValueCodec}; the temporal bodies live in
@@ -217,9 +218,10 @@ final class ScalarLeafCodec {
                 throw CodecFailures.noncanonicalDecimal(
                         "a plain decimal number", text, textOffset, exception);
             }
-            if (!value.toPlainString().equals(text)) {
+            String canonical = canonicalDecimalText(value);
+            if (!canonical.equals(text)) {
                 throw CodecFailures.noncanonicalDecimal(
-                        "the plain form " + value.toPlainString(), text, textOffset, null);
+                        "the canonical form " + canonical, text, textOffset, null);
             }
             return new IRValue.DecimalValue(IRValue.DecimalKind.BIG_DECIMAL, value);
         }
@@ -356,10 +358,10 @@ final class ScalarLeafCodec {
         writer.u8(0x04);
         if (decimal.kind() == IRValue.DecimalKind.BIG_DECIMAL) {
             BigDecimal value = (BigDecimal) decimal.value();
-            String text = value.toPlainString();
+            String text = canonicalDecimalText(value);
             if (!new BigDecimal(text).equals(value)) {
                 throw CodecFailures.outOfRange(
-                        "A BigDecimal must have a plain form that preserves its scale, but "
+                        "A BigDecimal must have a canonical text form that preserves its scale, but "
                                 + value + " does not",
                         null);
             }
@@ -369,6 +371,17 @@ final class ScalarLeafCodec {
         }
         writer.u8(2);
         writeText(writer, ((BigInteger) decimal.value()).toString());
+    }
+
+    /**
+     * The canonical text form of one {@code BigDecimal}: the plain form for a
+     * non-negative scale, and the scientific {@link BigDecimal#toString()} form
+     * for a negative scale, whose plain form would silently change the scale.
+     * Both forms re-parse to an equal value, and the non-negative-scale form is
+     * byte-identical to the historical plain encoding.
+     */
+    static String canonicalDecimalText(BigDecimal value) {
+        return value.scale() < 0 ? value.toString() : value.toPlainString();
     }
 
     private static void writeUuid(PayloadWriter writer, UUID uuid) {

@@ -81,6 +81,12 @@ class CommitBindingAcceptanceTest {
                     "Metadata mutations must precede object mutations");
             assertEquals("ORDERING_VIOLATION", output.property("duplicate.outcome"),
                     "Schema defines for one Class ID must ascend by schema version within a transaction");
+            assertEquals("ORDERING_VIOLATION", output.property("liveMulti.outcome"),
+                    "A live transaction publishes at most one SCHEMA_DEFINE per Class ID, even ascending");
+            assertEquals("committed", output.property("importWriter.outcome"),
+                    "The State Restore import transaction may publish ascending defines for one Class ID");
+            assertEquals("1", output.property("importScan.commits"),
+                    "The read-only scan accepts the import-shaped first transaction");
         });
     }
 

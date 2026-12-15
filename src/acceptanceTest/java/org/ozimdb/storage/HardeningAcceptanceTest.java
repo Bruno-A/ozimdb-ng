@@ -37,6 +37,13 @@ class HardeningAcceptanceTest {
     }
 
     @Test
+    void theFixtureEchoesTheModeItActuallyRan() {
+        IntegrityModes.each(result, (mode, output) ->
+                assertEquals(mode.name(), output.property("mode.name"),
+                        "The fixture must recite the mode it ran in, never a silently defaulted one"));
+    }
+
+    @Test
     void mutatedValuesNeverEscapeTheTypedCodecFailureOrReEncodeDifferently() {
         IntegrityModes.each(result, (mode, output) -> {
             assertAtLeast(output, "fuzz.value.cases", 500);

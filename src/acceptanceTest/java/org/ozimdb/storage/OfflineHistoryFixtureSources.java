@@ -603,6 +603,9 @@ final class OfflineHistoryFixtureSources {
                             case "buildRestore" -> buildRestore();
                             case "restore" -> restore();
                             case "busy" -> busy();
+                            case "leaseFailure" -> leaseFailure();
+                            case "exportSyncFailure" -> exportSyncFailure();
+                            case "restoreSyncFailure" -> restoreSyncFailure();
                             case "reconstruct" -> reconstruct();
                             case "export" -> export();
                             case "materialize" -> materialize();
@@ -1069,6 +1072,114 @@ final class OfflineHistoryFixtureSources {
                         try (Database reopened = openSigned(signer, trusted)) {
                             print("busy.liveAgain", "opened");
                         }
+                    }
+
+                    // ---- leaseFailure ----
+
+                    private static void leaseFailure() throws Exception {
+                        java.nio.file.Path lock = directory.resolve("LOCK");
+                        var original = java.nio.file.Files.getPosixFilePermissions(lock);
+                        try {
+                            java.nio.file.Files.setPosixFilePermissions(lock, java.util.Set.of());
+                            try (OfflineHistory ignored = OfflineHistory.open(directory, offlineOptions())) {
+                                print("lease.unwritable", "opened");
+                            } catch (DurabilityException failure) {
+                                print("lease.unwritable", failure.getClass().getSimpleName() + ":" + failure.code());
+                            } catch (RuntimeException failure) {
+                                print("lease.unwritable", "runtime:" + failure.getClass().getSimpleName());
+                            }
+                        } finally {
+                            java.nio.file.Files.setPosixFilePermissions(lock, original);
+                        }
+                        String lockPath = lock.toAbsolutePath().normalize().toString();
+                        System.setSecurityManager(new SecurityManager() {
+                            @Override
+                            public void checkWrite(String file) {
+                                if (file != null && (file.equals(lockPath) || file.endsWith("/LOCK"))) {
+                                    throw new SecurityException("LOCK write denied by fixture");
+                                }
+                            }
+                            @Override
+                            public void checkPermission(java.security.Permission perm) {
+                                if (perm instanceof java.io.FilePermission
+                                        && perm.getName() != null
+                                        && perm.getName().endsWith("LOCK")
+                                        && perm.getActions().contains("write")) {
+                                    throw new SecurityException("LOCK write denied by fixture");
+                                }
+                            }
+                        });
+                        try {
+                            try (OfflineHistory ignored = OfflineHistory.open(directory, offlineOptions())) {
+                                print("lease.security", "opened");
+                            } catch (SecurityException failure) {
+                                print("lease.security", "SecurityException");
+                            } catch (RuntimeException failure) {
+                                print("lease.security", "runtime:" + failure.getClass().getSimpleName());
+                            }
+                        } finally {
+                            System.setSecurityManager(null);
+                        }
+                        try (OfflineHistory history = OfflineHistory.open(directory, offlineOptions())) {
+                            print("lease.recovered", "opened");
+                        }
+                    }
+
+                    // ---- publicationSyncFailure ----
+
+                    private static org.ozim.db.test.support.fault.FaultRecorder installSyncFault(java.nio.file.Path parent) {
+                        var plan = org.ozim.db.test.support.fault.FaultPlan
+                                .at(org.ozim.db.test.support.fault.FaultEvent.BEFORE_DIRECTORY_SYNC,
+                                        org.ozim.db.test.support.fault.InjectionMode.BEFORE)
+                                .onArtifact(org.ozim.db.test.support.fault.FaultEvent.BEFORE_DIRECTORY_SYNC,
+                                        parent.toAbsolutePath().normalize().toString(), 0);
+                        var recorder = new org.ozim.db.test.support.fault.FaultRecorder();
+                        org.ozim.db.test.support.storage.EngineSeamInjection.fault(plan, recorder);
+                        return recorder;
+                    }
+
+                    private static void clearSyncFault() {
+                        if (org.ozim.db.test.support.storage.EngineSeamInjection.isInstalled()) {
+                            org.ozim.db.test.support.storage.EngineSeamInjection.clear();
+                        }
+                    }
+
+                    private static void exportSyncFailure() throws Exception {
+                        Path output = Path.of(options.get("output"));
+                        installSyncFault(output.toAbsolutePath().normalize().getParent());
+                        try (OfflineHistory history = OfflineHistory.open(directory, offlineOptions())) {
+                            clearSyncFault();
+                            try {
+                                history.export(output, target());
+                                print("outcome", "exported");
+                            } catch (OfflineHistoryException failure) {
+                                print("outcome", "failed");
+                                print("exception.code", failure.code());
+                                print("exception.message", String.valueOf(failure.getMessage()));
+                            }
+                        } finally {
+                            clearSyncFault();
+                        }
+                        print("output.exists", java.nio.file.Files.exists(output));
+                    }
+
+                    private static void restoreSyncFailure() throws Exception {
+                        Path dest = Path.of(options.get("dest"));
+                        installSyncFault(dest.toAbsolutePath().normalize().getParent());
+                        try (OfflineHistory history = OfflineHistory.open(directory, offlineOptions())) {
+                            clearSyncFault();
+                            try {
+                                history.restore(dest, target(), RestoreOptions.builder().build());
+                                print("restore.outcome", "restored");
+                            } catch (OfflineHistoryException failure) {
+                                print("restore.outcome", "failed");
+                                print("exception.code", failure.code());
+                                print("exception.message", String.valueOf(failure.getMessage()));
+                            }
+                        } finally {
+                            clearSyncFault();
+                        }
+                        print("dest.exists", java.nio.file.Files.exists(dest));
                     }
 
                     // ---- reconstruct ----

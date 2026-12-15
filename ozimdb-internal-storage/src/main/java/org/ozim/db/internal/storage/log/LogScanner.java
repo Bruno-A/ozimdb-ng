@@ -34,6 +34,9 @@ final class LogScanner {
 
     private boolean reserved;
     private long currentTransactionId;
+    private long transactionsBegun;
+    private boolean currentImport;
+    private final java.util.Set<Long> currentSchemaClasses = new java.util.HashSet<>();
     private int mutationCount;
     private MessageDigest digest;
     private MutationRecord.Ordering lastOrdering;
@@ -357,6 +360,15 @@ final class LogScanner {
                 }
                 reserved = true;
                 currentTransactionId = transactionId;
+                // The multi-define shape is identifiable without a format
+                // change as the first transaction of the scanned log carrying
+                // identity 1: exactly the State Restore import transaction of
+                // a fresh database. A crafted log mimicking that shape is a
+                // restore-shaped log by construction; every later transaction
+                // is held to one SCHEMA_DEFINE per Class ID.
+                currentImport = transactionsBegun == 0 && transactionId == 1;
+                transactionsBegun++;
+                currentSchemaClasses.clear();
                 mutationCount = 0;
                 digest = newDigest();
                 lastOrdering = null;
@@ -373,6 +385,17 @@ final class LogScanner {
                     throw new MutationLogException(
                             MutationLogFailure.ORDERING_VIOLATION,
                             "Mutation records are not in canonical ascending order",
+                            detail,
+                            null);
+                }
+                if (type == RecordType.SCHEMA_DEFINE
+                        && !currentImport
+                        && !currentSchemaClasses.add(ordering.id())) {
+                    throw new MutationLogException(
+                            MutationLogFailure.ORDERING_VIOLATION,
+                            "A transaction other than the first publishes at most one SCHEMA_DEFINE "
+                                    + "per Class ID; several ascending defines for one Class ID are "
+                                    + "the State Restore import shape only",
                             detail,
                             null);
                 }

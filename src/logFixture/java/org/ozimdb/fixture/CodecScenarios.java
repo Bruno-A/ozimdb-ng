@@ -114,6 +114,12 @@ final class CodecScenarios {
                     decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("0"))),
             vector("decimal.big-decimal.negative-thousandth", SchemaType.SimpleType.BIG_DECIMAL,
                     decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("-0.001"))),
+            vector("decimal.big-decimal.negative-scale-thousand", SchemaType.SimpleType.BIG_DECIMAL,
+                    decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("1E+3"))),
+            vector("decimal.big-decimal.negative-scale-zero", SchemaType.SimpleType.BIG_DECIMAL,
+                    decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("0E+3"))),
+            vector("decimal.big-decimal.positive-scale-tiny", SchemaType.SimpleType.BIG_DECIMAL,
+                    decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("1E-7"))),
             vector("decimal.big-integer.minus-forty-two", SchemaType.SimpleType.BIG_INTEGER,
                     decimal(IRValue.DecimalKind.BIG_INTEGER, new BigInteger("-42"))),
             vector("decimal.big-integer.zero", SchemaType.SimpleType.BIG_INTEGER,
@@ -247,8 +253,10 @@ final class CodecScenarios {
                     0x03, 0x08, 0x7F, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01),
             rejection("nan-negative-float", SchemaType.PrimitiveType.FLOAT,
                     0x03, 0x04, 0xFF, 0xC0, 0x00, 0x00),
-            rejection("decimal-exponent", SchemaType.SimpleType.BIG_DECIMAL,
-                    0x04, 0x01, 0x00, 0x00, 0x00, 0x04, 0x31, 0x45, 0x2B, 0x32),
+            rejection("decimal-exponent-noncanonical", SchemaType.SimpleType.BIG_DECIMAL,
+                    0x04, 0x01, 0x00, 0x00, 0x00, 0x05, 0x31, 0x30, 0x45, 0x2B, 0x31),
+            rejection("decimal-exponent-missing-plus", SchemaType.SimpleType.BIG_DECIMAL,
+                    0x04, 0x01, 0x00, 0x00, 0x00, 0x03, 0x31, 0x45, 0x33),
             rejection("decimal-leading-zero", SchemaType.SimpleType.BIG_DECIMAL,
                     0x04, 0x01, 0x00, 0x00, 0x00, 0x02, 0x30, 0x31),
             rejection("big-integer-leading-zero", SchemaType.SimpleType.BIG_INTEGER,
@@ -438,8 +446,6 @@ final class CodecScenarios {
         rejectEncode("integral.char.surrogate", integral(IRValue.IntegralWidth.CHAR, 0xD800));
         rejectEncode("integral.char.out-of-range", integral(IRValue.IntegralWidth.CHAR, 0x110000));
         rejectEncode("floating.float.inexact", floating(IRValue.FloatingWidth.FLOAT, 0.1));
-        rejectEncode("decimal.big-decimal.negative-scale",
-                decimal(IRValue.DecimalKind.BIG_DECIMAL, new BigDecimal("1E+2")));
         rejectEncode("string.unpaired-surrogate", new IRValue.StringValue("\uD800"));
         rejectEncode("string.bom", new IRValue.StringValue("\uFEFFabc"));
 

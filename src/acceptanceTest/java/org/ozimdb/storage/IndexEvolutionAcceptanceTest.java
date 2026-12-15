@@ -139,14 +139,18 @@ class IndexEvolutionAcceptanceTest {
         assertEquals("2", result.property("mig.pathVersion"), result.output());
         assertEquals("1", result.property("mig.pathCatalog"), result.output());
         assertEquals("9", result.property("mig.pathEq9"), result.output());
-        assertEquals("op=index-probe;used=1;fallback=;residual=true",
-                result.property("mig.pathEq9Plan"), result.output());
+        assertEquals("op=scan;used=;fallback=migration;residual=true",
+                result.property("mig.pathEq9Plan"),
+                "The bound migration path makes evaluation post-upcast, so stored-value "
+                        + "probing falls back to scan with identical results: " + result.output());
         assertEquals("9", result.property("mig.pathMigratedGet"), result.output());
         assertEquals("2", result.property("mig.bagIndex"), result.output());
         assertEquals("2", result.property("mig.bagVersion"), result.output());
         assertEquals("1", result.property("mig.catalogAfterBagDrop"), result.output());
-        assertEquals("1", result.property("mig.bagEq"), result.output());
-        assertEquals("op=scan;used=;fallback=no-index;residual=true",
+        assertEquals("1,1", result.property("mig.bagEq"),
+                "Post-upcast, the version-1 string tag wraps to the same one-element list "
+                        + "the version-2 row carries, so both rows match: " + result.output());
+        assertEquals("op=scan;used=;fallback=migration;residual=true",
                 result.property("mig.bagEqPlan"), result.output());
         assertEquals("3", result.property("mig.docIndex"), result.output());
         assertEquals("2", result.property("mig.docVersion"), result.output());
@@ -155,8 +159,10 @@ class IndexEvolutionAcceptanceTest {
         assertEquals("2", result.property("mig.priceVersion"), result.output());
         assertEquals("1,4", result.property("mig.finalCatalog"), result.output());
         assertEquals("2", result.property("mig.priceEqCount"), result.output());
-        assertEquals("op=index-probe;used=4;fallback=;residual=true",
-                result.property("mig.priceEqPlan"), result.output());
+        assertEquals("op=scan;used=;fallback=migration;residual=true",
+                result.property("mig.priceEqPlan"),
+                "The retained price index is not probed over stored values once evaluation "
+                        + "is post-upcast: " + result.output());
     }
 
     @Test

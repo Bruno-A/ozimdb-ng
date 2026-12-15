@@ -3,6 +3,7 @@ package org.ozim.db.internal.storage.log;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -14,7 +15,11 @@ import java.util.Set;
  * {@link #commit(CommitRequest)} or {@link #abort(AbortReason)} terminates it,
  * and once the commit append begins no abort is permitted.</p>
  *
- * <p>The handle is not thread-safe; the engine serializes writers.</p>
+ * <p>The handle is not thread-safe; the engine serializes writers. A live
+ * transaction publishes at most one {@code SCHEMA_DEFINE} per Class ID; only a
+ * State Restore import transaction (the first transaction of a fresh log,
+ * begun through {@code MutationLog.beginImport()}) may publish several
+ * ascending defines for one Class ID.</p>
  */
 public final class LogTransaction {
 
@@ -22,6 +27,8 @@ public final class LogTransaction {
     private final long transactionId;
     private final HighWaterMarks marks;
     private final MessageDigest digest;
+    private final boolean importTransaction;
+    private final Set<Long> schemaDefineClasses = new HashSet<>();
     private final Set<Long> touchedSegments = new LinkedHashSet<>();
 
     private int mutationCount;
@@ -35,10 +42,11 @@ public final class LogTransaction {
     private boolean terminalStarted;
     private boolean finished;
 
-    LogTransaction(MutationLog log, long transactionId, HighWaterMarks marks) {
+    LogTransaction(MutationLog log, long transactionId, HighWaterMarks marks, boolean importTransaction) {
         this.log = log;
         this.transactionId = transactionId;
         this.marks = marks;
+        this.importTransaction = importTransaction;
         this.digest = newDigest();
     }
 
@@ -136,6 +144,16 @@ public final class LogTransaction {
         requireAppendable();
         if (record == null) {
             throw new IllegalArgumentException("Mutation record cannot be null");
+        }
+        if (record instanceof MutationRecord.SchemaDefine define
+                && !importTransaction
+                && !schemaDefineClasses.add(define.classId())) {
+            throw new MutationLogException(
+                    MutationLogFailure.ORDERING_VIOLATION,
+                    "A live transaction publishes at most one SCHEMA_DEFINE per Class ID; "
+                            + "several ascending defines for one Class ID are the State Restore "
+                            + "import shape only",
+                    null);
         }
         MutationRecord.Ordering ordering = record.ordering();
         if (lastOrdering != null && ordering.compareTo(lastOrdering) <= 0) {

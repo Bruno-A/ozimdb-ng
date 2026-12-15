@@ -54,6 +54,24 @@ class OfflineRestoreAcceptanceTest {
     }
 
     @Test
+    void aParentSyncFailureAfterPublicationIsAmbiguous() throws Exception {
+        Path parent = Files.createDirectories(workspace.resolve("restore-sync-failure"));
+        Path dest = parent.resolve("restored");
+        ModulePathProcess.Result result = runOffline(
+                workspace, sources.get(IntegrityMode.HASH_CHAIN),
+                "scenario=restoreSyncFailure", "mode=HASH_CHAIN", "tx=4", "dest=" + dest);
+        assertEquals("failed", result.property("restore.outcome"), result.output());
+        assertEquals("PUBLICATION_FAILED", result.property("exception.code"), result.output());
+        assertTrue(result.property("exception.message").contains("ambiguous"), result.output());
+        assertEquals("false", result.property("dest.exists"), result.output());
+        assertTrue(!Files.exists(dest), "The published destination was removed by the cleanup attempt");
+        try (var stream = Files.list(parent)) {
+            assertEquals(List.of(), stream.map(entry -> entry.getFileName().toString()).sorted().toList(),
+                    "No staging residue remains beside the failed publication");
+        }
+    }
+
+    @Test
     void restorePreservesStateInEveryMode() throws Exception {
         for (IntegrityMode mode : IntegrityModes.ALL) {
             Path source = sources.get(mode);

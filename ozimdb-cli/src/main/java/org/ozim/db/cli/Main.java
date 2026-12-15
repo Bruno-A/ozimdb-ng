@@ -50,14 +50,43 @@ public final class Main {
     private static final Pattern INSTANT_TEXT = Pattern.compile(
             "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z");
 
-    private static final Set<String> COMMANDS = Set.of("verify", "export", "restore");
+    /** The three contracted commands, each with its wire name. */
+    enum Command {
+        VERIFY("verify"),
+        EXPORT("export"),
+        RESTORE("restore");
+
+        private final String wire;
+
+        Command(String wire) {
+            this.wire = wire;
+        }
+
+        String wire() {
+            return wire;
+        }
+
+        static Command fromWire(String text) {
+            for (Command command : values()) {
+                if (command.wire.equals(text)) {
+                    return command;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** One parsed {@code <key-id>=<path>} key option. */
+    record KeyArgument(String keyId, Path path) {
+    }
+
     private static final Set<String> KNOWN_OPTIONS = Set.of(
             "--expect-uuid", "--verification-key", "--transaction-id", "--at", "--output",
             "--integrity-mode", "--signing-key");
-    private static final Map<String, Set<String>> ALLOWED = Map.of(
-            "verify", Set.of("--expect-uuid", "--verification-key"),
-            "export", Set.of("--expect-uuid", "--verification-key", "--transaction-id", "--at", "--output"),
-            "restore", Set.of("--expect-uuid", "--verification-key", "--transaction-id", "--at",
+    private static final Map<Command, Set<String>> ALLOWED = Map.of(
+            Command.VERIFY, Set.of("--expect-uuid", "--verification-key"),
+            Command.EXPORT, Set.of("--expect-uuid", "--verification-key", "--transaction-id", "--at", "--output"),
+            Command.RESTORE, Set.of("--expect-uuid", "--verification-key", "--transaction-id", "--at",
                     "--integrity-mode", "--signing-key"));
     private static final Set<String> REPEATABLE = Set.of("--verification-key");
 
@@ -82,7 +111,8 @@ public final class Main {
             stderr.flush();
             return 2;
         }
-        String command = parsed.command;
+        Command command = parsed.command;
+        String commandName = command.wire();
         try {
             List<VerificationKey> verificationKeys =
                     PemKeys.loadVerificationKeys(parsed.verificationKeys);
@@ -100,14 +130,14 @@ public final class Main {
             }
             try (OfflineHistory history = OfflineHistory.open(parsed.source, offline.build())) {
                 switch (command) {
-                    case "verify" -> {
+                    case VERIFY -> {
                         VerificationReport report = history.verificationReport();
                         stdout.print(Reports.verification(report) + "\n");
                         stdout.flush();
                         return 0;
                     }
-                    case "export" -> history.export(parsed.output, parsed.target);
-                    case "restore" -> {
+                    case EXPORT -> history.export(parsed.output, parsed.target);
+                    case RESTORE -> {
                         RestoreOptions.Builder restore = RestoreOptions.builder();
                         if (parsed.integrityMode != null) {
                             restore = restore.integrityMode(parsed.integrityMode);
@@ -120,18 +150,17 @@ public final class Main {
                         stdout.print(Reports.restore(result) + "\n");
                         stdout.flush();
                     }
-                    default -> throw new IllegalStateException("unreachable command " + command);
                 }
             }
             return 0;
         } catch (PemKeys.KeyFailure failure) {
-            stderr.print("ozimdb " + command + ": invalid key configuration: "
+            stderr.print("ozimdb " + commandName + ": invalid key configuration: "
                     + failure.getMessage() + "\n");
             stderr.flush();
             return 3;
         } catch (OfflineHistoryException failure) {
             OfflineErrorCode code = failure.code();
-            if ("verify".equals(command)
+            if (command == Command.VERIFY
                     && code == OfflineErrorCode.VERIFICATION_FAILED
                     && failure.context().verificationReport() != null) {
                 stdout.print(Reports.verification(failure.context().verificationReport()) + "\n");
@@ -143,15 +172,15 @@ public final class Main {
             operational(stderr, command, failure.code().name(), phrase(failure.code()));
             return 4;
         } catch (RuntimeException failure) {
-            stderr.print("ozimdb " + command + ": internal failure: "
+            stderr.print("ozimdb " + commandName + ": internal failure: "
                     + failure.getClass().getSimpleName() + "\n");
             stderr.flush();
             return 1;
         }
     }
 
-    private static void operational(PrintStream stderr, String command, String code, String phrase) {
-        stderr.print("ozimdb " + command + ": " + code + ": " + phrase + "\n");
+    private static void operational(PrintStream stderr, Command command, String code, String phrase) {
+        stderr.print("ozimdb " + command.wire() + ": " + code + ": " + phrase + "\n");
         stderr.flush();
     }
 
@@ -176,7 +205,7 @@ public final class Main {
                 "destination is not an empty directory; choose an empty destination";
             case DESTINATION_IO_ERROR ->
                 "destination is not usable; check the destination path and signing key";
-            case PUBLICATION_FAILED -> "result could not be published atomically";
+            case PUBLICATION_FAILED -> "result publication outcome is unknown; check the output path";
             default -> "offline operation failed";
         };
     }
@@ -194,15 +223,15 @@ public final class Main {
         if (args.length == 0) {
             throw new UsageException("missing command");
         }
-        String command = args[0];
-        if (!COMMANDS.contains(command)) {
-            throw new UsageException("unknown command: " + command);
+        Command command = Command.fromWire(args[0]);
+        if (command == null) {
+            throw new UsageException("unknown command: " + args[0]);
         }
         Set<String> allowed = ALLOWED.get(command);
         List<String> positional = new ArrayList<>();
         Map<String, String> single = new java.util.HashMap<>();
-        List<String[]> verificationKeys = new ArrayList<>();
-        String[] signingArgument = null;
+        List<KeyArgument> verificationKeys = new ArrayList<>();
+        KeyArgument signingArgument = null;
         for (int index = 1; index < args.length; index++) {
             String token = args[index];
             if (!token.startsWith("--") || token.length() == 2) {
@@ -213,7 +242,7 @@ public final class Main {
                 throw new UsageException("unknown option: " + token);
             }
             if (!allowed.contains(token)) {
-                throw new UsageException("option not allowed for " + command + ": " + token);
+                throw new UsageException("option not allowed for " + command.wire() + ": " + token);
             }
             if (index + 1 >= args.length) {
                 throw new UsageException("missing value for " + token);
@@ -233,24 +262,24 @@ public final class Main {
         if (positional.isEmpty()) {
             throw new UsageException("missing source argument");
         }
-        if ("restore".equals(command) && positional.size() < 2) {
+        if (command == Command.RESTORE && positional.size() < 2) {
             throw new UsageException("missing destination argument");
         }
-        int expected = "restore".equals(command) ? 2 : 1;
+        int expected = command == Command.RESTORE ? 2 : 1;
         if (positional.size() > expected) {
             throw new UsageException("unexpected argument: " + positional.get(expected));
         }
         Parsed parsed = new Parsed();
         parsed.command = command;
         parsed.source = Path.of(positional.get(0));
-        if ("restore".equals(command)) {
+        if (command == Command.RESTORE) {
             parsed.destination = Path.of(positional.get(1));
         }
-        if ("export".equals(command) && !single.containsKey("--output")) {
+        if (command == Command.EXPORT && !single.containsKey("--output")) {
             throw new UsageException("missing required option: --output");
         }
         parsed.output = single.get("--output") == null ? null : Path.of(single.get("--output"));
-        if (!"verify".equals(command)) {
+        if (command != Command.VERIFY) {
             boolean byTransaction = single.containsKey("--transaction-id");
             boolean byInstant = single.containsKey("--at");
             if (byTransaction && byInstant) {
@@ -283,7 +312,7 @@ public final class Main {
         return parsed;
     }
 
-    private static String[] keyArgument(String option, String value) {
+    private static KeyArgument keyArgument(String option, String value) {
         int equals = value.indexOf('=');
         if (equals <= 0 || equals == value.length() - 1) {
             throw new UsageException("invalid " + option + ": expected <key-id>=<path>");
@@ -294,7 +323,7 @@ public final class Main {
         } catch (IllegalArgumentException failure) {
             throw new UsageException("invalid " + option + ": expected <key-id>=<path>");
         }
-        return new String[] {keyId, value.substring(equals + 1)};
+        return new KeyArgument(keyId, Path.of(value.substring(equals + 1)));
     }
 
     private static TransactionId transactionId(String text) {
@@ -321,15 +350,15 @@ public final class Main {
     }
 
     private static final class Parsed {
-        private String command;
+        private Command command;
         private Path source;
         private Path destination;
         private Path output;
         private HistoryTarget target;
         private UUID expectedUuid;
         private IntegrityMode integrityMode;
-        private List<String[]> verificationKeys = List.of();
-        private String[] signingKey;
+        private List<KeyArgument> verificationKeys = List.of();
+        private KeyArgument signingKey;
     }
 
     private static final class UsageException extends RuntimeException {

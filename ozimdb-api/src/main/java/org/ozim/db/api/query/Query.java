@@ -15,7 +15,11 @@ import java.util.List;
  * hydrated; a hydration failure on that page returns no partial list, and off-page rows are
  * never constructed. Field references bind eagerly at {@code where} and {@code orderBy}
  * against the captured schema generation; execution evaluates persisted values only and
- * never invokes a field accessor. Every operation is confined to the creating transaction's
+ * never invokes a field accessor. A row stored below the captured current version whose
+ * migration chain involves an executable upcaster is migrated at the intermediate level
+ * for predicate and sort evaluation (without constructing it), so an upcaster that
+ * rewrites a surviving field changes matching and order; purely automatic evolution
+ * leaves stored evaluation exact. Every operation is confined to the creating transaction's
  * owning thread, which is checked before lifecycle state.</p>
  *
  * @param <T> the result model type
@@ -97,7 +101,10 @@ public interface Query<T> {
      *     object fails (for example {@code CONSTRUCTOR_REJECTED},
      *     {@code CONSTRUCTOR_NORMALIZATION_UNSUPPORTED}, {@code UNSUPPORTED_GRAPH_CYCLE},
      *     {@code ADAPTER_ROUNDTRIP_MISMATCH}, {@code MIGRATION_REQUIRED},
-     *     {@code UPCASTER_MISSING}, or {@code MIGRATION_FAILED});
+     *     {@code UPCASTER_MISSING}, or {@code MIGRATION_FAILED}), or when a row that
+     *     predicate or sort evaluation must migrate to the captured current version has
+     *     no connecting chain ({@code MIGRATION_REQUIRED}), no bound executable
+     *     ({@code UPCASTER_MISSING}), or a failing step ({@code MIGRATION_FAILED});
      *     no partial list is returned
      * @throws org.ozim.db.api.exception.LifecycleException with {@code TRANSACTION_CLOSED}
      *     after the creating transaction closed, or with

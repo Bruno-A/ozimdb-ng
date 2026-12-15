@@ -57,7 +57,13 @@ public final class HydrationOptions {
     }
 
     /**
-     * Returns the explicit materialization class loader.
+     * Returns the explicit materialization class loader supplied by the caller.
+     *
+     * <p>Materialization does not use this loader to locate classes and it has
+     * no effect on materialization outcomes: {@link SchemaBindings} carry exact
+     * {@code Class} objects already loaded by the caller's loader, and no class
+     * is loaded by name. The value is retained alongside the bindings for
+     * callers that track their materialization loader.</p>
      *
      * @return the loader, or {@code null} when no explicit loader is supplied
      */
@@ -125,7 +131,12 @@ public final class HydrationOptions {
         }
 
         /**
-         * Supplies the explicit class loader used for bound model classes.
+         * Supplies an explicit class loader.
+         *
+         * <p>The loader is retained on the built options but is not consulted
+         * during materialization and locates no classes: schema bindings carry
+         * exact {@code Class} objects, so supplying a loader neither changes
+         * which classes materialize nor validates that they were loaded by it.</p>
          *
          * @param classLoader a non-null loader
          * @return a new immutable builder

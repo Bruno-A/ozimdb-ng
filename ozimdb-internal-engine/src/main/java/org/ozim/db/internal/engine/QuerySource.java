@@ -12,6 +12,7 @@ import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
+import org.ozim.db.internal.schema.runtime.HydrationContext;
 
 /**
  * The transaction view a snapshot-bound query binds and executes against.
@@ -52,6 +53,13 @@ interface QuerySource {
 
     /** Hydrates one visible row through this transaction. */
     Object hydrate(Oid oid, Class<?> type);
+
+    /**
+     * Returns the hydration context of this view, for migrating stored rows to
+     * the pinned current version at the intermediate-representation level
+     * during query evaluation (no Java construction).
+     */
+    HydrationContext hydrationContext();
 
     /** Returns the OID one exact instance is attached under in this transaction/session. */
     Oid attachedOidOf(Object instance);

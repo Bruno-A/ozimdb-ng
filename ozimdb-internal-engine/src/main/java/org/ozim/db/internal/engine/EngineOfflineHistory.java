@@ -24,6 +24,8 @@ import org.ozim.db.api.internal.EngineProvider;
 import org.ozim.db.internal.storage.log.LogScan;
 import org.ozim.db.internal.storage.publication.Manifest;
 import org.ozim.db.internal.storage.publication.PublicationNames;
+import org.ozim.db.internal.storage.seam.DurableStorage;
+import org.ozim.db.internal.storage.seam.DurableStorageInjection;
 
 /**
  * The engine's {@link OfflineHistory} facade.
@@ -47,6 +49,7 @@ final class EngineOfflineHistory implements OfflineHistory {
     private final HistoryEnvelopeVerifier envelopes;
     private final DirectoryLease lease;
     private final EngineProvider provider;
+    private final DurableStorage storage;
     private final Thread owner;
 
     private boolean closed;
@@ -59,7 +62,8 @@ final class EngineOfflineHistory implements OfflineHistory {
             LogScan scan,
             HistoryEnvelopeVerifier envelopes,
             DirectoryLease lease,
-            EngineProvider provider) {
+            EngineProvider provider,
+            DurableStorage storage) {
         this.source = source;
         this.report = report;
         this.manifest = manifest;
@@ -67,6 +71,7 @@ final class EngineOfflineHistory implements OfflineHistory {
         this.envelopes = envelopes;
         this.lease = lease;
         this.provider = provider;
+        this.storage = storage;
         this.owner = Thread.currentThread();
     }
 
@@ -76,6 +81,10 @@ final class EngineOfflineHistory implements OfflineHistory {
         }
         Path directory = source.toAbsolutePath().normalize();
         DirectoryLease lease = acquireOfflineLease(directory);
+        // The seam this facade publishes through, decorated exactly as a live
+        // open decorates its own: a fault driver installed before this open
+        // therefore reaches the export/restore parent synchronization.
+        DurableStorage storage = DurableStorageInjection.decorate(new LeaseAwareStorage());
         FullHistoryVerifier verifier = new FullHistoryVerifier(directory, options, lease);
         VerificationReport report;
         try {
@@ -89,7 +98,8 @@ final class EngineOfflineHistory implements OfflineHistory {
             throw verificationFailed(directory, report);
         }
         return new EngineOfflineHistory(
-                directory, report, verifier.manifest(), verifier.scan(), verifier.envelopes(), lease, provider);
+                directory, report, verifier.manifest(), verifier.scan(), verifier.envelopes(), lease, provider,
+                storage);
     }
 
     /**
@@ -99,6 +109,10 @@ final class EngineOfflineHistory implements OfflineHistory {
      * taken (verification then reports the inconsistency as a warning).
      *
      * @throws OfflineHistoryException with {@code SOURCE_BUSY} on contention
+     * @throws org.ozim.db.api.exception.OzimdbException when the lease cannot be acquired for any reason
+     *         other than contention, and any other {@link RuntimeException} the acquisition raises:
+     *         both propagate unchanged, because verifying without the lease this method exists to
+     *         hold would silently drop the source protection
      */
     private static DirectoryLease acquireOfflineLease(Path directory) {
         if (!Files.isRegularFile(directory.resolve(PublicationNames.LOCK))) {
@@ -120,15 +134,11 @@ final class EngineOfflineHistory implements OfflineHistory {
                 throw new OfflineHistoryException(
                         OfflineErrorCode.SOURCE_BUSY,
                         "open",
-                        new OfflineHistoryException.Context(
-                                directory, null, null, null, null, null, null, null, null, null, null, null,
-                                null, null, null, null, null),
+                        context(directory, null),
                         "The offline source is in use by a live database or another offline facade",
                         busy);
             }
-            return null;
-        } catch (RuntimeException failure) {
-            return null;
+            throw busy;
         }
     }
 
@@ -190,7 +200,7 @@ final class EngineOfflineHistory implements OfflineHistory {
         requireOwner("export");
         requireOpen();
         OfflineReconstruction.Result result = reconstructInternal(target, "export", output);
-        HistoricalStateExporter.export(source, report, manifest, result, output);
+        HistoricalStateExporter.export(source, report, manifest, result, output, storage);
     }
 
     @Override
@@ -203,7 +213,8 @@ final class EngineOfflineHistory implements OfflineHistory {
         OfflineReconstruction.Result result = reconstructInternal(target, "restore", destination);
         long indexHighWater = commitIndex.greatestIndexAt(
                 result.target().resolvedTransactionId().value());
-        return StateRestore.restore(source, report, manifest, result, indexHighWater, destination, options);
+        return StateRestore.restore(
+                source, report, manifest, result, indexHighWater, destination, options, storage);
     }
 
     @Override
@@ -278,6 +289,10 @@ final class EngineOfflineHistory implements OfflineHistory {
                 result.oidHighWater());
     }
 
+    static OfflineHistoryException.Context context(Path source, VerificationReport report) {
+        return context(source, null, null, null, null, report);
+    }
+
     static OfflineHistoryException.Context context(
             Path source,
             HistoryTarget requestedTarget,
@@ -300,6 +315,10 @@ final class EngineOfflineHistory implements OfflineHistory {
 
     EngineProvider provider() {
         return provider;
+    }
+
+    DurableStorage storage() {
+        return storage;
     }
 
     private void requireOwner(String operation) {

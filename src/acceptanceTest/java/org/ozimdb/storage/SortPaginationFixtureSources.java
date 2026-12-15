@@ -72,6 +72,7 @@ final class SortPaginationFixtureSources {
                                 case "page" -> page();
                                 case "pagehydration" -> pageHydration();
                                 case "cycle" -> cycle();
+                                case "migrated" -> migrated();
                                 case "validity" -> validity();
                                 default -> throw new IllegalArgumentException("Unknown scenario " + scenario);
                             }
@@ -159,6 +160,40 @@ final class SortPaginationFixtureSources {
                             long value = ((IRValue.IntegralValue) source.fields().get(FieldId.of(3))).value();
                             fields.put(FieldId.of(3), new IRValue.IntegralValue(
                                     IRValue.IntegralWidth.INT, (int) value));
+                            return new IRObject(source.classId(), 2, fields);
+                        }
+                    }
+
+                    public static final class MigratedV1 {
+                        private String label;
+                        private long rank;
+                        public MigratedV1() {
+                        }
+                        public String getLabel() { return label; }
+                        public void setLabel(String label) { this.label = label; }
+                        public long getRank() { return rank; }
+                        public void setRank(long rank) { this.rank = rank; }
+                    }
+
+                    public record MigratedV2(String label, int rank) {
+                        public static final AtomicInteger CONSTRUCTIONS = new AtomicInteger();
+                        public MigratedV2 {
+                            CONSTRUCTIONS.incrementAndGet();
+                        }
+                    }
+
+                    public static final class RewriteUpcaster implements Upcaster {
+                        @Override public UpcasterId id() { return UpcasterId.of("sortpage-rewrite-1-2"); }
+                        @Override public ClassId classId() { return ClassId.of(920); }
+                        @Override public int fromVersion() { return 1; }
+                        @Override public int toVersion() { return 2; }
+                        @Override public IRObject upgrade(IRObject source) {
+                            String label = ((IRValue.StringValue) source.fields().get(FieldId.of(1))).value();
+                            long rank = ((IRValue.IntegralValue) source.fields().get(FieldId.of(2))).value();
+                            Map<FieldId, IRValue> fields = new java.util.LinkedHashMap<>();
+                            fields.put(FieldId.of(1), new IRValue.StringValue("M:" + label));
+                            fields.put(FieldId.of(2), new IRValue.IntegralValue(
+                                    IRValue.IntegralWidth.INT, (int) (100 - rank)));
                             return new IRObject(source.classId(), 2, fields);
                         }
                     }
@@ -435,6 +470,56 @@ final class SortPaginationFixtureSources {
                         }
                     }
 
+                    private static void migrated() {
+                        try (Database database = Database.open(directory)) {
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(migratedV1Definition());
+                                MigratedV1 alpha = new MigratedV1();
+                                alpha.setLabel("alpha");
+                                alpha.setRank(1L);
+                                tx.persist(alpha);
+                                MigratedV1 beta = new MigratedV1();
+                                beta.setLabel("beta");
+                                beta.setRank(2L);
+                                tx.persist(beta);
+                                MigratedV1 gamma = new MigratedV1();
+                                gamma.setLabel("gamma");
+                                gamma.setRank(3L);
+                                tx.persist(gamma);
+                                tx.commit();
+                            }
+                            try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                tx.schemas().register(migratedV2Definition(true));
+                                tx.commit();
+                            }
+                            FieldRef<MigratedV2, String> label = FieldRef.field(MigratedV2::label);
+                            FieldRef<MigratedV2, Integer> rank = FieldRef.field(MigratedV2::rank);
+                            try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                print("migrated.whereRewritten", ids(read.query(MigratedV2.class)
+                                        .where(label.eq("M:alpha")).list()));
+                                print("migrated.whereStored", ids(read.query(MigratedV2.class)
+                                        .where(label.eq("alpha")).list()));
+                                print("migrated.sortRank", ids(read.query(MigratedV2.class)
+                                        .orderBy(rank.asc()).list()));
+                                MigratedV2.CONSTRUCTIONS.set(0);
+                                List<MigratedV2> zero = read.query(MigratedV2.class)
+                                        .where(label.eq("M:beta")).limit(0).list();
+                                print("migrated.limitZero", zero.size() + ":" + MigratedV2.CONSTRUCTIONS.get());
+                            }
+                        }
+                        try (Database database = Database.builder(directory)
+                                .schema(migratedV2Definition(false)).open();
+                             Session session = database.session();
+                             ReadTransaction read = session.read()) {
+                            FieldRef<MigratedV2, String> label = FieldRef.field(MigratedV2::label);
+                            print("migrated.missingWhereCode", codeOf(() -> read.query(MigratedV2.class)
+                                    .where(label.eq("M:alpha")).list()));
+                            print("migrated.missingSortCode", codeOf(() -> read.query(MigratedV2.class)
+                                    .orderBy(label.asc()).list()));
+                            print("migrated.missingUnaffected", read.schemas().currentVersion(ClassId.of(920)));
+                        }
+                    }
+
                     private static void validity() {
                         List<PageRow> page;
                         Query<PageRow> afterClose;
@@ -544,6 +629,25 @@ final class SortPaginationFixtureSources {
                                 .build();
                     }
 
+                    private static SchemaDefinition migratedV1Definition() {
+                        return SchemaDefinition.builder(MigratedV1.class)
+                                .classId(ClassId.of(920))
+                                .field(field(MigratedV1.class, "label"), MigratedV1::getLabel)
+                                .field(field(MigratedV1.class, "rank"), MigratedV1::getRank)
+                                .build();
+                    }
+
+                    private static SchemaDefinition migratedV2Definition(boolean withPath) {
+                        SchemaDefinition.Builder<MigratedV2> builder = SchemaDefinition.builder(MigratedV2.class)
+                                .classId(ClassId.of(920))
+                                .field(MigratedV2::label).field(MigratedV2::rank);
+                        if (withPath) {
+                            builder = builder.migration(MigrationPath.builder(ClassId.of(920), 1, 2)
+                                    .step(new RewriteUpcaster()).build());
+                        }
+                        return builder.build();
+                    }
+
                     private static Field field(Class<?> owner, String name) {
                         try {
                             return owner.getDeclaredField(name);
@@ -575,6 +679,8 @@ final class SortPaginationFixtureSources {
                                 joined.append(typed.id());
                             } else if (row instanceof NodeV2 typed) {
                                 joined.append(typed.label());
+                            } else if (row instanceof MigratedV2 typed) {
+                                joined.append(typed.label()).append('/').append(typed.rank());
                             } else {
                                 joined.append(row);
                             }

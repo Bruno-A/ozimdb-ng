@@ -11,7 +11,7 @@ import org.ozim.db.api.query.Predicate;
  * <p>{@code QueryAccess} converts the package-private predicate implementations into these
  * nodes so the engine can bind and evaluate them without the public predicate surface gaining
  * any evaluation capability. A node carries only construction evidence: the unbound field
- * reference, the operator name, the comparison operand, and full-text terms with their
+ * reference, the typed operator, the comparison operand, and full-text terms with their
  * explicitly supplied tokenizer, if any.</p>
  */
 public sealed interface PredicateNode
@@ -21,14 +21,40 @@ public sealed interface PredicateNode
                 PredicateNode.Not,
                 PredicateNode.Junction {
 
+    /** The comparison operators of the public predicate surface, typed for the engine. */
+    enum Operator {
+        EQ("eq"),
+        NE("ne"),
+        GT("gt"),
+        GE("ge"),
+        LT("lt"),
+        LE("le");
+
+        private final String symbol;
+
+        Operator(String symbol) {
+            this.symbol = symbol;
+        }
+
+        /** Returns the lowercase operator symbol used in diagnostics. */
+        public String symbol() {
+            return symbol;
+        }
+
+        /** Returns whether this operator is a range operator. */
+        public boolean isRange() {
+            return this == GT || this == GE || this == LT || this == LE;
+        }
+    }
+
     /**
      * One ordinary comparison against a non-null operand.
      *
      * @param field the unbound field reference
-     * @param operator one of {@code eq}, {@code ne}, {@code gt}, {@code ge}, {@code lt}, {@code le}
+     * @param operator the comparison operator
      * @param expected the non-null comparison operand
      */
-    record Comparison(FieldRef<?, ?> field, String operator, Object expected) implements PredicateNode {}
+    record Comparison(FieldRef<?, ?> field, Operator operator, Object expected) implements PredicateNode {}
 
     /**
      * One total null test.

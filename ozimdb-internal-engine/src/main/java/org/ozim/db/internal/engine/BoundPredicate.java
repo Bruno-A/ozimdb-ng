@@ -2,6 +2,7 @@ package org.ozim.db.internal.engine;
 
 import java.util.List;
 import org.ozim.db.api.index.Tokenizer;
+import org.ozim.db.api.internal.PredicateNode;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaType;
@@ -26,10 +27,10 @@ sealed interface BoundPredicate
      *
      * @param fieldId the bound field identity
      * @param type the pinned persisted field type
-     * @param operator one of {@code eq}, {@code ne}, {@code gt}, {@code ge}, {@code lt}, {@code le}
+     * @param operator the typed comparison operator
      * @param operand the persisted comparison operand
      */
-    record Comparison(FieldId fieldId, SchemaType type, String operator, IRValue operand)
+    record Comparison(FieldId fieldId, SchemaType type, PredicateNode.Operator operator, IRValue operand)
             implements BoundPredicate {}
 
     /**

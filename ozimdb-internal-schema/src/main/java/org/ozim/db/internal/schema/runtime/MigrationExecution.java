@@ -99,6 +99,32 @@ final class MigrationExecution {
         return current;
     }
 
+    /**
+     * Tells whether the resolved chain from one version to another is purely
+     * automatic (built-in automatic edges and zero-step paths only), so stored
+     * values evaluate exactly as migrated values would. A chain requiring any
+     * executable step, an ambiguous chain, and a missing chain all return
+     * {@code false}: executing the migration is then the only way the target
+     * values exist, and execution itself reports the precise failure.
+     */
+    static boolean isAutomaticChain(
+            ClassId classId, int sourceVersion, int targetVersion, HydrationContext context) {
+        if (sourceVersion == targetVersion) {
+            return true;
+        }
+        Map<Integer, List<Edge>> outgoing = outgoingEdges(classId, sourceVersion, targetVersion, context);
+        Resolution resolution = resolve(sourceVersion, targetVersion, outgoing, new HashMap<>());
+        if (!(resolution instanceof Resolution.Chain chain)) {
+            return false;
+        }
+        for (Edge edge : chain.edges()) {
+            if (edge.path() != null && !edge.path().steps().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static Map<Integer, List<Edge>> outgoingEdges(
             ClassId classId, int sourceVersion, int targetVersion, HydrationContext context) {
         Map<Integer, Map<Integer, Edge>> byFrom = new TreeMap<>();

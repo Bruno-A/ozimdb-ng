@@ -242,6 +242,19 @@ public final class LogFixture {
             }
             duplicate.abort(AbortReason.EXPLICIT_ROLLBACK);
 
+            LogTransaction liveMulti = log.begin();
+            try {
+                // A live transaction publishes at most one SCHEMA_DEFINE per
+                // Class ID, even with ascending versions; several defines for
+                // one class are the State Restore import shape only.
+                liveMulti.append(new MutationRecord.SchemaDefine(6, 1, new byte[] {0x00, 0x01}));
+                liveMulti.append(new MutationRecord.SchemaDefine(6, 2, new byte[] {0x00, 0x01}));
+                print("liveMulti.outcome", "accepted");
+            } catch (MutationLogException exception) {
+                print("liveMulti.outcome", exception.failure());
+            }
+            liveMulti.abort(AbortReason.EXPLICIT_ROLLBACK);
+
             LogTransaction afterCommit = log.begin();
             afterCommit.append(put(1, (byte) 0x01));
             context.commit(afterCommit, 1_700_000_002L);
@@ -254,6 +267,16 @@ public final class LogFixture {
                 print("late.outcome", "rejected:" + exception.getClass().getSimpleName());
             }
         }
+        Path importDirectory = directory.resolve("import-shape");
+        try (MutationLog importLog = open(importDirectory, mode, new NioDurableStorage(), 4096)) {
+            LogTransaction importTransaction = importLog.beginImport();
+            importTransaction.append(new MutationRecord.SchemaDefine(7, 1, new byte[] {0x00, 0x01}));
+            importTransaction.append(new MutationRecord.SchemaDefine(7, 2, new byte[] {0x00, 0x01}));
+            context.commit(importTransaction, 1_700_000_003L);
+            print("importWriter.outcome", "committed");
+        }
+        var importScan = MutationLog.inspect(config(importDirectory, mode, new NioDurableStorage(), 4096));
+        print("importScan.commits", importScan.committedTransactionCount());
         printSegments(directory);
     }
 
