@@ -5,10 +5,12 @@
  * <h2>Scope</h2>
  * This package declares the read-only Offline History facade for a quiescent
  * Database Directory, History Targets, runtime hydration inputs, and State
- * Restore results. The Foundation milestone performs no filesystem I/O: {@link
+ * Restore results. {@link
  * org.ozim.db.api.history.OfflineHistory#open(java.nio.file.Path,
- * org.ozim.db.api.history.OfflineOptions)} throws {@link
- * UnsupportedOperationException} until the History/Audit milestone.
+ * org.ozim.db.api.history.OfflineOptions)} performs complete full-history
+ * verification without modifying the source. Reconstruction, materialization,
+ * export, and State Restore throw {@link UnsupportedOperationException} until
+ * their milestones implement them.
  *
  * <h2>Compatibility</h2>
  * This package is source- and binary-compatible within OZimDB 1.x minor releases;

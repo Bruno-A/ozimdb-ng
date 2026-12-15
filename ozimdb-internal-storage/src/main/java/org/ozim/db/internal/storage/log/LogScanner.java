@@ -45,6 +45,7 @@ final class LogScanner {
     private long activeSequence;
     private long activeLength;
     private long activeCompleteLength;
+    private long completedSegments;
 
     private LogScanner(MutationLogConfig config) {
         this.config = config;
@@ -61,6 +62,36 @@ final class LogScanner {
     }
 
     private LogScan run() {
+        try {
+            return scanInternal();
+        } catch (MutationLogException failure) {
+            throw new MutationLogException(
+                    failure.failure(),
+                    failure.getMessage(),
+                    failure.detail(),
+                    failure.getCause(),
+                    snapshot());
+        }
+    }
+
+    private LogScan snapshot() {
+        LogScan.UnresolvedTransaction unresolved = reserved && digest != null
+                ? new LogScan.UnresolvedTransaction(currentTransactionId, mutationCount, digest.digest())
+                : null;
+        return new LogScan(
+                records,
+                new HighWaterMarks(transactionHighWater, committedTransactionId, oidHighWater, indexHighWater),
+                activeSequence,
+                activeLength,
+                activeCompleteLength,
+                tailState,
+                unresolved,
+                committedTransactions,
+                mutationRecords,
+                completedSegments);
+    }
+
+    private LogScan scanInternal() {
         List<Path> files = listSegments();
         if (files.isEmpty()) {
             return LogScan.empty();
@@ -86,6 +117,7 @@ final class LogScanner {
             activeLength = content.length;
             activeCompleteLength = content.length;
             scanSegment(content, sequence, isFinal);
+            completedSegments++;
             expectedSequence = sequence + 1;
         }
 
@@ -106,7 +138,8 @@ final class LogScanner {
                 tailState,
                 unresolved,
                 committedTransactions,
-                mutationRecords);
+                mutationRecords,
+                completedSegments);
     }
 
     private List<Path> listSegments() {
@@ -201,14 +234,18 @@ final class LogScanner {
             int expectedCrc = Crc32c.of(content, position, frameLength - StorageFormat.FRAME_CRC_LENGTH);
             int actualCrc = trailingCrc(content, position + frameLength);
             if (expectedCrc != actualCrc) {
-                throw corrupt(
+                throw new MutationLogException(
                         MutationLogFailure.CRC_MISMATCH,
-                        segmentSequence,
-                        (long) position,
-                        u16At(content, position + 4),
-                        Integer.toHexString(expectedCrc),
-                        Integer.toHexString(actualCrc),
-                        "A complete frame CRC does not match its coverage");
+                        "A complete frame CRC does not match its coverage",
+                        new CorruptionDetail(
+                                SegmentLayout.relativeName(segmentSequence),
+                                (long) position,
+                                segmentSequence,
+                                u16At(content, position + 4),
+                                u64At(content, position + 8),
+                                Integer.toHexString(expectedCrc),
+                                Integer.toHexString(actualCrc)),
+                        null);
             }
             decodeFrame(content, segmentSequence, position, frameLength);
             position += frameLength;

@@ -21,6 +21,7 @@ public final class LogScan {
     private final UnresolvedTransaction unresolvedTransaction;
     private final long committedTransactionCount;
     private final long mutationRecordCount;
+    private final long verifiedSegmentCount;
 
     LogScan(
             List<LogRecord> records,
@@ -31,7 +32,8 @@ public final class LogScan {
             TailState tailState,
             UnresolvedTransaction unresolvedTransaction,
             long committedTransactionCount,
-            long mutationRecordCount) {
+            long mutationRecordCount,
+            long verifiedSegmentCount) {
         this.records = List.copyOf(records);
         this.highWaterMarks = highWaterMarks;
         this.activeSegmentSequence = activeSegmentSequence;
@@ -41,6 +43,7 @@ public final class LogScan {
         this.unresolvedTransaction = unresolvedTransaction;
         this.committedTransactionCount = committedTransactionCount;
         this.mutationRecordCount = mutationRecordCount;
+        this.verifiedSegmentCount = verifiedSegmentCount;
     }
 
     /**
@@ -50,7 +53,7 @@ public final class LogScan {
      */
     static LogScan empty() {
         return new LogScan(
-                List.of(), HighWaterMarks.genesis(), 0, 0, 0, TailState.CLEAN, null, 0, 0);
+                List.of(), HighWaterMarks.genesis(), 0, 0, 0, TailState.CLEAN, null, 0, 0, 0);
     }
 
     /**
@@ -139,6 +142,21 @@ public final class LogScan {
      */
     public long mutationRecordCount() {
         return mutationRecordCount;
+    }
+
+    /**
+     * Returns the number of segments the scan completed without a failure.
+     *
+     * <p>The active final segment counts when the scan reaches its end, even
+     * when that end is a recoverable short crash tail: the segment's only
+     * defect is the tail. On a failed scan this is the count completed before
+     * the failing segment, and {@link #records()} holds every record decoded
+     * before the failure.</p>
+     *
+     * @return the completed segment count
+     */
+    public long verifiedSegmentCount() {
+        return verifiedSegmentCount;
     }
 
     /**

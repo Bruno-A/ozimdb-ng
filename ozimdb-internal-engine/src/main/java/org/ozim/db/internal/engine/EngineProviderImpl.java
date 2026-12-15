@@ -1,7 +1,10 @@
 package org.ozim.db.internal.engine;
 
+import java.nio.file.Path;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.DatabaseBuilder;
+import org.ozim.db.api.history.OfflineHistory;
+import org.ozim.db.api.history.OfflineOptions;
 import org.ozim.db.api.internal.EngineProvider;
 import org.ozim.db.api.internal.ReflectiveTarget;
 import org.ozim.db.internal.schema.accessor.PackageMarker;
@@ -18,6 +21,11 @@ public final class EngineProviderImpl implements EngineProvider, ReflectiveTarge
     @Override
     public Database create(DatabaseBuilder builder) {
         return DatabaseOpen.open(EngineConfiguration.from(builder));
+    }
+
+    @Override
+    public OfflineHistory openOffline(Path source, OfflineOptions options) {
+        return EngineOfflineHistory.open(source, options);
     }
 
     @Override

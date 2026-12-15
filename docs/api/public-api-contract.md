@@ -727,6 +727,8 @@ public interface OfflineHistory extends AutoCloseable {
 
 `OfflineHistory` is thread-confined. `close()` is idempotent and inherits Database lease/channel cleanup and `CLOSE_FAILED` semantics; immutable result values remain usable after close.
 
+`OfflineHistory.open` performs complete full-history verification of the quiescent source without modifying it. A valid source returns a facade whose `verificationReport()` is the immutable report; an invalid or unverifiable source throws `OfflineHistoryException` with `VERIFICATION_FAILED` whose context carries that report, localized to the first failure in deterministic traversal order. `NONE` and `HASH_CHAIN` reports always carry `NOT_PROVIDED` authenticity; only a valid `SIGNED_HASH_CHAIN` report carries `VERIFIED`. Lease acquisition and `SOURCE_BUSY` rejection land with ticket 24, reconstruction/materialization/export with ticket 24, and State Restore with ticket 25; until their owning tickets land, those operations throw `UnsupportedOperationException`.
+
 On Windows, `OfflineHistory.open`, verification, raw reconstruction, and Java materialization are allowed because they do not publish durable namespace changes. `export` and `restore` fail with `DurabilityException` / `DURABILITY_UNSUPPORTED` before creating temporary or destination files. This read-only exception makes no Windows durability claim.
 
 Offline reconstruction/export do not load executable index semantics. State Restore rebuilds semantically available indexes and retains custom-tokenizer or migration-dependent definitions as internally pending; it never substitutes the built-in tokenizer. See [Index Evolution Under Field Removal or Rename](../../.scratch/ozimdb-mvp/issues/28-index-evolution-field-removal-rename.md).

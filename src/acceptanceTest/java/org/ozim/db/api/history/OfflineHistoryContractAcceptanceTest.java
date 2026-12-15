@@ -267,15 +267,20 @@ class OfflineHistoryContractAcceptanceTest {
     }
 
     @Test
-    void foundationOfflineOpenPerformsNoIoAndFailsUnsupported() {
-        UnsupportedOperationException failure = assertThrows(
-                UnsupportedOperationException.class,
-                () -> OfflineHistory.open(Path.of("source-that-does-not-exist"), OfflineOptions.builder().build()));
-        assertTrue(failure.getMessage().contains("History/Audit"));
+    void offlineOpenValidatesArgumentsAndRequiresTheEngineProvider() {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> OfflineHistory.open(null, OfflineOptions.builder().build()));
         assertThrows(IllegalArgumentException.class, () -> OfflineHistory.open(Path.of("source"), null));
+        // The acceptance suite runs on the class path, where no engine
+        // provider is resolvable: opening must name the aggregate module
+        // instead of silently doing nothing (the module-path behaviour is
+        // proven by FullHistoryVerificationAcceptanceTest).
+        ConfigurationException failure = assertThrows(
+                ConfigurationException.class,
+                () -> OfflineHistory.open(Path.of("source-that-does-not-exist"), OfflineOptions.builder().build()));
+        assertEquals(ErrorCode.INVALID_CONFIGURATION, failure.code());
+        assertTrue(failure.getMessage().contains("require the ozimdb aggregate"));
     }
 
     @Test

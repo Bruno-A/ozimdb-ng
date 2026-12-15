@@ -285,6 +285,17 @@ final class IntegrityKeys {
             throw EngineFailures.keyConfiguration(
                     null, "configuration", "Signed open requires at least one trusted verification key");
         }
+        return trustedMap(keys);
+    }
+
+    /**
+     * Validates one supplied trusted-key collection: every key is present,
+     * Key IDs are unique, and no fingerprint is bound to two Key IDs.
+     *
+     * @param keys the supplied trusted keys
+     * @return the keys by Key ID
+     */
+    static Map<KeyId, VerificationKey> trustedMap(Collection<VerificationKey> keys) {
         Map<KeyId, VerificationKey> trusted = new LinkedHashMap<>();
         Map<String, KeyId> byFingerprint = new LinkedHashMap<>();
         for (VerificationKey key : keys) {
@@ -305,7 +316,7 @@ final class IntegrityKeys {
         return trusted;
     }
 
-    private static byte[] fingerprint(PublicKey publicKey, KeyId keyId) {
+    static byte[] fingerprint(PublicKey publicKey, KeyId keyId) {
         try {
             return PublicKeyFingerprint.of(
                     PublicKeyFingerprint.ALGORITHM_ID_ED25519, Ed25519.rawPublicKey(publicKey));

@@ -1,7 +1,10 @@
 package org.ozim.db.api.internal;
 
+import java.nio.file.Path;
 import org.ozim.db.api.Database;
 import org.ozim.db.api.DatabaseBuilder;
+import org.ozim.db.api.history.OfflineHistory;
+import org.ozim.db.api.history.OfflineOptions;
 
 /**
  * The sole explicit service through which the public API resolves the storage engine.
@@ -24,4 +27,15 @@ public interface EngineProvider {
      * @return the open database
      */
     Database create(DatabaseBuilder builder);
+
+    /**
+     * Opens a quiescent source for full-history verification.
+     *
+     * @param source the source database directory
+     * @param options the offline verification options
+     * @return the verified offline facade
+     */
+    default OfflineHistory openOffline(Path source, OfflineOptions options) {
+        throw new UnsupportedOperationException("This engine provider does not implement offline history");
+    }
 }

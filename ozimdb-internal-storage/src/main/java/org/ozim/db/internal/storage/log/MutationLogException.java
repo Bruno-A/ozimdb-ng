@@ -13,6 +13,7 @@ public final class MutationLogException extends RuntimeException {
 
     private final MutationLogFailure failure;
     private final CorruptionDetail detail;
+    private final LogScan partialScan;
 
     /**
      * Creates a failure without a corruption location.
@@ -34,12 +35,18 @@ public final class MutationLogException extends RuntimeException {
      * @param cause the underlying failure, or {@code null}
      */
     public MutationLogException(MutationLogFailure failure, String message, CorruptionDetail detail, Throwable cause) {
+        this(failure, message, detail, cause, null);
+    }
+
+    MutationLogException(
+            MutationLogFailure failure, String message, CorruptionDetail detail, Throwable cause, LogScan partialScan) {
         super(message, cause);
         if (failure == null) {
             throw new IllegalArgumentException("Mutation log failure cannot be null");
         }
         this.failure = failure;
         this.detail = detail;
+        this.partialScan = partialScan;
     }
 
     /**
@@ -58,5 +65,20 @@ public final class MutationLogException extends RuntimeException {
      */
     public CorruptionDetail detail() {
         return detail;
+    }
+
+    /**
+     * Returns the partial scan captured when a validating scan failed, or
+     * {@code null} when this failure did not come from a scan.
+     *
+     * <p>The partial scan holds every record decoded before the failure and
+     * the count of segments completed before it, so a reader that must report
+     * the first failure in traversal order can still judge the records that
+     * precede the defect locationally. It carries no outcome of its own.</p>
+     *
+     * @return the partial scan, or {@code null}
+     */
+    public LogScan partialScan() {
+        return partialScan;
     }
 }
