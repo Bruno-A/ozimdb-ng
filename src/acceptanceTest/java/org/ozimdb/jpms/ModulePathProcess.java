@@ -142,6 +142,125 @@ public final class ModulePathProcess {
     }
 
     /**
+     * The captured result of a fixture run with the two output streams kept apart.
+     *
+     * @param exitCode the process exit code
+     * @param stdout everything the child wrote to standard output
+     * @param stderr everything the child wrote to standard error
+     */
+    public record SeparatedResult(int exitCode, String stdout, String stderr) {
+    }
+
+    /**
+     * Runs one fixture module capturing standard output and standard error separately.
+     *
+     * @param modulePath the modules placed on the module path
+     * @param module the module to run
+     * @param mainClass the main class inside that module
+     * @param programArguments the program arguments
+     * @param jvmArguments the JVM arguments
+     * @return the captured result with both streams kept apart
+     * @throws IOException if the process cannot be started
+     * @throws InterruptedException if the process is interrupted
+     * @throws IllegalStateException when the child does not finish within the configured timeout
+     */
+    public static SeparatedResult runSeparated(
+            List<Path> modulePath,
+            String module,
+            String mainClass,
+            List<String> programArguments,
+            List<String> jvmArguments)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>();
+        command.add(javaExecutable().toString());
+        command.addAll(jvmArguments);
+        command.add("--module-path");
+        command.add(ModulePaths.join(modulePath));
+        command.add("--module");
+        command.add(module + "/" + mainClass);
+        command.addAll(programArguments);
+        return executeSeparated(command, "modular fixture " + module);
+    }
+
+    /**
+     * Runs a class-path main class capturing standard output and standard error separately.
+     *
+     * @param modulePath the modules placed on the module path, possibly empty
+     * @param classPath the class path entries
+     * @param mainClass the main class
+     * @param programArguments the program arguments
+     * @param jvmArguments the JVM arguments
+     * @return the captured result with both streams kept apart
+     * @throws IOException if the process cannot be started
+     * @throws InterruptedException if the process is interrupted
+     * @throws IllegalStateException when the child does not finish within the configured timeout
+     */
+    public static SeparatedResult runSeparatedClassPath(
+            List<Path> modulePath,
+            List<Path> classPath,
+            String mainClass,
+            List<String> programArguments,
+            List<String> jvmArguments)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>();
+        command.add(javaExecutable().toString());
+        command.addAll(jvmArguments);
+        if (!modulePath.isEmpty()) {
+            command.add("--module-path");
+            command.add(ModulePaths.join(modulePath));
+            command.add("--add-modules");
+            command.add("ALL-MODULE-PATH");
+        }
+        command.add("--class-path");
+        command.add(ModulePaths.join(classPath));
+        command.add(mainClass);
+        command.addAll(programArguments);
+        return executeSeparated(command, "fixture " + mainClass);
+    }
+
+    private static SeparatedResult executeSeparated(List<String> command, String description)
+            throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(command).start();
+        ExecutorService drain = Executors.newFixedThreadPool(2, runnable -> {
+            Thread thread = new Thread(runnable, "fixture-output-" + description);
+            thread.setDaemon(true);
+            return thread;
+        });
+        Future<String> stdout = drain.submit(() -> {
+            try (var input = process.getInputStream()) {
+                return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        });
+        Future<String> stderr = drain.submit(() -> {
+            try (var input = process.getErrorStream()) {
+                return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        });
+        long timeoutSeconds = timeoutSeconds();
+        try {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(KILL_GRACE_SECONDS, TimeUnit.SECONDS);
+                throw new IllegalStateException("The " + description + " did not finish in "
+                        + timeoutSeconds + " seconds");
+            }
+            return new SeparatedResult(
+                    process.exitValue(),
+                    stdout.get(KILL_GRACE_SECONDS, TimeUnit.SECONDS),
+                    stderr.get(KILL_GRACE_SECONDS, TimeUnit.SECONDS));
+        } catch (TimeoutException exception) {
+            throw new IllegalStateException("The " + description + " produced no captured output", exception);
+        } catch (ExecutionException exception) {
+            throw new IllegalStateException("The " + description + " output could not be read", exception.getCause());
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+            drain.shutdownNow();
+        }
+    }
+
+    /**
      * Starts a class-path main class and keeps it running.
      *
      * <p>The subprocess lease layer needs a child that holds a lease while the

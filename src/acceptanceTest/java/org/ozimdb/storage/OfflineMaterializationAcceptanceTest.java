@@ -2,6 +2,8 @@ package org.ozimdb.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -164,6 +166,59 @@ class OfflineMaterializationAcceptanceTest {
         assertEquals("failed", boom.property("mat.outcome"), boom.output());
         assertEquals("CONSTRUCTOR_REJECTED", boom.property("mat.code"), boom.output());
         assertEquals("107", boom.property("mat.classId"), boom.output());
+    }
+
+    @Test
+    void windowsReadOnlyMaterializationSucceedsWithoutTouchingTheSource() throws Exception {
+        // Ticket 26: the Windows read-only exception, proven under a faked
+        // os.name in a child JVM on this Linux host. This exercises the
+        // preflight code path; it is not real Windows execution evidence.
+        Path database = copyOf("windows-materialize", databases.get(IntegrityMode.HASH_CHAIN));
+        Map<String, String> before = snapshot(database);
+        ModulePathProcess.Result result = ClassPathFixture.run(
+                workspace,
+                "offline-history",
+                OfflineHistoryFixtureSources.mainClass(),
+                OfflineHistoryFixtureSources::sources,
+                database,
+                List.of("-Dos.name=Windows 11"),
+                "scenario=materialize",
+                "mode=" + IntegrityMode.HASH_CHAIN.name(),
+                "tx=7",
+                "variant=ok");
+        assertEquals("materialized", result.property("mat.outcome"), result.output());
+        assertEquals("8", result.property("mat.objects.count"), result.output());
+        assertEquals(before, snapshot(database),
+                "Windows read-only materialization modifies nothing and claims no durability");
+    }
+
+    private static Path copyOf(String name, Path source) throws IOException {
+        Path target = workspace.resolve("cases").resolve(name).resolve("database");
+        Files.createDirectories(target.getParent());
+        try (var stream = Files.walk(source)) {
+            for (Path file : stream.toList()) {
+                Path destination = target.resolve(source.relativize(file).toString());
+                if (Files.isDirectory(file)) {
+                    Files.createDirectories(destination);
+                } else {
+                    Files.createDirectories(destination.getParent());
+                    Files.copy(file, destination);
+                }
+            }
+        }
+        return target;
+    }
+
+    private static Map<String, String> snapshot(Path database) throws IOException {
+        Map<String, String> files = new java.util.TreeMap<>();
+        try (var stream = Files.walk(database)) {
+            for (Path file : stream.filter(Files::isRegularFile).toList()) {
+                files.put(
+                        database.relativize(file).toString().replace('\\', '/'),
+                        LogBytes.hex(LogBytes.sha256(Files.readAllBytes(file))));
+            }
+        }
+        return files;
     }
 
     private static ModulePathProcess.Result materialize(

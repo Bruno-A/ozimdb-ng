@@ -306,6 +306,29 @@ class OfflineReconstructionAcceptanceTest {
         assertEquals(before, snapshot(database));
     }
 
+    @Test
+    void windowsReadOnlyReconstructionSucceedsWithoutTouchingTheSource() throws Exception {
+        // Ticket 26: the Windows read-only exception, proven under a faked
+        // os.name in a child JVM on this Linux host. This exercises the
+        // preflight code path; it is not real Windows execution evidence.
+        Path database = copyOf("windows-reconstruct", databases.get(IntegrityMode.HASH_CHAIN));
+        Map<String, String> before = snapshot(database);
+        ModulePathProcess.Result result = ClassPathFixture.run(
+                workspace,
+                "offline-history",
+                OfflineHistoryFixtureSources.mainClass(),
+                OfflineHistoryFixtureSources::sources,
+                database,
+                List.of("-Dos.name=Windows 11"),
+                "scenario=reconstruct",
+                "mode=" + IntegrityMode.HASH_CHAIN.name(),
+                "tx=2");
+        assertEquals("reconstructed", result.property("outcome"), result.output());
+        assertEquals("2", result.property("target.resolvedTx"), result.output());
+        assertEquals(before, snapshot(database),
+                "Windows read-only reconstruction modifies nothing and claims no durability");
+    }
+
     // ---- helpers ----
 
     private record CommitMeta(long transactionId, Instant timestamp, long mutationCount, byte[] digest,

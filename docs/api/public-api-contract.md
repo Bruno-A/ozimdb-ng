@@ -802,6 +802,31 @@ The `HistoricalState` schema catalog is class-independent and carries no Runtime
 
 All collections are immutable or defensive copies. Construction is private to the engine.
 
+### 10.4 CLI
+
+The `ozimdb.cli` module (`org.ozim.db.cli.Main`) is a thin subprocess over the shared Java API above; it owns no storage, verification, or publication logic of its own. The grammar is the Offline History Contract's, with options as separate space-delimited tokens in any order after the command:
+
+```text
+ozimdb verify <source> [--expect-uuid <uuid>] [--verification-key <key-id>=<path>]...
+ozimdb export <source> (--transaction-id <n> | --at <instant>) --output <path>
+    [--expect-uuid <uuid>] [--verification-key <key-id>=<path>]...
+ozimdb restore <source> <destination> (--transaction-id <n> | --at <instant>)
+    [--expect-uuid <uuid>] [--verification-key <key-id>=<path>]...
+    [--integrity-mode NONE|HASH_CHAIN|SIGNED_HASH_CHAIN] [--signing-key <key-id>=<path>]
+```
+
+Option validation is exact: unknown options, an option the command does not allow, a missing option value, a repeated single-valued option, both or neither of `--transaction-id`/`--at` on `export`/`restore`, a missing `--output` on `export`, and wrong positional counts are usage errors. `--transaction-id` is a decimal non-negative integer (`0` is genesis); `--at` accepts only RFC3339 UTC text `YYYY-MM-DDTHH:MM:SS[.fraction]Z` with 0-9 fractional digits; `--expect-uuid` is canonical hyphenated hex; `--integrity-mode` is an exact enum name.
+
+Stream discipline is fixed. `verify` writes the Verification Report JSON (byte-identical to the report object embedded in an Export Document) followed by one LF to stdout; `export` keeps stdout empty in every outcome and publishes only through the API's atomic file publication; `restore` writes the Restore Result JSON described below followed by one LF to stdout on success and nothing to stdout on failure. Every diagnostic is exactly one LF-terminated line on stderr: `ozimdb: usage error: <detail>` for usage errors, `ozimdb <command>: invalid key configuration: <detail>` for key-file failures, `ozimdb <command>: <CODE>: <phrase>` for operational failures, and `ozimdb <command>: internal failure: <exception simple name>` for unexpected failures.
+
+Exit codes are the contracted `0` success (for `verify`, a `VALID` report), `1` unexpected internal failure, `2` usage error, `3` source, integrity, or target failure, and `4` output, destination, or publication failure. The mapping is fixed: `OUTPUT_EXISTS`, `OUTPUT_IO_ERROR`, `DESTINATION_NOT_EMPTY`, `DESTINATION_IO_ERROR`, and `PUBLICATION_FAILED` exit `4`; every other `OfflineErrorCode` exits `3`; a `DurabilityException` exits `4`; any other failure exits `1`. A failed `verify` still emits its report when verification produced one (the `VERIFICATION_FAILED` failure carries it); failures before a report exists — usage errors, key-configuration failures, and `SOURCE_BUSY` — emit no stdout document. Failed `export` and `restore` emit no success document and leave no partial output, destination, or staging residue beyond what the API guarantees.
+
+Key files are loaded eagerly, before the source is opened, and fail closed with exit `3`: an unreadable file, malformed PEM, a non-Ed25519 key, or a duplicate verification Key ID. A syntactically malformed `<key-id>=<path>` value is a usage error instead. Verification files are PEM-wrapped X.509 SubjectPublicKeyInfo holding one Ed25519 public key; the signing file is unencrypted PEM-wrapped PKCS#8 holding one Ed25519 private key, whose public half is derived from its seed and self-checked before use. Encrypted keys, passwords, and KeyStores remain unsupported.
+
+The Restore Result JSON is compact UTF-8 with fixed field order `schemaVersion` (integer `1`), `kind` (`OZimDB.RestoreResult`), `sourceDatabaseUuid`, `requestedTarget` (the selection object), `resolvedTarget` (the export target object shape), `sourceIntegrityMode`, `targetIntegrityMode`, `destination`, `counts` (`schemas`, `indexes`, `objects`), `oidHighWater`, and `verification` (the embedded Verification Report). It contains no timestamps or durations beyond the resolved target's own commit timestamp.
+
+On Windows the CLI follows the same posture as the API: `verify` is read-only and allowed, while `export` and `restore` fail with `DurabilityException` / `DURABILITY_UNSUPPORTED` (exit `4`) before any temporary or destination file is created. The acceptance evidence for the Windows paths runs under a faked `os.name` on a Linux host; no real Windows execution is claimed (foundation addendum §9.18).
+
 ## 11. Exceptions and error codes
 
 ### 11.1 Hierarchy

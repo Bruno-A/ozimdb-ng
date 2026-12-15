@@ -31,14 +31,13 @@ public final class ExampleKeyProviders implements SigningKeyProvider, Verificati
     }
 
     /**
-     * Generates an example key pair.
+     * Generates an example Ed25519 key pair.
      *
      * @return the providers that hold the generated key material
      * @throws Exception if the key pair cannot be generated
      */
     public static ExampleKeyProviders generate() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("Ed25519");
         KeyPair keyPair = generator.generateKeyPair();
         return new ExampleKeyProviders(
                 KeyId.of("example-key"),

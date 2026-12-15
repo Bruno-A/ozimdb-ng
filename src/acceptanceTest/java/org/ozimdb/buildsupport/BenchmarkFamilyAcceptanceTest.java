@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>The Durable Core gate requires the transaction, recovery, checkpoint,
  * storage, and graph-write families, the Graph/Schema gate adds schema
- * evolution, and the Query/Index gate adds query, index, and index-rebuild.
+ * evolution, the Query/Index gate adds query, index, and index-rebuild, and
+ * the History/Audit gate adds offline history.
  * The Foundation skeleton benchmark alone does not satisfy any of them, so
  * the compiled benchmark classes and the JMH benchmark list must name every
  * family, and the Smoke run must select the whole benchmark package rather
@@ -29,7 +30,8 @@ class BenchmarkFamilyAcceptanceTest {
             "StorageBenchmark",
             "GraphWriteBenchmark",
             "SchemaEvolutionBenchmark",
-            "QueryIndexBenchmark");
+            "QueryIndexBenchmark",
+            "OfflineHistoryBenchmark");
 
     @Test
     void everyDurableCoreBenchmarkFamilyIsCompiled() throws IOException {

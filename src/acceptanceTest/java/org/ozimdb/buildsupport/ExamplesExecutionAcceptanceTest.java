@@ -12,14 +12,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.ozimdb.jpms.ModulePathProcess;
 
 /**
- * Proves the Graph/Schema and Query/Index examples actually run (tickets 17, 22).
+ * Proves the Graph/Schema, Query/Index, and History/Audit examples actually
+ * run (tickets 17, 22, 26).
  *
  * <p>Compiling is not passing: the basic-CRUD, schema-evolution-upcaster,
- * supported-cycle, and query/index examples run as real mains of the
- * {@code ozimdb.examples} module on a real module path against fresh database
- * directories, and each asserts its own observable outcome before printing it.
- * The remaining examples belong to later milestones and stay compile-proven
- * only.</p>
+ * supported-cycle, query/index, signed-integrity, and offline-history
+ * examples run as real mains of the {@code ozimdb.examples} module on a real
+ * module path against fresh database directories, and each asserts its own
+ * observable outcome before printing it. The modular-application example
+ * stays compile-proven only.</p>
  */
 class ExamplesExecutionAcceptanceTest {
 
@@ -51,6 +52,41 @@ class ExamplesExecutionAcceptanceTest {
 
         assertEquals(0, result.exitCode(), result.output());
         assertEquals("alice|100", result.property("matched"), result.output());
+    }
+
+    @Test
+    void signedIntegrityExampleCreatesASignedDatabaseThatVerifies() throws Exception {
+        ModulePathProcess.Result result = runExample(
+                "org.ozim.db.examples.SignedIntegrityExample", "signed");
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("VALID", result.property("verification"), result.output());
+        assertEquals("VERIFIED", result.property("authenticity"), result.output());
+    }
+
+    @Test
+    void offlineHistoryExampleVerifiesMaterializesExportsAndRestores() throws Exception {
+        Path directory = workspace.resolve("offline");
+        Files.createDirectories(directory);
+        Path source = directory.resolve("source");
+        Path export = directory.resolve("export.json");
+        Path restored = directory.resolve("restored");
+        List<Path> modulePath = NamedModules.allArtifacts();
+        ModulePathProcess.Result result = ModulePathProcess.run(
+                modulePath,
+                List.of(),
+                "ozimdb.examples",
+                "org.ozim.db.examples.OfflineHistoryExample",
+                List.of(source.toString(), export.toString(), restored.toString()),
+                List.of());
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertEquals("VALID", result.property("verification"), result.output());
+        assertEquals("1", result.property("materialized"), result.output());
+        assertEquals("alice|100", result.property("account"), result.output());
+        assertEquals("1", result.property("restored"), result.output());
+        assertTrue(Files.isRegularFile(export), "the example export must exist");
+        assertTrue(Files.isDirectory(restored), "the example restore must exist");
     }
 
     @Test
