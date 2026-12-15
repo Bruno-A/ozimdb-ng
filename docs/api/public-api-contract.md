@@ -987,6 +987,10 @@ A separate compile-tested examples module/source set contains:
 
 Examples are not shipped in `ozimdb.api`.
 
+### 14.1 Hardening evidence
+
+Ticket 27 adds no public member and changes no durable byte; it records the integrated hardening invariants the completed surface already carries (foundation addendum §9.19). Deterministic seeded fuzz over encoded values, schema types, payloads, publication artifacts, and segment files may decode completely (byte-identical on re-encoding) or fail with the typed codec, publication, or log failure — never an unchecked exception and never a partial result. Hostile counts and lengths fail `LENGTH_OUT_OF_RANGE` before allocation from the untrusted value, the nesting-depth limit of 256 binds encode and decode at every layer, and the read-only log scan never modifies the segment it examines. At the public seam, a rejected schema batch, an adapter refusal, and an aborted index change each publish nothing: no class, object, catalog entry, or Java result graph appears from a failed transaction, and an aborted provisional OID may be allocated again. The clean acceptance gate retains the machine-readable results, the crash coverage ledger, correctness digests, and the environment manifest for this evidence.
+
 ## 15. Dependencies and non-goals
 
 Behavioral decisions are resolved by the linked contracts:

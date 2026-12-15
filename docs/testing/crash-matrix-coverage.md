@@ -40,7 +40,10 @@ and `schema` is `ozimdb.internal.schema`.
 The Durable Core gate wants every applicable row proven in all three Integrity
 Modes. All eighty-seven rows are: the storage seam, the engine seam, the lease
 seam, and the environmental slice are closed, including the two environmental
-corruption rows, CO-16 and CO-17.
+corruption rows, CO-16 and CO-17. Ticket 27's deterministic fuzz
+(`HardeningAcceptanceTest`) re-exercises the scan, publication, and codec rows
+under mutated segment and artifact bytes in all three modes; it changes no
+row's Modes or Gap, and the recount above stands.
 
 ## Real-platform qualification (ticket 11)
 

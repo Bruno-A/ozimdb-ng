@@ -91,6 +91,7 @@ public final class LogFixture {
             case "repair-fatal" -> RecoveryScenarios.fatal(directory, mode);
             case "repair-highwater" -> RecoveryScenarios.highWater(directory, mode);
             case "integrity" -> IntegrityScenarios.integrity(directory, mode);
+            case "hardening" -> HardeningScenarios.run(directory, mode);
             case "codec-log-roundtrip" -> CodecScenarios.logRoundTrip(directory, mode);
             case "codec-catalog-log" -> CodecScenarios.catalogLogRoundTrip(directory, mode);
             case "genesis-publication" -> PublicationScenarios.publication(directory.resolve("publication"), mode);
