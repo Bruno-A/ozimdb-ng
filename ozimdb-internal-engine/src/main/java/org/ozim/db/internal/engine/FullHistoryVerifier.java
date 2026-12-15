@@ -73,7 +73,11 @@ final class FullHistoryVerifier {
 
     private final Path directory;
     private final OfflineOptions options;
+    private final DirectoryLease lease;
     private final HistoryEnvelopeVerifier envelopes = new HistoryEnvelopeVerifier();
+
+    private Manifest manifest;
+    private LogScan scan;
 
     private IntegrityMode mode;
     private UUID databaseUuid;
@@ -93,8 +97,28 @@ final class FullHistoryVerifier {
     private List<String> ignoredCheckpoints = List.of();
 
     FullHistoryVerifier(Path directory, OfflineOptions options) {
+        this(directory, options, null);
+    }
+
+    FullHistoryVerifier(Path directory, OfflineOptions options, DirectoryLease lease) {
         this.directory = directory.toAbsolutePath().normalize();
         this.options = options;
+        this.lease = lease;
+    }
+
+    /** The decoded authoritative Manifest, valid after a {@code VALID} verification. */
+    Manifest manifest() {
+        return manifest;
+    }
+
+    /** The read-only log scan, valid after a {@code VALID} verification. */
+    LogScan scan() {
+        return scan;
+    }
+
+    /** The configured key-trust state, valid after a {@code VALID} verification. */
+    HistoryEnvelopeVerifier envelopes() {
+        return envelopes;
     }
 
     VerificationReport verify() {
@@ -125,7 +149,7 @@ final class FullHistoryVerifier {
     }
 
     private void run() {
-        Manifest manifest = loadManifest();
+        manifest = loadManifest();
         mode = manifest.integrityMode();
         databaseUuid = manifest.databaseUuid();
         checkpointSequence = manifest.checkpointSequence();
@@ -288,6 +312,7 @@ final class FullHistoryVerifier {
             scanFailure = exception;
             scan = exception.partialScan();
         }
+        this.scan = scan;
         processRecords(scan == null ? List.of() : scan.records(), manifest);
         if (scanFailure != null) {
             segments = scan == null ? 0 : scan.verifiedSegmentCount();
@@ -321,7 +346,18 @@ final class FullHistoryVerifier {
                     null,
                     null));
         }
-        VerificationIssue lockWarning = HistorySourceInventory.lockWarning(directory, databaseUuid);
+        VerificationIssue lockWarning;
+        if (lease != null) {
+            byte[] lockBytes;
+            try {
+                lockBytes = lease.read();
+            } catch (IOException exception) {
+                lockBytes = null;
+            }
+            lockWarning = HistorySourceInventory.lockWarningBytes(databaseUuid, lockBytes);
+        } else {
+            lockWarning = HistorySourceInventory.lockWarning(directory, databaseUuid);
+        }
         if (lockWarning != null) {
             warnings.add(lockWarning);
         }

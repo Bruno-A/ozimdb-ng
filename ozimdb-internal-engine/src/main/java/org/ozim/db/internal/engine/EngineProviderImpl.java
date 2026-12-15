@@ -25,7 +25,7 @@ public final class EngineProviderImpl implements EngineProvider, ReflectiveTarge
 
     @Override
     public OfflineHistory openOffline(Path source, OfflineOptions options) {
-        return EngineOfflineHistory.open(source, options);
+        return EngineOfflineHistory.open(source, options, this);
     }
 
     @Override

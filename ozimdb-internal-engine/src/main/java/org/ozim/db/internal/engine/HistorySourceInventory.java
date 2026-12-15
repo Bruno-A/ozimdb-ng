@@ -46,6 +46,18 @@ final class HistorySourceInventory {
         } catch (IOException exception) {
             return lockIssue(databaseUuid, "unreadable");
         }
+        return lockWarningBytes(databaseUuid, bytes);
+    }
+
+    /**
+     * The same warning from lock bytes already read through the lease channel,
+     * so verification under a held lease never opens a second descriptor of
+     * {@code LOCK} (closing one would drop the process lease on POSIX).
+     */
+    static VerificationIssue lockWarningBytes(UUID databaseUuid, byte[] bytes) {
+        if (bytes == null) {
+            return lockIssue(databaseUuid, "unreadable");
+        }
         UUID recorded = decodeLock(bytes);
         if (recorded == null) {
             return lockIssue(databaseUuid, "undecodable");

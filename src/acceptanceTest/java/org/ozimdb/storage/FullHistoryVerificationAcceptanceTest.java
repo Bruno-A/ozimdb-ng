@@ -122,8 +122,8 @@ class FullHistoryVerificationAcceptanceTest {
                 byte[] head = slice(extension(segment.transactions().get(1).terminal()), 38, 32);
                 assertEquals(LogBytes.hex(head), result.property("report.chainHead"), mode.name());
             }
-            assertEquals("UnsupportedOperationException", result.property("reconstruct.outcome"),
-                    "Reconstruction arrives with ticket 24; verification is this ticket's seam");
+            assertEquals("returned", result.property("reconstruct.outcome"),
+                    "Ticket 24 implements genesis reconstruction behind the same facade");
             assertEquals("true", result.property("report.stable"));
             assertEquals("VALID", result.property("afterClose.status"),
                     "The immutable report remains usable after close");

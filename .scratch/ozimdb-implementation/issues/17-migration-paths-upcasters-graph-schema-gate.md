@@ -11,7 +11,7 @@
 **Milestone:** Graph/Schema
 
 - [x] Ordered direct and multi-step Migration Paths validate adjacent versions, stable Upcaster IDs, exact output schemas, purity, and atomic publication.
-- [ ] Missing classes, Upcasters, adapters, or module openings fail affected Java use without blocking raw reconstruction or export.
+- [x] Missing classes, Upcasters, adapters, or module openings fail affected Java use without blocking raw reconstruction or export.
 - [x] Post-Upcaster whole-graph validation reruns reference, cycle, final-field, constructor, and adapter checks before Java construction.
 - [x] CRUD, schema-evolution, and supported-cycle examples pass; benchmark Smoke covers graph persistence/hydration and schema registration/evolution.
 - [x] Clean acceptance reruns Foundation and Durable Core, including aborted schema transactions, and retains the complete Graph/Schema evidence bundle.
@@ -25,9 +25,11 @@
 | Requirement | Evidence |
 | --- | --- |
 | Ordered direct and multi-step Migration Paths validate adjacent versions, stable Upcaster IDs, exact output schemas, purity, and atomic publication. | `MigrationPathAcceptanceTest` (chains, badsteps, abort, reject), `SchemaEvolutionAcceptanceTest` |
-| Missing classes, Upcasters, adapters, or module openings fail affected Java use without blocking raw reconstruction or export. | `MigrationPathAcceptanceTest` (missing, fidelity), `HydrationAcceptanceTest`, `NamedModuleHydrationAcceptanceTest`, `ModuleOpeningAcceptanceTest` (offline export half deferred to ticket 24, box unticked) |
+| Missing classes, Upcasters, adapters, or module openings fail affected Java use without blocking raw reconstruction or export. | `MigrationPathAcceptanceTest` (missing, fidelity), `HydrationAcceptanceTest`, `NamedModuleHydrationAcceptanceTest`, `ModuleOpeningAcceptanceTest`, plus the ticket-24 offline half: `OfflineMaterializationAcceptanceTest` (missing upcaster/binding/adapters fail materialization while raw reconstruction of the same target succeeds), `OfflineExportAcceptanceTest`, `OfflineMaterializationModuleAcceptanceTest` |
 | Post-Upcaster whole-graph validation reruns reference, cycle, final-field, constructor, and adapter checks before Java construction. | `MigrationPathAcceptanceTest` (graph, fidelity), `GraphIntegrityAcceptanceTest`, `OmissionFidelityAcceptanceTest` |
 | CRUD, schema-evolution, and supported-cycle examples pass; benchmark Smoke covers graph persistence/hydration and schema registration/evolution. | `ExamplesExecutionAcceptanceTest`, `BenchmarkFamilyAcceptanceTest`, `./gradlew benchmarkSmoke` |
 | Clean acceptance reruns Foundation and Durable Core, including aborted schema transactions, and retains the complete Graph/Schema evidence bundle. | `./gradlew clean acceptance` (count recorded below), `MigrationPathAcceptanceTest` abort scenario, `CrashMatrixAcceptanceTest` in gate |
 
 - 2026-12-14: `./gradlew clean acceptance` passes: 492 tests, 0 failures, 0 errors, 0 skipped (86 suites), with the Graph/Schema evidence bundle retained under `build/evidence/` (environment, api/module manifests, api-compatibility with `additions: []`, crash-matrix ledger, benchmark Smoke). The aborted-schema-transaction evidence is the live rollback scenario in `MigrationPathAcceptanceTest` (neither descriptor nor path published, same path identity publishable afterwards) plus the gate's generic crash-matrix abort cases; no fault-injected `SCHEMA_DEFINE`-specific crash case was added, since log atomicity is payload-agnostic and already crash-proven. This count bullet is recorded after that gate run per the closing steps; the gate itself ran on the tree with the gate command already named above.
+
+- 2026-12-15: Box 2's deferred offline half landed with ticket 24: raw reconstruction and canonical export through `OfflineHistory` stay class-independent while missing upcasters, bindings, adapters, and module openings fail only explicit materialization (`OfflineMaterializationAcceptanceTest`, `OfflineExportAcceptanceTest`, `OfflineMaterializationModuleAcceptanceTest`). The box is ticked with that evidence; upcaster purity/determinism remains contract-only as recorded above.

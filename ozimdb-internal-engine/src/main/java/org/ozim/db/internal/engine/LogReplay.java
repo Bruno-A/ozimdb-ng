@@ -42,9 +42,14 @@ final class LogReplay {
     private final List<LogRecord> pending = new ArrayList<>();
     private long lastCommittedTransactionId;
     private long checkpointTransactionId;
+    private long throughTransactionId = Long.MAX_VALUE;
 
     private LogReplay(CheckpointReplay.Result checkpoint) {
-        descriptors.putAll(checkpoint.descriptors());
+        // Deep-copy the per-class version maps: the checkpoint result's inner
+        // maps are unmodifiable, and a later SCHEMA_DEFINE may add a version
+        // to a class the checkpoint already carries.
+        checkpoint.descriptors().forEach((classId, versions) ->
+                descriptors.put(classId, new TreeMap<>(versions)));
         catalogBindings.putAll(checkpoint.catalogBindings());
         checkpoint.migrationPaths().forEach((classId, paths) ->
                 migrationPaths.put(classId, new ArrayList<>(paths)));
@@ -55,7 +60,18 @@ final class LogReplay {
     }
 
     static ReplayResult replay(LogScan scan, CheckpointReplay.Result checkpoint) {
+        return replayThrough(scan, checkpoint, Long.MAX_VALUE);
+    }
+
+    /**
+     * Replays committed transactions of the scan with identity at or before
+     * {@code throughTransactionId} onto the checkpoint base; transactions
+     * after the bound, aborted transactions, and an unterminated tail
+     * contribute nothing.
+     */
+    static ReplayResult replayThrough(LogScan scan, CheckpointReplay.Result checkpoint, long throughTransactionId) {
         LogReplay replay = new LogReplay(checkpoint);
+        replay.throughTransactionId = throughTransactionId;
         for (LogRecord record : scan.records()) {
             replay.accept(record);
         }
@@ -73,7 +89,8 @@ final class LogReplay {
             case TRANSACTION_BEGIN -> pending.clear();
             case SCHEMA_DEFINE, OBJECT_PUT, OBJECT_DELETE, INDEX_DEFINE, INDEX_DROP -> pending.add(record);
             case COMMIT -> {
-                if (record.transactionId() > checkpointTransactionId) {
+                if (record.transactionId() > checkpointTransactionId
+                        && record.transactionId() <= throughTransactionId) {
                     boolean schemaChanged = pending.stream()
                             .anyMatch(mutation -> mutation.type() == RecordType.SCHEMA_DEFINE);
                     for (LogRecord mutation : pending) {
