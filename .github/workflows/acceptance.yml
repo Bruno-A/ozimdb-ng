@@ -110,5 +110,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-acceptance-evidence
-          path: build/evidence/
+          path: |
+            build/evidence/
+            build/test-results/acceptanceTest/
           retention-days: 14

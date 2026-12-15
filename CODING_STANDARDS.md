@@ -89,6 +89,12 @@ signature implements when the link is not obvious.
   matrix rows against the classification inputs, especially where flattening
   or canonicalisation erases the distinguishing evidence: ticket 16's spec
   review found hierarchy field moves invisible in flattened descriptors.
+- A suite joins the Windows CI job only after a green `windows-latest` run
+  at the same revision proves it needs no durable open: inspection misses
+  opens hidden in `@BeforeAll` fixtures and in child-JVM fixture drivers,
+  and one opening method disqualifies its whole class unless selected by
+  method (retro 2026-12-15: the integrity-extension fixtures and one
+  builder `open()` test slipped through inspection).
 - A change touching hydration, capture, or accessor resolution runs
   `NamedModuleHydrationAcceptanceTest` and `ModuleOpeningAcceptanceTest`
   targeted in the same slice: classpath suites cannot see JPMS opening
@@ -174,3 +180,7 @@ The named check owns each of these; do not re-review them by eye.
   constant nothing throws: `MutationLogFailureTaxonomyAcceptanceTest`.
 - An implementation ticket that names no governing decision, or a governing
   decision that does not exist: `TicketEvidenceAcceptanceTest`.
+- Dependency checksums on fresh download/resolution: STRICT
+  `verification-metadata.xml` (a warm local cache does not re-verify; the
+  fresh-cache CI build is the proof — run `--refresh-dependencies` locally
+  before pushing lockfile changes, see `AGENTS.md`).
