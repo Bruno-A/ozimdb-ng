@@ -231,8 +231,10 @@ public final class LogFixture {
 
             LogTransaction duplicate = log.begin();
             try {
-                duplicate.append(new MutationRecord.SchemaDefine(5, 1, new byte[] {0x00, 0x01}));
+                // Schema defines for one Class ID must ascend by version within
+                // a transaction (the State Restore import publishes several).
                 duplicate.append(new MutationRecord.SchemaDefine(5, 2, new byte[] {0x00, 0x01}));
+                duplicate.append(new MutationRecord.SchemaDefine(5, 1, new byte[] {0x00, 0x01}));
                 print("duplicate.outcome", "accepted");
             } catch (MutationLogException exception) {
                 print("duplicate.outcome", exception.failure());

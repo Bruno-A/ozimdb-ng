@@ -32,7 +32,6 @@ public final class LogTransaction {
     private long maximumOid;
     private long maximumIndexId;
     private MutationRecord.Ordering lastOrdering;
-    private long lastSchemaClassId = -1;
     private boolean terminalStarted;
     private boolean finished;
 
@@ -128,7 +127,7 @@ public final class LogTransaction {
      * @param record the mutation
      * @throws IllegalArgumentException if {@code record} is null
      * @throws MutationLogException with {@code ORDERING_VIOLATION} for a
-     *     non-canonical order or a repeated Class ID, or
+     *     non-canonical order, or
      *     {@code AMBIGUOUS_DURABLE_OUTCOME} when the append cannot be proved
      *     durable
      * @throws IllegalStateException when the transaction is already terminated
@@ -144,15 +143,6 @@ public final class LogTransaction {
                     MutationLogFailure.ORDERING_VIOLATION,
                     "Mutations must be appended in canonical ascending order",
                     null);
-        }
-        if (record instanceof MutationRecord.SchemaDefine schemaDefine) {
-            if (schemaDefine.classId() == lastSchemaClassId) {
-                throw new MutationLogException(
-                        MutationLogFailure.ORDERING_VIOLATION,
-                        "A transaction logs at most one SCHEMA_DEFINE per Class ID",
-                        null);
-            }
-            lastSchemaClassId = schemaDefine.classId();
         }
         lastOrdering = ordering;
         byte[] frame = Frame.encode(record.type(), 0, transactionId, record.encode());

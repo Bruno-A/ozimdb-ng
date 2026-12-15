@@ -37,7 +37,6 @@ final class LogScanner {
     private int mutationCount;
     private MessageDigest digest;
     private MutationRecord.Ordering lastOrdering;
-    private long lastSchemaClassId = -1;
     private long maximumOid;
     private long maximumIndexId;
 
@@ -361,7 +360,6 @@ final class LogScanner {
                 mutationCount = 0;
                 digest = newDigest();
                 lastOrdering = null;
-                lastSchemaClassId = -1;
                 maximumOid = 0;
                 maximumIndexId = 0;
                 transactionHighWater = Math.max(transactionHighWater, transactionId);
@@ -418,14 +416,6 @@ final class LogScanner {
                     throw boundary(detail, "a positive Class ID and schema version",
                             classId + "/" + schemaVersion, "A schema define identity is positive");
                 }
-                if (classId == lastSchemaClassId) {
-                    throw new MutationLogException(
-                            MutationLogFailure.ORDERING_VIOLATION,
-                            "A transaction logs at most one SCHEMA_DEFINE per Class ID",
-                            detail,
-                            null);
-                }
-                lastSchemaClassId = classId;
                 return new MutationRecord.Ordering(MutationRecord.ORDER_SCHEMA_DEFINE, classId, (int) schemaVersion);
             }
             case INDEX_DEFINE, INDEX_DROP -> {

@@ -21,8 +21,9 @@ import org.ozim.db.api.internal.EngineBootstrap;
  * {@link VerificationReport}; an invalid or unverifiable source aborts with
  * {@link OfflineHistoryException} carrying that report. Reconstruction,
  * materialization, and export are class-independent, read-only operations
- * over the verified source; State Restore arrives with ticket 25 and throws
- * {@link UnsupportedOperationException} until then.</p>
+ * over the verified source. State Restore installs the verified selected
+ * state into a new database identity in an isolated destination; it never
+ * accepts an exported document as its input.</p>
  */
 public interface OfflineHistory extends AutoCloseable {
     /**
@@ -157,13 +158,49 @@ public interface OfflineHistory extends AutoCloseable {
     /**
      * Publishes a new database containing the selected state.
      *
+     * <p>State Restore creates a new database with a new Database UUID and
+     * fresh transaction and integrity-chain history: creation publishes the
+     * empty genesis state, then one atomic initial import transaction
+     * installs the complete catalogs visible at the target (historical
+     * descriptors, current bindings, Migration Paths, and index definitions)
+     * and every live object at its preserved OID and stored schema version,
+     * so the new committed history starts at transaction {@code 1}. Source
+     * transaction IDs, signatures, and chain head are not transplanted. The
+     * source OID high-water mark and the target-visible index high-water
+     * mark are preserved as allocator floors, including gaps from deleted
+     * objects and dropped indexes. Semantically available indexes rebuild
+     * from the restored state; custom-tokenizer or migration-dependent
+     * definitions remain pending rather than substituting semantics. The
+     * database is built in a unique sibling staging directory on the
+     * destination filesystem, validated, and published atomically; the
+     * destination must be absent or a completely empty real directory, its
+     * parent must exist, and source and destination must be distinct with
+     * neither containing the other. The restored integrity mode defaults to
+     * the source mode; changing it requires an explicit override, and a
+     * signed target requires a signer in the options. No failure leaves a
+     * partial destination or a staging publication.</p>
+     *
      * @param destination a non-null destination path
      * @param target a non-null history target
      * @param options non-null restore options
      * @return immutable State Restore provenance and counts
      * @throws IllegalArgumentException if any argument is null
      * @throws IllegalStateException if this facade is closed
-     * @throws UnsupportedOperationException until the State Restore milestone implements restore
+     * @throws LifecycleException with {@link ErrorCode#THREAD_CONFINEMENT_VIOLATION} when called from a thread
+     *         other than the opening thread
+     * @throws DurabilityException with {@link ErrorCode#DURABILITY_UNSUPPORTED} on Windows, before any file is
+     *         created
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#TARGET_NOT_FOUND},
+     *         {@link OfflineErrorCode#ELIGIBLE_CHECKPOINT_INVALID}, or
+     *         {@link OfflineErrorCode#VERIFICATION_FAILED} for the resolution and reconstruction failures above
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#DESTINATION_NOT_EMPTY} when the destination
+     *         exists and is not a completely empty real directory
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#DESTINATION_IO_ERROR} when the source and
+     *         destination alias or contain each other, the destination parent is missing, the source is not an
+     *         existing real directory, a signed target has no valid signer, or the staged database cannot be
+     *         built or validated
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#PUBLICATION_FAILED} when the staged database
+     *         cannot be published atomically onto the destination
      */
     RestoreResult restore(Path destination, HistoryTarget target, RestoreOptions options);
 

@@ -106,6 +106,7 @@ final class OfflineReconstruction {
         } else {
             base = validateSelected(selected, scan, manifest, envelopes, commitIndex);
         }
+        resolved = withCheckpointFloor(resolved, base);
         LogReplay.ReplayResult replayed = LogReplay.replayThrough(scan, base, targetTransaction);
         return new Result(
                 resolved,
@@ -115,6 +116,30 @@ final class OfflineReconstruction {
                 replayed.indexes(),
                 replayed.objects(),
                 resolved.oidHighWater());
+    }
+
+    /**
+     * Raises the resolved OID high-water to the selected checkpoint's
+     * allocator floor when that floor exceeds every committed identity in
+     * the log (a State Restore import checkpoint). In every database the
+     * log itself wrote, the floor equals the greatest committed OID at the
+     * checkpoint transaction, so the resolved value is unchanged.
+     */
+    private static ResolvedHistoryTarget withCheckpointFloor(
+            ResolvedHistoryTarget resolved, CheckpointReplay.Result base) {
+        long floor = base.highWaterMarks().oidHighWater();
+        if (floor <= 0 || floor == Long.MAX_VALUE || floor + 1 <= resolved.oidHighWater().value()) {
+            return resolved;
+        }
+        return new ResolvedHistoryTarget(
+                resolved.requestedTarget(),
+                resolved.resolvedTransactionId(),
+                resolved.commitTimestamp(),
+                resolved.mutationCount(),
+                resolved.mutationDigest(),
+                resolved.chainHead(),
+                resolved.signingKeyId(),
+                Oid.of(floor + 1));
     }
 
     private static Checkpoint selectEligible(
@@ -185,10 +210,15 @@ final class OfflineReconstruction {
                     "The eligible checkpoint " + artifact + " is defective: " + exception.getMessage(), exception);
         }
         long transaction = header.transactionId();
-        if (header.oidHighWater() != commitIndex.greatestOidAt(transaction)
-                || header.indexHighWater() != commitIndex.greatestIndexAt(transaction)) {
+        // A header high-water is an allocator floor: it must cover every
+        // committed identity at its transaction, and may exceed the log's
+        // greatest committed identity when a State Restore import established
+        // the target-visible source floors in its post-import checkpoint
+        // (deleted OIDs and dropped indexes leave no import record).
+        if (header.oidHighWater() < commitIndex.greatestOidAt(transaction)
+                || header.indexHighWater() < commitIndex.greatestIndexAt(transaction)) {
             throw new EligibleCheckpointInvalid(
-                    "The eligible checkpoint " + artifact + " high-water marks do not match the verified history");
+                    "The eligible checkpoint " + artifact + " high-water marks do not cover the verified history");
         }
         LogReplay.ReplayResult genesis =
                 LogReplay.replayThrough(scan, EMPTY_GENESIS, transaction);

@@ -529,9 +529,11 @@ final class OfflineHistoryFixtureSources {
                 import org.ozim.db.api.Database;
                 import org.ozim.db.api.DatabaseBuilder;
                 import org.ozim.db.api.Oid;
+                import org.ozim.db.api.ReadTransaction;
                 import org.ozim.db.api.Session;
                 import org.ozim.db.api.TransactionId;
                 import org.ozim.db.api.WriteTransaction;
+                import org.ozim.db.api.exception.DurabilityException;
                 import org.ozim.db.api.exception.OfflineHistoryException;
                 import org.ozim.db.api.exception.SchemaException;
                 import org.ozim.db.api.history.HistoricalState;
@@ -541,7 +543,12 @@ final class OfflineHistoryFixtureSources {
                 import org.ozim.db.api.history.OfflineHistory;
                 import org.ozim.db.api.history.OfflineOptions;
                 import org.ozim.db.api.history.ResolvedHistoryTarget;
+                import org.ozim.db.api.history.RestoreOptions;
+                import org.ozim.db.api.history.RestoreResult;
                 import org.ozim.db.api.index.IndexDefinition;
+                import org.ozim.db.api.index.IndexId;
+                import org.ozim.db.api.index.Tokenizer;
+                import org.ozim.db.api.index.TokenizerId;
                 import org.ozim.db.api.integrity.IntegrityConfig;
                 import org.ozim.db.api.integrity.IntegrityMode;
                 import org.ozim.db.api.integrity.KeyId;
@@ -549,6 +556,8 @@ final class OfflineHistoryFixtureSources {
                 import org.ozim.db.api.integrity.VerificationKey;
                 import org.ozim.db.api.integrity.VerificationKeyProvider;
                 import org.ozim.db.api.query.FieldAccessor;
+                import org.ozim.db.api.query.FieldRef;
+                import org.ozim.db.api.query.Predicate;
                 import org.ozim.db.api.schema.ClassId;
                 import org.ozim.db.api.schema.FieldId;
                 import org.ozim.db.api.schema.IRValue;
@@ -556,6 +565,8 @@ final class OfflineHistoryFixtureSources {
                 import org.ozim.db.api.schema.SchemaBindings;
                 import org.ozim.db.api.schema.SchemaDefinition;
                 import org.ozim.db.api.schema.Upcaster;
+                import org.ozim.db.test.support.storage.EngineQueryPlanRecorder;
+                import org.ozim.db.test.support.storage.QueryPlanRecorder;
                 import org.ozimdb.test.key.FixtureSigningKey;
 
                 public final class OfflineMain {
@@ -589,6 +600,8 @@ final class OfflineHistoryFixtureSources {
                         String scenario = options.getOrDefault("scenario", "build");
                         switch (scenario) {
                             case "build" -> build();
+                            case "buildRestore" -> buildRestore();
+                            case "restore" -> restore();
                             case "busy" -> busy();
                             case "reconstruct" -> reconstruct();
                             case "export" -> export();
@@ -737,6 +750,294 @@ final class OfflineHistoryFixtureSources {
                         types.setEmptyOpt(Optional.empty());
                         types.setNumbers(new int[] {3, 1, 2});
                         return types;
+                    }
+
+                    // ---- restore source build ----
+
+                    public static final class CaseTokenizer implements Tokenizer {
+
+                        @Override
+                        public TokenizerId id() {
+                            return TokenizerId.of("case-sensitive");
+                        }
+
+                        @Override
+                        public List<String> tokenize(String text) {
+                            if (text == null) {
+                                throw new IllegalArgumentException("Text cannot be null");
+                            }
+                            List<String> tokens = new ArrayList<>();
+                            StringBuilder current = new StringBuilder();
+                            text.codePoints().forEach(codePoint -> {
+                                if (Character.isLetterOrDigit(codePoint)) {
+                                    current.appendCodePoint(codePoint);
+                                } else if (current.length() > 0) {
+                                    tokens.add(current.toString());
+                                    current.setLength(0);
+                                }
+                            });
+                            if (current.length() > 0) {
+                                tokens.add(current.toString());
+                            }
+                            return List.copyOf(tokens);
+                        }
+                    }
+
+                    private static void buildRestore() throws Exception {
+                        KeyPair signer = mode == IntegrityMode.SIGNED_HASH_CHAIN ? FixtureSigningKey.pair() : null;
+                        List<VerificationKey> trusted = signer == null
+                                ? List.of()
+                                : List.of(new VerificationKey(KEY_ID, signer.getPublic()));
+                        try (AutoCloseable checkpoints = installCheckpointControl()) {
+                            try (Database database = openRestoreBuild(signer, trusted)) {
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(personDefinition(), counterV1Definition());
+                                    print("br.a", tx.persist(new Person("A0", 1)).value());
+                                    print("br.b", tx.persist(new Person("B0", 2)).value());
+                                    print("br.counter", tx.persist(new CounterV1(9L)).value());
+                                    print("br.tx1", tx.id().value());
+                                    tx.commit();
+                                }
+                                requestCheckpoint(checkpoints);
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(personDefinition());
+                                    print("br.index1", tx.indexes().define(
+                                            IndexDefinition.builder(Person.class).singleField(Person::getName).build()).value());
+                                    print("br.index2", tx.indexes().define(
+                                            IndexDefinition.builder(Person.class)
+                                                    .fullText(Person::getName, new CaseTokenizer()).build()).value());
+                                    print("br.index3", tx.indexes().define(
+                                            IndexDefinition.builder(Person.class).singleField(Person::getAge).build()).value());
+                                    print("br.c", tx.persist(new Person("C0", 3)).value());
+                                    print("br.tx2", tx.id().value());
+                                    tx.commit();
+                                }
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(personDefinition());
+                                    tx.indexes().drop(IndexId.of(3));
+                                    tx.delete(Oid.of(4));
+                                    print("br.tx3", tx.id().value());
+                                    tx.commit();
+                                }
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(counterV2Definition());
+                                    print("br.tx4", tx.id().value());
+                                    tx.commit();
+                                }
+                            }
+                        }
+                    }
+
+                    private static Database openRestoreBuild(KeyPair signer, List<VerificationKey> trusted) {
+                        DatabaseBuilder builder = Database.builder(directory).tokenizer(new CaseTokenizer());
+                        if (mode != IntegrityMode.NONE) {
+                            IntegrityConfig.Builder integrity = IntegrityConfig.builder().mode(mode);
+                            if (mode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                                SigningKey signing = new SigningKey(KEY_ID, signer.getPrivate(), signer.getPublic());
+                                integrity = integrity.signer(() -> signing).verifier(() -> trusted);
+                            }
+                            builder = builder.integrity(integrity.build());
+                        }
+                        return builder.open();
+                    }
+
+                    // ---- restore ----
+
+                    private static void restore() throws Exception {
+                        Path dest = Path.of(options.get("dest"));
+                        String check = options.getOrDefault("check", "none");
+                        RestoreOptions.Builder restoreBuilder = RestoreOptions.builder();
+                        String targetMode = options.get("targetMode");
+                        if (targetMode != null && !targetMode.isEmpty()) {
+                            restoreBuilder = restoreBuilder.integrityMode(IntegrityMode.valueOf(targetMode));
+                        }
+                        if ("fixture".equals(options.get("signer"))) {
+                            KeyPair pair = FixtureSigningKey.pair();
+                            SigningKey signing = new SigningKey(KEY_ID, pair.getPrivate(), pair.getPublic());
+                            restoreBuilder = restoreBuilder.signer(() -> signing);
+                        }
+                        RestoreResult result = null;
+                        try (OfflineHistory history = OfflineHistory.open(directory, offlineOptions())) {
+                            print("restore.sourceUuid", history.verificationReport().databaseUuid());
+                            result = history.restore(dest, target(), restoreBuilder.build());
+                            print("restore.outcome", "restored");
+                            print("restore.sourceMode", result.sourceIntegrityMode());
+                            print("restore.targetMode", result.targetIntegrityMode());
+                            print("restore.counts.schemas", result.counts().schemas());
+                            print("restore.counts.indexes", result.counts().indexes());
+                            print("restore.counts.objects", result.counts().objects());
+                            print("restore.oidHighWater", result.oidHighWater().value());
+                            print("restore.resolvedTx", result.resolvedTarget().resolvedTransactionId().value());
+                            print("restore.destination", result.destination());
+                        } catch (OfflineHistoryException failure) {
+                            print("restore.outcome", "failed");
+                            print("restore.code", failure.code());
+                            print("restore.operation", failure.operation());
+                            print("restore.message", String.valueOf(failure.getMessage()));
+                            print("restore.cause", failure.getCause() == null
+                                    ? "null" : failure.getCause().getClass().getSimpleName());
+                            var context = failure.context();
+                            print("restore.context.destination",
+                                    context == null ? "null" : String.valueOf(context.destination()));
+                            print("restore.context.source",
+                                    context == null ? "null" : String.valueOf(context.source()));
+                            if (context != null && context.verificationReport() != null) {
+                                var failedReport = context.verificationReport();
+                                failedReport.firstFailure().ifPresentOrElse(
+                                        failureDetail -> print("restore.verifyFailure",
+                                                failureDetail.code() + "@" + failureDetail.artifact()
+                                                        + ":" + failureDetail.expected() + "!=" + failureDetail.actual()
+                                                        + ":tx=" + failureDetail.transactionId()),
+                                        () -> print("restore.verifyFailure", "none:" + failedReport.status()));
+                            }
+                            return;
+                        } catch (DurabilityException failure) {
+                            print("restore.outcome", "durability");
+                            print("restore.code", failure.code());
+                            print("restore.operation", failure.operation());
+                            return;
+                        } catch (RuntimeException failure) {
+                            print("restore.outcome", "other");
+                            print("restore.type", failure.getClass().getSimpleName());
+                            print("restore.message", String.valueOf(failure.getMessage()));
+                            return;
+                        }
+                        if (result == null || "none".equals(check)) {
+                            return;
+                        }
+                        IntegrityMode effective = result.targetIntegrityMode();
+                        try (OfflineHistory destHistory = OfflineHistory.open(dest, offlineOptionsFor(effective))) {
+                            print("dest.status", destHistory.verificationReport().status());
+                            print("dest.uuid", destHistory.verificationReport().databaseUuid());
+                            HistoricalState genesis = destHistory.reconstruct(
+                                    HistoryTarget.atTransaction(TransactionId.genesis()));
+                            print("dest.tx0.objects", genesis.objects().size());
+                            if (!"genesis".equals(check)) {
+                                HistoricalState state = destHistory.reconstruct(
+                                        HistoryTarget.atTransaction(TransactionId.of(1)));
+                                print("dest.tx1.objects", state.objects().size());
+                                print("dest.tx1.oidHighWater", state.oidHighWater().value());
+                                var counter = state.objects().get(Oid.of(3));
+                                print("dest.tx1.object3.version", counter == null ? "null" : counter.schemaVersion());
+                                print("dest.tx1.object3.classId",
+                                        counter == null ? "null" : counter.classId().value());
+                                List<String> indexIds = new ArrayList<>();
+                                state.indexes().all().forEach(d -> indexIds.add(Long.toString(d.indexId().value())));
+                                indexIds.sort((a, b) -> Long.compare(Long.parseLong(a), Long.parseLong(b)));
+                                print("dest.tx1.indexes", String.join(",", indexIds));
+                                List<String> classIds = new ArrayList<>();
+                                state.schemas().classes().forEach(id -> classIds.add(Long.toString(id.value())));
+                                classIds.sort((a, b) -> Long.compare(Long.parseLong(a), Long.parseLong(b)));
+                                print("dest.tx1.classes", String.join(",", classIds));
+                                print("dest.tx1.counterCurrent", state.schemas().currentVersion(COUNTER));
+                                print("dest.tx1.personCurrent", state.schemas().currentVersion(PERSON));
+                                var person1 = state.objects().get(Oid.of(1));
+                                IRValue name1 = person1.fields().get(FieldId.of(1));
+                                print("dest.tx1.object1.name",
+                                        name1 instanceof IRValue.StringValue text ? text.value() : String.valueOf(name1));
+                            }
+                        }
+                        if ("genesis".equals(check)) {
+                            try (Database database = destBuilder(dest, effective).open()) {
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(personDefinition());
+                                    print("live.genesisNewOid", tx.persist(new Person("G0", 0)).value());
+                                    tx.commit();
+                                }
+                            }
+                            return;
+                        }
+                        try (QueryPlanRecorder plans = EngineQueryPlanRecorder.install()) {
+                            try (Database database = destBuilder(dest, effective)
+                                    .schema(personDefinition())
+                                    .schema(counterV2DefinitionNoPath())
+                                    .open()) {
+                                try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                    print("live.eqNames", names(read.query(Person.class)
+                                            .where(FieldRef.field(Person::getName).eq("B0")).list()));
+                                    print("live.eqPlan", planOf(plans));
+                                    print("live.builtinNames", names(read.query(Person.class)
+                                            .where(Predicate.fullText(FieldRef.field(Person::getName), "A0")).list()));
+                                    print("live.builtinPlan", planOf(plans));
+                                    try {
+                                        read.get(Oid.of(3), CounterV2.class);
+                                        print("live.counterCode", "none");
+                                    } catch (SchemaException failure) {
+                                        print("live.counterCode", failure.code());
+                                    }
+                                }
+                                try (Session session = database.session(); WriteTransaction tx = session.write()) {
+                                    tx.schemas().register(personDefinition());
+                                    print("live.newOid", tx.persist(new Person("N0", 9)).value());
+                                    print("live.newIndexId", tx.indexes().define(
+                                            IndexDefinition.builder(Person.class).singleField(Person::getAge).build()).value());
+                                    tx.commit();
+                                }
+                            }
+                            try (Database database = destBuilder(dest, effective)
+                                    .tokenizer(new CaseTokenizer())
+                                    .schema(personDefinition())
+                                    .schema(counterV2Definition())
+                                    .open()) {
+                                try (Session session = database.session(); ReadTransaction read = session.read()) {
+                                    print("bound.customNames", names(read.query(Person.class)
+                                            .where(Predicate.fullText(FieldRef.field(Person::getName),
+                                                    new CaseTokenizer(), "A0")).list()));
+                                    print("bound.customPlan", planOf(plans));
+                                    print("bound.counterValue", read.get(Oid.of(3), CounterV2.class).getValue());
+                                }
+                            }
+                        }
+                    }
+
+                    private static SchemaDefinition counterV2DefinitionNoPath() {
+                        return SchemaDefinition.builder(CounterV2.class)
+                                .classId(COUNTER)
+                                .field(FieldId.of(1), field(CounterV2.class, "value"), CounterV2::getValue)
+                                .build();
+                    }
+
+                    private static DatabaseBuilder destBuilder(Path dest, IntegrityMode targetMode) throws Exception {
+                        DatabaseBuilder builder = Database.builder(dest);
+                        if (targetMode != IntegrityMode.NONE) {
+                            IntegrityConfig.Builder integrity = IntegrityConfig.builder().mode(targetMode);
+                            if (targetMode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                                KeyPair pair = FixtureSigningKey.pair();
+                                SigningKey signing = new SigningKey(KEY_ID, pair.getPrivate(), pair.getPublic());
+                                VerificationKey trusted = new VerificationKey(KEY_ID, pair.getPublic());
+                                integrity = integrity.signer(() -> signing).verifier(() -> List.of(trusted));
+                            }
+                            builder = builder.integrity(integrity.build());
+                        }
+                        return builder;
+                    }
+
+                    private static OfflineOptions offlineOptionsFor(IntegrityMode targetMode) throws Exception {
+                        OfflineOptions.Builder builder = OfflineOptions.builder();
+                        if (targetMode == IntegrityMode.SIGNED_HASH_CHAIN) {
+                            VerificationKey key = new VerificationKey(KEY_ID, FixtureSigningKey.pair().getPublic());
+                            builder = builder.verificationKeys(() -> List.of(key));
+                        }
+                        return builder.build();
+                    }
+
+                    private static String names(List<Person> people) {
+                        List<String> joined = new ArrayList<>();
+                        people.forEach(person -> joined.add(person.getName()));
+                        return String.join(",", joined);
+                    }
+
+                    private static String planOf(QueryPlanRecorder recorder) {
+                        QueryPlanRecorder.Plan plan = recorder.lastPlan();
+                        if (plan == null) {
+                            return "none";
+                        }
+                        List<String> used = new ArrayList<>();
+                        plan.usedIndexIds().forEach(id -> used.add(Long.toString(id)));
+                        return "op=" + plan.operation()
+                                + ";used=" + String.join(",", used)
+                                + ";fallback=" + String.join(",", plan.fallbackReasons())
+                                + ";residual=" + plan.residual();
                     }
 
                     // ---- busy ----

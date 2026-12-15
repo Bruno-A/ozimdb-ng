@@ -36,8 +36,7 @@ import org.ozim.db.internal.storage.publication.PublicationNames;
  * The facade is thread-confined to its opening thread; the lease is held until
  * {@link #close()} releases it idempotently. Reconstruction is class-independent
  * and read-only. Materialization and export are layered on the same
- * reconstruction by later tickets in this milestone; State Restore remains
- * ticket 25.</p>
+ * reconstruction, and State Restore builds a new database from it in staging.</p>
  */
 final class EngineOfflineHistory implements OfflineHistory {
 
@@ -201,7 +200,10 @@ final class EngineOfflineHistory implements OfflineHistory {
         }
         requireOwner("restore");
         requireOpen();
-        throw new UnsupportedOperationException("State Restore arrives with ticket 25");
+        OfflineReconstruction.Result result = reconstructInternal(target, "restore", destination);
+        long indexHighWater = commitIndex.greatestIndexAt(
+                result.target().resolvedTransactionId().value());
+        return StateRestore.restore(source, report, manifest, result, indexHighWater, destination, options);
     }
 
     @Override

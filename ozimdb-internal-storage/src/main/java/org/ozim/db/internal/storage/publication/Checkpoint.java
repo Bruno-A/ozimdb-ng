@@ -75,8 +75,10 @@ public final class Checkpoint {
      * @param schemaCount the total retained descriptor count
      * @param indexCount the total current index-definition count
      * @param objectCount the total live-object count
-     * @param oidHighWater the greatest ever committed OID, {@code 0} at genesis
-     * @param indexHighWater the greatest ever committed Index ID, {@code 0} at genesis
+     * @param oidHighWater the greatest ever committed OID, {@code 0} at genesis; a State Restore import
+     *        checkpoint may carry the source target's floor above this database's own committed greatest
+     * @param indexHighWater the greatest ever committed Index ID, {@code 0} at genesis; a State Restore
+     *        import checkpoint may carry the source target's floor likewise
      * @param transactionHighWater the greatest reserved, committed, or aborted transaction identity
      */
     public record Header(

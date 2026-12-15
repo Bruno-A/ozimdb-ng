@@ -34,6 +34,17 @@ final class ClassPathFixture {
             Supplier<Map<String, String>> sources,
             Path directory,
             String... options) {
+        return run(workspace, name, mainClass, sources, directory, List.of(), options);
+    }
+
+    static ModulePathProcess.Result run(
+            Path workspace,
+            String name,
+            String mainClass,
+            Supplier<Map<String, String>> sources,
+            Path directory,
+            List<String> jvmArguments,
+            String... options) {
         Path classes = COMPILED.computeIfAbsent(
                 workspace.resolve(name), key -> compile(key, name, sources.get()));
         List<String> arguments = new ArrayList<>();
@@ -41,7 +52,7 @@ final class ClassPathFixture {
         arguments.addAll(List.of(options));
         try {
             ModulePathProcess.Result result = ModulePathProcess.runClassPath(
-                    NamedModules.allArtifacts(), List.of(classes), mainClass, arguments, List.of());
+                    NamedModules.allArtifacts(), List.of(classes), mainClass, arguments, jvmArguments);
             if (result.exitCode() != 0) {
                 throw new AssertionError("The " + name + " fixture failed with exit code "
                         + result.exitCode() + ":\n" + result.output());

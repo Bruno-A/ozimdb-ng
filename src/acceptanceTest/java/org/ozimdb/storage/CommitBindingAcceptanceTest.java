@@ -80,7 +80,7 @@ class CommitBindingAcceptanceTest {
             assertEquals("ORDERING_VIOLATION", output.property("metadata.outcome"),
                     "Metadata mutations must precede object mutations");
             assertEquals("ORDERING_VIOLATION", output.property("duplicate.outcome"),
-                    "A transaction logs at most one SCHEMA_DEFINE per Class ID");
+                    "Schema defines for one Class ID must ascend by schema version within a transaction");
         });
     }
 
