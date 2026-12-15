@@ -64,13 +64,13 @@ class TransactionReservationAcceptanceTest {
             SegmentView view = segment.get(mode);
             List<SegmentView.Transaction> transactions = view.transactions();
 
-            assertEquals(6, transactions.size(), "The scenario reserves six transactions");
+            assertEquals(7, transactions.size(), "The scenario reserves seven transactions");
             assertEquals(
                     view.framesOfType(8).size(),
                     view.framesOfType(7).size() + view.framesOfType(6).size(),
                     "Every TRANSACTION_BEGIN has exactly one COMMIT or ABORT");
             assertEquals(2, view.framesOfType(7).size(), "Two transactions committed");
-            assertEquals(4, view.framesOfType(6).size(), "Four reservations were aborted");
+            assertEquals(5, view.framesOfType(6).size(), "Five reservations were aborted");
             for (SegmentView.Transaction transaction : transactions) {
                 assertEquals(1, view.framesOfType(7).stream()
                         .filter(frame -> frame.transactionId() == transaction.transactionId())

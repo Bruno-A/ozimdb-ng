@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.ozim.db.api.index.TokenizerId;
+import org.ozim.db.api.internal.PredicateNode;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRValue;
 import org.ozim.db.api.schema.SchemaType;
@@ -89,9 +90,9 @@ final class PlannerContradictions {
         List<BoundPredicate.Comparison> ranges = new ArrayList<>();
         for (BoundPredicate.Comparison comparison : comparisons) {
             switch (comparison.operator()) {
-                case "eq" -> equalities.add(comparison);
-                case "ne" -> inequalities.add(comparison);
-                default -> ranges.add(comparison);
+                case EQ -> equalities.add(comparison);
+                case NE -> inequalities.add(comparison);
+                case GT, GE, LT, LE -> ranges.add(comparison);
             }
         }
         for (int left = 0; left < equalities.size(); left++) {
@@ -126,8 +127,10 @@ final class PlannerContradictions {
         IRValue upper = null;
         boolean upperExclusive = false;
         for (BoundPredicate.Comparison range : ranges) {
-            boolean isLower = range.operator().equals("gt") || range.operator().equals("ge");
-            boolean exclusive = range.operator().equals("gt") || range.operator().equals("lt");
+            boolean isLower = range.operator() == PredicateNode.Operator.GT
+                    || range.operator() == PredicateNode.Operator.GE;
+            boolean exclusive = range.operator() == PredicateNode.Operator.GT
+                    || range.operator() == PredicateNode.Operator.LT;
             if (isLower) {
                 if (lower == null) {
                     lower = range.operand();
@@ -180,11 +183,11 @@ final class PlannerContradictions {
             return false;
         }
         return switch (range.operator()) {
-            case "gt" -> comparison <= 0;
-            case "ge" -> comparison < 0;
-            case "lt" -> comparison >= 0;
-            case "le" -> comparison > 0;
-            default -> false;
+            case GT -> comparison <= 0;
+            case GE -> comparison < 0;
+            case LT -> comparison >= 0;
+            case LE -> comparison > 0;
+            case EQ, NE -> false;
         };
     }
 

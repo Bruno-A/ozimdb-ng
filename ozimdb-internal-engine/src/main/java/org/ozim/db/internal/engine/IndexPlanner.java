@@ -13,6 +13,7 @@ import org.ozim.db.api.index.IndexDescriptor;
 import org.ozim.db.api.index.IndexId;
 import org.ozim.db.api.index.IndexKind;
 import org.ozim.db.api.index.TokenizerId;
+import org.ozim.db.api.internal.PredicateNode;
 import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.FieldId;
 import org.ozim.db.api.schema.IRObject;
@@ -40,9 +41,53 @@ import org.ozim.db.api.schema.SchemaType;
  */
 final class IndexPlanner {
 
+    /** The deterministic plan operations, each with its seam wire name. */
+    enum Operation {
+        SCAN("scan"),
+        INDEX_PROBE("index-probe"),
+        COMPOSITE_PROBE("composite-probe"),
+        FULLTEXT_PROBE("fulltext-probe"),
+        INDEX_INTERSECTION("index-intersection"),
+        INDEX_UNION("index-union"),
+        EMPTY("empty");
+
+        private final String wire;
+
+        Operation(String wire) {
+            this.wire = wire;
+        }
+
+        String wire() {
+            return wire;
+        }
+    }
+
+    /** The recorded scan-fallback reasons, each with its seam wire name. */
+    enum Fallback {
+        NO_PREDICATE("no-predicate"),
+        NO_INDEX("no-index"),
+        UNSUPPORTED_PREDICATE("unsupported-predicate"),
+        UNSUPPORTED_COMPOSITE("unsupported-composite"),
+        TOKENIZER_MISMATCH("tokenizer-mismatch"),
+        PENDING_INDEX("pending-index"),
+        INCOMPLETE_OR("incomplete-or"),
+        CONTRADICTION("contradiction"),
+        MIGRATION("migration");
+
+        private final String wire;
+
+        Fallback(String wire) {
+            this.wire = wire;
+        }
+
+        String wire() {
+            return wire;
+        }
+    }
+
     /** The outcome of one planning pass over the pinned rows. */
-    record Plan(Set<Oid> candidates, List<Long> usedIndexIds, List<String> fallbackReasons,
-            String operation) {
+    record Plan(Set<Oid> candidates, List<Long> usedIndexIds, List<Fallback> fallbackReasons,
+            Operation operation) {
     }
 
     private IndexPlanner() {
@@ -56,8 +101,8 @@ final class IndexPlanner {
             List<IndexDescriptor> indexes,
             Set<IndexId> pendingIndexes) {
         if (predicate == null) {
-            LinkedHashSet<String> fallbacks = new LinkedHashSet<>(List.of("no-predicate"));
-            return new Plan(new TreeSet<>(rows.keySet()), List.of(), List.copyOf(fallbacks), "scan");
+            LinkedHashSet<Fallback> fallbacks = new LinkedHashSet<>(List.of(Fallback.NO_PREDICATE));
+            return new Plan(new TreeSet<>(rows.keySet()), List.of(), List.copyOf(fallbacks), Operation.SCAN);
         }
         Evaluator evaluator = new Evaluator(root, fieldTypeOf, rows, indexes, pendingIndexes);
         Result result = evaluator.evaluate(normalize(predicate));
@@ -89,22 +134,22 @@ final class IndexPlanner {
     }
 
     private record Result(Set<Oid> candidates, boolean complete, TreeSet<Long> used,
-            LinkedHashSet<String> fallbacks, String operation) {
+            LinkedHashSet<Fallback> fallbacks, Operation operation) {
 
-        static Result scan(TreeSet<Oid> all, String reason) {
+        static Result scan(TreeSet<Oid> all, Fallback reason) {
             return new Result(
                     new TreeSet<>(all), false, new TreeSet<>(),
-                    new LinkedHashSet<>(List.of(reason)), "scan");
+                    new LinkedHashSet<>(List.of(reason)), Operation.SCAN);
         }
 
-        static Result exact(Set<Oid> candidates, TreeSet<Long> used, String operation) {
+        static Result exact(Set<Oid> candidates, TreeSet<Long> used, Operation operation) {
             return new Result(new TreeSet<>(candidates), true, used, new LinkedHashSet<>(), operation);
         }
 
         static Result contradiction() {
             return new Result(
                     new TreeSet<>(), true, new TreeSet<>(),
-                    new LinkedHashSet<>(List.of("contradiction")), "empty");
+                    new LinkedHashSet<>(List.of(Fallback.CONTRADICTION)), Operation.EMPTY);
         }
     }
 
@@ -150,7 +195,7 @@ final class IndexPlanner {
                 return evaluateFullText(fullText);
             }
             if (node instanceof BoundPredicate.Not) {
-                return Result.scan(all, "unsupported-predicate");
+                return Result.scan(all, Fallback.UNSUPPORTED_PREDICATE);
             }
             if (node instanceof BoundPredicate.Junction junction) {
                 return junction.and() ? evaluateAnd(junction) : evaluateOr(junction);
@@ -166,7 +211,7 @@ final class IndexPlanner {
             }
             Set<Oid> candidates = null;
             TreeSet<Long> used = new TreeSet<>();
-            LinkedHashSet<String> fallbacks = new LinkedHashSet<>();
+            LinkedHashSet<Fallback> fallbacks = new LinkedHashSet<>();
             boolean[] covered = new boolean[conjuncts.size()];
             boolean anyComposite = false;
             for (IndexDescriptor descriptor : indexes) {
@@ -204,13 +249,13 @@ final class IndexPlanner {
             if (candidates == null) {
                 candidates = new TreeSet<>(all);
             }
-            String operation;
+            Operation operation;
             if (used.isEmpty()) {
-                operation = "scan";
+                operation = Operation.SCAN;
             } else if (anyComposite && allCovered(covered)) {
-                operation = "composite-probe";
+                operation = Operation.COMPOSITE_PROBE;
             } else {
-                operation = "index-intersection";
+                operation = Operation.INDEX_INTERSECTION;
             }
             return new Result(new TreeSet<>(candidates), complete, used, fallbacks, operation);
         }
@@ -222,13 +267,13 @@ final class IndexPlanner {
             for (BoundPredicate branch : branches) {
                 children.add(evaluate(branch));
             }
-            LinkedHashSet<String> fallbacks = new LinkedHashSet<>();
+            LinkedHashSet<Fallback> fallbacks = new LinkedHashSet<>();
             for (Result child : children) {
                 fallbacks.addAll(child.fallbacks());
             }
             if (children.stream().anyMatch(child -> !child.complete())) {
-                fallbacks.add("incomplete-or");
-                return new Result(new TreeSet<>(all), false, new TreeSet<>(), fallbacks, "scan");
+                fallbacks.add(Fallback.INCOMPLETE_OR);
+                return new Result(new TreeSet<>(all), false, new TreeSet<>(), fallbacks, Operation.SCAN);
             }
             TreeSet<Oid> union = new TreeSet<>();
             TreeSet<Long> used = new TreeSet<>();
@@ -236,24 +281,24 @@ final class IndexPlanner {
                 union.addAll(child.candidates());
                 used.addAll(child.used());
             }
-            return new Result(union, true, used, fallbacks, "index-union");
+            return new Result(union, true, used, fallbacks, Operation.INDEX_UNION);
         }
 
         private Result evaluateComparison(BoundPredicate.Comparison comparison) {
-            if (comparison.operator().equals("ne")) {
-                return Result.scan(all, "unsupported-predicate");
+            if (comparison.operator() == PredicateNode.Operator.NE) {
+                return Result.scan(all, Fallback.UNSUPPORTED_PREDICATE);
             }
             List<IndexDescriptor> singles = matchingSingle(comparison.fieldId());
             if (!singles.isEmpty()) {
-                Result probed = probeLeaf(comparison, singles, "index-probe");
+                Result probed = probeLeaf(comparison, singles, Operation.INDEX_PROBE);
                 if (probed != null) {
                     return probed;
                 }
             }
-            if (comparison.operator().equals("eq")) {
+            if (comparison.operator() == PredicateNode.Operator.EQ) {
                 List<IndexDescriptor> composites = matchingCompositeFirst(comparison.fieldId());
                 if (!composites.isEmpty()) {
-                    Result probed = probeLeaf(comparison, composites, "composite-probe");
+                    Result probed = probeLeaf(comparison, composites, Operation.COMPOSITE_PROBE);
                     if (probed != null) {
                         return probed;
                     }
@@ -265,14 +310,14 @@ final class IndexPlanner {
         private Result evaluateNullTest(BoundPredicate.NullTest nullTest) {
             List<IndexDescriptor> singles = matchingSingle(nullTest.fieldId());
             if (!singles.isEmpty()) {
-                Result probed = probeLeaf(nullTest, singles, "index-probe");
+                Result probed = probeLeaf(nullTest, singles, Operation.INDEX_PROBE);
                 if (probed != null) {
                     return probed;
                 }
             }
             List<IndexDescriptor> composites = matchingCompositeFirst(nullTest.fieldId());
             if (!composites.isEmpty()) {
-                Result probed = probeLeaf(nullTest, composites, "composite-probe");
+                Result probed = probeLeaf(nullTest, composites, Operation.COMPOSITE_PROBE);
                 if (probed != null) {
                     return probed;
                 }
@@ -285,10 +330,10 @@ final class IndexPlanner {
             try {
                 queryTokenizer = fullText.tokenizer().id();
             } catch (RuntimeException failure) {
-                return Result.scan(all, "tokenizer-mismatch");
+                return Result.scan(all, Fallback.TOKENIZER_MISMATCH);
             }
             if (queryTokenizer == null) {
-                return Result.scan(all, "tokenizer-mismatch");
+                return Result.scan(all, Fallback.TOKENIZER_MISMATCH);
             }
             List<IndexDescriptor> usable = new ArrayList<>();
             boolean anyOnField = false;
@@ -314,23 +359,23 @@ final class IndexPlanner {
                 }
             }
             if (!usable.isEmpty()) {
-                Result probed = probeLeaf(fullText, usable, "fulltext-probe");
+                Result probed = probeLeaf(fullText, usable, Operation.FULLTEXT_PROBE);
                 if (probed != null) {
                     return probed;
                 }
-                return Result.scan(all, "tokenizer-mismatch");
+                return Result.scan(all, Fallback.TOKENIZER_MISMATCH);
             }
             if (anyPendingOnField || anyMatchingTokenizer) {
-                return Result.scan(all, "pending-index");
+                return Result.scan(all, Fallback.PENDING_INDEX);
             }
             if (anyOnField) {
-                return Result.scan(all, "tokenizer-mismatch");
+                return Result.scan(all, Fallback.TOKENIZER_MISMATCH);
             }
-            return Result.scan(all, "no-index");
+            return Result.scan(all, Fallback.NO_INDEX);
         }
 
         private Result probeLeaf(
-                BoundPredicate leaf, List<IndexDescriptor> descriptors, String operation) {
+                BoundPredicate leaf, List<IndexDescriptor> descriptors, Operation operation) {
             try {
                 TreeSet<Oid> candidates = new TreeSet<>();
                 for (Map.Entry<Oid, IRObject> row : rows.entrySet()) {
@@ -362,9 +407,9 @@ final class IndexPlanner {
                     if (conjunct instanceof BoundPredicate.Comparison comparison
                             && comparison.fieldId().equals(fieldId)) {
                         ordinary.add(index);
-                        if (comparison.operator().equals("eq")) {
+                        if (comparison.operator() == PredicateNode.Operator.EQ) {
                             hasEquality = true;
-                        } else if (!comparison.operator().equals("ne")) {
+                        } else if (comparison.operator() != PredicateNode.Operator.NE) {
                             hasRange = true;
                         }
                     } else if (conjunct instanceof BoundPredicate.NullTest nullTest
@@ -453,21 +498,21 @@ final class IndexPlanner {
             return matching;
         }
 
-        private String leafFallbackReason(FieldId fieldId) {
+        private Fallback leafFallbackReason(FieldId fieldId) {
             for (IndexDescriptor descriptor : indexes) {
                 if (isPending(descriptor) && descriptor.classId().equals(root)
                         && descriptor.fieldIds().contains(fieldId)) {
-                    return "pending-index";
+                    return Fallback.PENDING_INDEX;
                 }
             }
             for (IndexDescriptor descriptor : indexes) {
                 if (descriptor.kind() == IndexKind.COMPOSITE
                         && descriptor.classId().equals(root)
                         && descriptor.fieldIds().contains(fieldId)) {
-                    return "unsupported-composite";
+                    return Fallback.UNSUPPORTED_COMPOSITE;
                 }
             }
-            return "no-index";
+            return Fallback.NO_INDEX;
         }
 
         private static void flatten(

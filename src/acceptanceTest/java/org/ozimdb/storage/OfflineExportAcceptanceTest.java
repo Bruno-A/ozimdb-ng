@@ -281,6 +281,27 @@ class OfflineExportAcceptanceTest {
     }
 
     @Test
+    void aParentSyncFailureAfterPublicationIsAmbiguousNotDefinitive() throws Exception {
+        Path database = databases.get(IntegrityMode.HASH_CHAIN);
+        Path parent = Files.createDirectories(workspace.resolve("sync-failure"));
+        Path output = parent.resolve("export.json");
+        ModulePathProcess.Result result = runOffline(
+                workspace, database, "scenario=exportSyncFailure", "mode=HASH_CHAIN", "tx=7",
+                "output=" + output);
+        assertEquals("failed", result.property("outcome"), result.output());
+        assertEquals("PUBLICATION_FAILED", result.property("exception.code"),
+                "A post-move parent-force failure is ambiguous and must not share the pre-move "
+                        + "OUTPUT_IO_ERROR code: " + result.output());
+        assertTrue(result.property("exception.message").contains("ambiguous"), result.output());
+        assertEquals("false", result.property("output.exists"), result.output());
+        assertFalse(Files.exists(output), "The published output was removed by the cleanup attempt");
+        try (var stream = Files.list(parent)) {
+            assertEquals(List.of(), stream.map(entry -> entry.getFileName().toString()).sorted().toList(),
+                    "No temporary residue remains beside the failed publication");
+        }
+    }
+
+    @Test
     void failedExportsLeaveNoPartialDocument() throws Exception {
         Path database = databases.get(IntegrityMode.HASH_CHAIN);
         Path missingParent = workspace.resolve("no-parent").resolve("out.json");

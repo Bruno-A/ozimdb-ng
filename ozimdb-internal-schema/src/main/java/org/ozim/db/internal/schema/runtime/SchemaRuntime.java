@@ -395,6 +395,60 @@ public final class SchemaRuntime {
         return GraphHydration.hydrateRoot(root, context);
     }
 
+    /**
+     * Migrates one stored object at the intermediate-representation level to the
+     * pinned target descriptor, executing the resolved chain's bound upcasters
+     * (or the automatic segments) without constructing any Java object. Query
+     * evaluation uses this so predicates and sorts read post-upcast values
+     * while page-only hydration still constructs only the selected page.
+     *
+     * @param oid the OID of the stored object, for structured diagnostics
+     * @param stored the stored intermediate object
+     * @param storedDescriptor the retained descriptor of the stored version
+     * @param targetDescriptor the pinned current descriptor
+     * @param context the hydration context of the reading transaction
+     * @return the migrated intermediate object at the target version
+     * @throws IllegalArgumentException when an argument is null
+     * @throws SchemaException with {@code MIGRATION_REQUIRED} when no chain connects the versions,
+     *         {@code UPCASTER_MISSING} when a bound executor is absent, or {@code MIGRATION_FAILED}
+     *         when a step throws or returns inexact output
+     */
+    public static IRObject migrateObject(
+            Oid oid,
+            IRObject stored,
+            SchemaDescriptor storedDescriptor,
+            SchemaDescriptor targetDescriptor,
+            HydrationContext context) {
+        Objects.requireNonNull(oid, "OID cannot be null");
+        Objects.requireNonNull(stored, "Stored object cannot be null");
+        Objects.requireNonNull(storedDescriptor, "Stored descriptor cannot be null");
+        Objects.requireNonNull(targetDescriptor, "Target descriptor cannot be null");
+        Objects.requireNonNull(context, "Hydration context cannot be null");
+        return MigrationExecution.migrate(oid, stored, storedDescriptor, targetDescriptor, context);
+    }
+
+    /**
+     * Tells whether migrating one class from {@code sourceVersion} to
+     * {@code targetVersion} needs no executable upcaster: the resolved chain is
+     * purely automatic, so stored values already evaluate as the migrated
+     * values would. Query evaluation uses this to keep probing stored values
+     * (a safe superset) under automatic evolution while evaluating
+     * post-upcast values whenever an executable step is involved.
+     *
+     * @param classId the class whose migration is in question
+     * @param sourceVersion the stored schema version
+     * @param targetVersion the pinned current schema version
+     * @param context the hydration context of the reading transaction
+     * @return {@code true} when the chain is purely automatic (or already there)
+     * @throws IllegalArgumentException when an argument is null
+     */
+    public static boolean isAutomaticMigration(
+            ClassId classId, int sourceVersion, int targetVersion, HydrationContext context) {
+        Objects.requireNonNull(classId, "Class ID cannot be null");
+        Objects.requireNonNull(context, "Hydration context cannot be null");
+        return MigrationExecution.isAutomaticChain(classId, sourceVersion, targetVersion, context);
+    }
+
     private static String driftDetail(SchemaDescriptor candidate, SchemaDescriptor existing) {
         if (!Objects.equals(candidate.superclassClassId(), existing.superclassClassId())) {
             return "The direct superclass Class ID changed from " + existing.superclassClassId()

@@ -124,6 +124,11 @@ final class ScanScenarios {
         patchRecordFlags(recordFlags, 80, 0xFFFF);
         inspect("recordFlags", recordFlags, mode);
 
+        Path multiDefine = directory.resolve("multi-define");
+        seed(multiDefine, SEGMENT_SIZE, mode);
+        appendMultiDefineTransaction(multiDefine);
+        inspect("multiDefine", multiDefine, mode);
+
         Path duplicateBegin = directory.resolve("duplicate-begin");
         seed(duplicateBegin, SEGMENT_SIZE, mode);
         insertPatchedBegin(duplicateBegin, 2L);
@@ -304,6 +309,39 @@ final class ScanScenarios {
         }
         Segments.refreshFrameCrc(frame, 0, frame.length);
         writeSegment(directory, 0, Segments.concat(content, frame));
+    }
+
+    private static byte[] craftedFrame(int typeId, long transactionId, byte[] payload) {
+        byte[] frame = new byte[16 + payload.length + 4];
+        Segments.setU32(frame, 0, frame.length);
+        Segments.setU16(frame, 4, typeId);
+        Segments.setU16(frame, 6, 0);
+        Segments.setU64(frame, 8, transactionId);
+        System.arraycopy(payload, 0, frame, 16, payload.length);
+        Segments.refreshFrameCrc(frame, 0, frame.length);
+        return frame;
+    }
+
+    private static void appendMultiDefineTransaction(Path directory) throws IOException {
+        // The seeded log committed transactions 1 and 2; a crafted third
+        // transaction carries two ascending SCHEMA_DEFINE records for one
+        // Class ID. Only the first transaction of a log may take that shape
+        // (the State Restore import), so the scan must reject this one.
+        byte[] content = firstSegment(directory);
+        byte[] begin = craftedFrame(8, 3, new byte[] {1, 0, 0, 0});
+        byte[] first = craftedFrame(1, 3, schemaDefinePayload(5, 1));
+        byte[] second = craftedFrame(1, 3, schemaDefinePayload(5, 2));
+        writeSegment(directory, 0, Segments.concat(content, begin, first, second));
+    }
+
+    private static byte[] schemaDefinePayload(long classId, long version) {
+        byte[] payload = new byte[4 + 8 + 4 + 2];
+        payload[0] = 1;
+        Segments.setU64(payload, 4, classId);
+        Segments.setU32(payload, 12, version);
+        payload[16] = 0;
+        payload[17] = 1;
+        return payload;
     }
 
     private static void insertPatchedBegin(Path directory, long transactionId) throws IOException {

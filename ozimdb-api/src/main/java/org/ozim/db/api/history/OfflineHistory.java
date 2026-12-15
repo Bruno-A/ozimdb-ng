@@ -46,6 +46,10 @@ public interface OfflineHistory extends AutoCloseable {
     *         resolvable; a consumer must require the ozimdb aggregate module
     * @throws OfflineHistoryException with {@link OfflineErrorCode#SOURCE_BUSY} when a live database or another
     *         offline facade holds the source lease
+    * @throws DurabilityException with {@link ErrorCode#IO_ERROR} when the source lease cannot be acquired for a
+    *         reason other than contention (for example the {@code LOCK} channel cannot be opened); the open fails
+    *         closed and never verifies without the lease. Any other runtime failure of lease acquisition likewise
+    *         propagates unchanged
     * @throws OfflineHistoryException with {@link OfflineErrorCode#VERIFICATION_FAILED} when the source is invalid
     *         or unverifiable; {@code context().verificationReport()} carries the complete report, including the
     *         localized first failure
@@ -101,7 +105,8 @@ public interface OfflineHistory extends AutoCloseable {
      * upcasters, and module-opening policy of the options against the target
      * catalog: every reachable class must be bound at the catalog-pinned
      * version with every persisted field mapped, no class is loaded by name,
-     * and the options class loader does not locate classes. Shared references
+     * and the options class loader does not locate classes and has no effect on
+     * the outcome. Shared references
      * and supported cycles preserve identity across the returned graph.</p>
      *
      * @param target a non-null history target
@@ -136,7 +141,9 @@ public interface OfflineHistory extends AutoCloseable {
      *
      * <p>The output path must not exist. The canonical document is written to
      * a unique sibling temporary file, forced, and published atomically; a
-     * failure leaves no output document.</p>
+     * failure before the move leaves no output document. A parent-directory
+     * synchronization failure after the move is ambiguous: the output was
+     * published, cleanup is best-effort, and the output may still exist.</p>
      *
      * @param output a non-existent output path
      * @param target a non-null history target
@@ -148,7 +155,10 @@ public interface OfflineHistory extends AutoCloseable {
      *         created
      * @throws OfflineHistoryException with {@link OfflineErrorCode#OUTPUT_EXISTS} when the output path exists
      * @throws OfflineHistoryException with {@link OfflineErrorCode#OUTPUT_IO_ERROR} when the document cannot be
-     *         represented or published
+     *         represented or published before its atomic move
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#PUBLICATION_FAILED} when the output was
+     *         published by the atomic move but the parent directory could not be confirmed durable; the
+     *         outcome is ambiguous and the output may exist
      * @throws OfflineHistoryException with {@link OfflineErrorCode#TARGET_NOT_FOUND},
      *         {@link OfflineErrorCode#ELIGIBLE_CHECKPOINT_INVALID}, or
      *         {@link OfflineErrorCode#VERIFICATION_FAILED} for the resolution and reconstruction failures above
@@ -199,8 +209,11 @@ public interface OfflineHistory extends AutoCloseable {
      *         destination alias or contain each other, the destination parent is missing, the source is not an
      *         existing real directory, a signed target has no valid signer, or the staged database cannot be
      *         built or validated
-     * @throws OfflineHistoryException with {@link OfflineErrorCode#PUBLICATION_FAILED} when the staged database
-     *         cannot be published atomically onto the destination
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#DESTINATION_IO_ERROR} when the staged
+     *         database cannot be published atomically onto the destination (the destination is unchanged)
+     * @throws OfflineHistoryException with {@link OfflineErrorCode#PUBLICATION_FAILED} when the staged
+     *         database was published by the atomic move but the parent directory could not be confirmed
+     *         durable; the outcome is ambiguous and the destination may exist
      */
     RestoreResult restore(Path destination, HistoryTarget target, RestoreOptions options);
 

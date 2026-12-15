@@ -1026,9 +1026,8 @@ final class IndexEvolutionFixtureSources {
                                 .schema(pathV2DefinitionNoPath()).open()) {
                             try (Session session = database.session(); ReadTransaction read = session.read()) {
                                 print("pm.catalogPending", catalogIds(read));
-                                print("pm.pendingEq5", valuesOf(read.query(PathV2.class)
+                                print("pm.pendingEq5Code", codeOf(() -> read.query(PathV2.class)
                                         .where(FieldRef.field(PathV2::value).eq(5)).list()));
-                                print("pm.pendingEq5Plan", planOf(plans));
                                 print("pm.pendingGetOld", codeOf(() -> read.get(oldOid, PathV2.class)));
                             }
                         }

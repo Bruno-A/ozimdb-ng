@@ -75,48 +75,7 @@ final class EngineReadTransaction implements ReadTransaction, QuerySource {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        HydrationContext hydration = new HydrationContext() {
-            @Override
-            public IRObject objectOf(Oid candidate) {
-                return snapshot.object(candidate);
-            }
-
-            @Override
-            public SchemaDescriptor descriptorOf(ClassId candidateClassId, int version) {
-                return snapshot.descriptor(candidateClassId, version);
-            }
-
-            @Override
-            public ClassBinding bindingOf(ClassId candidateClassId) {
-                return snapshot.binding(candidateClassId);
-            }
-
-            @Override
-            public Object cachedInstance(Oid candidate) {
-                return loaded.get(candidate);
-            }
-
-            @Override
-            public IRObject cachedObjectOf(Oid candidate) {
-                return loadedObjects.get(candidate);
-            }
-
-            @Override
-            public int currentVersion(ClassId candidateClassId) {
-                return snapshot.currentVersion(candidateClassId);
-            }
-
-            @Override
-            public java.util.List<org.ozim.db.internal.schema.codec.DurableMigrationPath> migrationPathsOf(
-                    ClassId candidateClassId) {
-                return snapshot.migrationPaths().getOrDefault(candidateClassId, java.util.List.of());
-            }
-
-            @Override
-            public Upcaster upcasterOf(ClassId candidateClassId, DurableMigrationStep step) {
-                return snapshot.upcasterOf(candidateClassId, step);
-            }
-        };
+        HydrationContext hydration = hydrationContext();
         HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
         if (!type.isInstance(graph.root())) {
             throw EngineFailures.entityTypeMismatch("get", oid, type);
@@ -220,6 +179,52 @@ final class EngineReadTransaction implements ReadTransaction, QuerySource {
     @Override
     public Object hydrate(Oid oid, Class<?> type) {
         return get(oid, type);
+    }
+
+    @Override
+    public HydrationContext hydrationContext() {
+        return new HydrationContext() {
+            @Override
+            public IRObject objectOf(Oid candidate) {
+                return snapshot.object(candidate);
+            }
+
+            @Override
+            public SchemaDescriptor descriptorOf(ClassId candidateClassId, int version) {
+                return snapshot.descriptor(candidateClassId, version);
+            }
+
+            @Override
+            public ClassBinding bindingOf(ClassId candidateClassId) {
+                return snapshot.binding(candidateClassId);
+            }
+
+            @Override
+            public Object cachedInstance(Oid candidate) {
+                return loaded.get(candidate);
+            }
+
+            @Override
+            public IRObject cachedObjectOf(Oid candidate) {
+                return loadedObjects.get(candidate);
+            }
+
+            @Override
+            public int currentVersion(ClassId candidateClassId) {
+                return snapshot.currentVersion(candidateClassId);
+            }
+
+            @Override
+            public java.util.List<org.ozim.db.internal.schema.codec.DurableMigrationPath> migrationPathsOf(
+                    ClassId candidateClassId) {
+                return snapshot.migrationPaths().getOrDefault(candidateClassId, java.util.List.of());
+            }
+
+            @Override
+            public Upcaster upcasterOf(ClassId candidateClassId, DurableMigrationStep step) {
+                return snapshot.upcasterOf(candidateClassId, step);
+            }
+        };
     }
 
     @Override

@@ -51,12 +51,12 @@ final class PemKeys {
         }
     }
 
-    static List<VerificationKey> loadVerificationKeys(List<String[]> keyArguments) {
+    static List<VerificationKey> loadVerificationKeys(List<Main.KeyArgument> keyArguments) {
         List<VerificationKey> keys = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (String[] argument : keyArguments) {
-            String keyId = argument[0];
-            String pathText = argument[1];
+        for (Main.KeyArgument argument : keyArguments) {
+            String keyId = argument.keyId();
+            String pathText = argument.path().toString();
             if (!seen.add(keyId)) {
                 throw new KeyFailure("duplicate verification key id: " + keyId);
             }
@@ -76,9 +76,9 @@ final class PemKeys {
         return keys;
     }
 
-    static SigningKey loadSigningKey(String[] argument) {
-        String keyId = argument[0];
-        String pathText = argument[1];
+    static SigningKey loadSigningKey(Main.KeyArgument argument) {
+        String keyId = argument.keyId();
+        String pathText = argument.path().toString();
         byte[] der = readPem(pathText, "PRIVATE KEY", "signing key file");
         ParsedPkcs8 parsed = parsePkcs8(der, pathText);
         if (!Arrays.equals(parsed.oid(), ED25519_OID)) {

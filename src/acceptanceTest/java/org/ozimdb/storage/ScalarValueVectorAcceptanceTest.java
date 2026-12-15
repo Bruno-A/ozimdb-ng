@@ -59,6 +59,9 @@ class ScalarValueVectorAcceptanceTest {
             new Vector("decimal.big-decimal.one-point-one-zero", "040100000004312e3130", "decimal:BIG_DECIMAL:1.10"),
             new Vector("decimal.big-decimal.zero", "04010000000130", "decimal:BIG_DECIMAL:0"),
             new Vector("decimal.big-decimal.negative-thousandth", "0401000000062d302e303031", "decimal:BIG_DECIMAL:-0.001"),
+            new Vector("decimal.big-decimal.negative-scale-thousand", "04010000000431452b33", "decimal:BIG_DECIMAL:1E+3"),
+            new Vector("decimal.big-decimal.negative-scale-zero", "04010000000430452b33", "decimal:BIG_DECIMAL:0E+3"),
+            new Vector("decimal.big-decimal.positive-scale-tiny", "040100000009302e30303030303031", "decimal:BIG_DECIMAL:1E-7"),
             new Vector("decimal.big-integer.minus-forty-two", "0402000000032d3432", "decimal:BIG_INTEGER:-42"),
             new Vector("decimal.big-integer.zero", "04020000000130", "decimal:BIG_INTEGER:0"),
             new Vector("string.empty", "0500000000", "string:"),
@@ -121,7 +124,6 @@ class ScalarValueVectorAcceptanceTest {
             assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.char.surrogate"));
             assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.integral.char.out-of-range"));
             assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.floating.float.inexact"));
-            assertEquals("VALUE_OUT_OF_RANGE", output.property("encodeReject.decimal.big-decimal.negative-scale"));
             assertEquals("INVALID_TEXT", output.property("encodeReject.string.unpaired-surrogate"));
             assertEquals("INVALID_TEXT", output.property("encodeReject.string.bom"));
         });
@@ -219,7 +221,8 @@ class ScalarValueVectorAcceptanceTest {
             assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-payload-float"));
             assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-payload-double"));
             assertEquals("NONCANONICAL_NAN", output.property("decodeReject.nan-negative-float"));
-            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-exponent"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-exponent-noncanonical"));
+            assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-exponent-missing-plus"));
             assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.decimal-leading-zero"));
             assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.big-integer-leading-zero"));
             assertEquals("NONCANONICAL_DECIMAL", output.property("decodeReject.big-integer-minus-zero"));

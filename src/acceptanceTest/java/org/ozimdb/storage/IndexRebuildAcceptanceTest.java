@@ -39,14 +39,16 @@ class IndexRebuildAcceptanceTest {
         ModulePathProcess.Result result = run("pendingmigration");
         assertEquals("1", result.property("pm.indexId"), result.output());
         assertEquals("1", result.property("pm.catalogPending"), result.output());
-        assertEquals("5", result.property("pm.pendingEq5"), result.output());
-        assertEquals("op=scan;used=;fallback=pending-index;residual=true",
-                result.property("pm.pendingEq5Plan"), result.output());
+        assertEquals("UPCASTER_MISSING", result.property("pm.pendingEq5Code"),
+                "A predicate over a row whose migration executor is unbound fails the query "
+                        + "(decision 05) instead of evaluating the stored value: " + result.output());
         assertEquals("UPCASTER_MISSING", result.property("pm.pendingGetOld"), result.output());
         assertEquals("1", result.property("pm.catalogBound"), result.output());
         assertEquals("9", result.property("pm.boundEq9"), result.output());
-        assertEquals("op=index-probe;used=1;fallback=;residual=true",
-                result.property("pm.boundEq9Plan"), result.output());
+        assertEquals("op=scan;used=;fallback=migration;residual=true",
+                result.property("pm.boundEq9Plan"),
+                "With the executor bound, evaluation is post-upcast and stored-value probing "
+                        + "is not a safe superset, so the plan scans: " + result.output());
         assertEquals("9", result.property("pm.boundGetOld"), result.output());
     }
 

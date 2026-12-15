@@ -99,6 +99,14 @@ class LogScanAcceptanceTest {
     }
 
     @Test
+    void aMultiDefineTransactionOutsideTheFirstTransactionIsCorruption() {
+        IntegrityModes.each(corruptions, (mode, result) ->
+                assertEquals("ORDERING_VIOLATION", result.property("case.multiDefine"),
+                        "Two SCHEMA_DEFINE records for one Class ID are the State Restore import shape "
+                                + "and belong only to the first transaction of a log"));
+    }
+
+    @Test
     void aReadFailureDuringVerificationIsEnvironmentalNeverCorruptionOrSuccess() {
         IntegrityModes.each(corruptions, (mode, result) ->
                 assertEquals("IO_ERROR", result.property("case.readFailure"),

@@ -44,6 +44,7 @@ import org.ozim.db.internal.schema.codec.DurableMigrationPath;
 import org.ozim.db.internal.schema.codec.DurableMigrationStep;
 import org.ozim.db.internal.storage.publication.Manifest;
 import org.ozim.db.internal.storage.publication.PublicationNames;
+import org.ozim.db.internal.storage.seam.DurableStorage;
 
 /**
  * Deterministic canonical JSON export of one reconstructed historical state
@@ -55,7 +56,11 @@ import org.ozim.db.internal.storage.publication.PublicationNames;
  * strings; strings reject unpaired surrogates and escape only JSON-required
  * characters. Publication writes a unique sibling temporary file, forces it,
  * atomically moves it onto an absent output path, and synchronizes the parent
- * directory; every failure leaves no output document and no temporary residue.
+ * directory through the durable-storage seam. A failure before the move is a
+ * definitive {@code OUTPUT_IO_ERROR} and leaves no output; a parent-sync
+ * failure after the move is instead the ambiguous {@code PUBLICATION_FAILED}:
+ * the document was published, the cleanup delete is best-effort, and the
+ * outcome may therefore leave the output in place.
  * On Windows, where no portable directory synchronization exists in Java 17,
  * export fails with {@code DURABILITY_UNSUPPORTED} before any file is created.</p>
  */
@@ -70,7 +75,8 @@ final class HistoricalStateExporter {
             VerificationReport report,
             Manifest manifest,
             OfflineReconstruction.Result result,
-            Path output) {
+            Path output,
+            DurableStorage storage) {
         requireNotWindows(output);
         Path absolute = output.toAbsolutePath().normalize();
         if (Files.exists(absolute, LinkOption.NOFOLLOW_LINKS)) {
@@ -97,7 +103,7 @@ final class HistoricalStateExporter {
                             + failure.getMessage(),
                     failure);
         }
-        publish(source, report, result, absolute, document);
+        publish(source, report, result, absolute, document, storage);
     }
 
     private static void requireNotWindows(Path output) {
@@ -119,7 +125,12 @@ final class HistoricalStateExporter {
     }
 
     private static void publish(
-            Path source, VerificationReport report, OfflineReconstruction.Result result, Path output, byte[] document) {
+            Path source,
+            VerificationReport report,
+            OfflineReconstruction.Result result,
+            Path output,
+            byte[] document,
+            DurableStorage storage) {
         Path parent = output.getParent();
         if (parent == null || !Files.isDirectory(parent)) {
             throw offline(
@@ -165,18 +176,25 @@ final class HistoricalStateExporter {
                         "The export output cannot be published atomically: " + failure.getMessage(),
                         failure);
             }
-            try (FileChannel directory = FileChannel.open(parent, StandardOpenOption.READ)) {
-                directory.force(true);
+            try {
+                storage.syncDirectory(parent);
             } catch (IOException failure) {
                 deleteQuietly(output);
                 published = false;
+                boolean present = Files.exists(output, LinkOption.NOFOLLOW_LINKS);
                 throw offline(
-                        OfflineErrorCode.OUTPUT_IO_ERROR,
+                        OfflineErrorCode.PUBLICATION_FAILED,
                         source,
                         report,
                         result,
                         output,
-                        "The export output could not be confirmed durable: " + failure.getMessage(),
+                        "The export output was published by atomic move but its durability is ambiguous: "
+                                + "the parent directory could not be confirmed durable, and the output "
+                                + (present
+                                        ? "is still present; the outcome is unknown and must be checked at "
+                                                + output
+                                        : "was removed by cleanup, but no-effect is not proved")
+                                + ": " + failure.getMessage(),
                         failure);
             }
         } catch (OfflineHistoryException failure) {

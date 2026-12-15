@@ -160,16 +160,12 @@ final class QueryBinding {
 
     private BoundPredicate bindComparison(PredicateNode.Comparison comparison, String operation) {
         BoundField field = bindField(comparison.field(), operation);
-        boolean range = switch (comparison.operator()) {
-            case "gt", "ge", "lt", "le" -> true;
-            case "eq", "ne" -> false;
-            default -> throw new IllegalStateException("Unknown operator " + comparison.operator());
-        };
+        boolean range = comparison.operator().isRange();
         if (range && !PersistedComparators.isOrderedEligible(field.descriptor().type())) {
             throw incompatible(
                     operation,
                     field.descriptor(),
-                    "The range operation " + comparison.operator() + " on field "
+                    "The range operation " + comparison.operator().symbol() + " on field "
                             + field.descriptor().name() + " of " + owner.getTypeName()
                             + " requires an ordered-eligible persisted type but the field is "
                             + field.descriptor().type(),
@@ -246,6 +242,11 @@ final class QueryBinding {
                             + "with DatabaseBuilder.tokenizer(...) before querying");
         }
         return registered;
+    }
+
+    /** Returns the descriptor pinned when this query was created. */
+    SchemaDescriptor descriptor() {
+        return descriptor;
     }
 
     /** Returns the pinned persisted type of one bound field identity, or {@code null} when absent. */

@@ -3,7 +3,6 @@ package org.ozim.db.api.internal;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Locale;
 import org.ozim.db.api.index.Tokenizer;
 import org.ozim.db.api.query.FieldRef;
 import org.ozim.db.api.query.Predicate;
@@ -48,7 +47,7 @@ final class QueryAccess {
         return switch (type.getSimpleName()) {
             case "Comparison" -> new PredicateNode.Comparison(
                     (FieldRef<?, ?>) read(type, predicate, "field"),
-                    ((Enum<?>) read(type, predicate, "operator")).name().toLowerCase(Locale.ROOT),
+                    PredicateNode.Operator.valueOf(((Enum<?>) read(type, predicate, "operator")).name()),
                     read(type, predicate, "expected"));
             case "NullTest" -> new PredicateNode.NullTest(
                     (FieldRef<?, ?>) read(type, predicate, "field"),

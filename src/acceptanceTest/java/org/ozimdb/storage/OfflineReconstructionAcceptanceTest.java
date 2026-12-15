@@ -281,6 +281,16 @@ class OfflineReconstructionAcceptanceTest {
     }
 
     @Test
+    void aLeaseFailureOtherThanContentionFailsClosedInsteadOfVerifyingLeaseless() throws Exception {
+        Path database = copyOf("lease-failure", databases.get(IntegrityMode.HASH_CHAIN));
+        ModulePathProcess.Result result = runOffline(
+                workspace, database, "scenario=leaseFailure", "mode=" + IntegrityMode.HASH_CHAIN.name());
+        assertEquals("DurabilityException:IO_ERROR", result.property("lease.unwritable"), result.output());
+        assertEquals("SecurityException", result.property("lease.security"), result.output());
+        assertEquals("opened", result.property("lease.recovered"), result.output());
+    }
+
+    @Test
     void crashTailReconstructsCommittedPrefixAndAppendsNothing() throws Exception {
         Path database = copyOf("crash-tail", databases.get(IntegrityMode.HASH_CHAIN));
         Path segmentPath = database.resolve(SEGMENT);

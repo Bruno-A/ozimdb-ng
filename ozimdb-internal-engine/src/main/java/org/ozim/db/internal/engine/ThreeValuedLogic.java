@@ -96,15 +96,14 @@ final class ThreeValuedLogic {
             return Tri.UNKNOWN;
         }
         return switch (comparison.operator()) {
-            case "eq" -> Tri.of(
+            case EQ -> Tri.of(
                     PersistedComparators.persistedEquals(comparison.type(), stored, comparison.operand()));
-            case "ne" -> Tri.of(
+            case NE -> Tri.of(
                     !PersistedComparators.persistedEquals(comparison.type(), stored, comparison.operand()));
-            case "gt" -> Tri.of(compare(comparison, stored) > 0);
-            case "ge" -> Tri.of(compare(comparison, stored) >= 0);
-            case "lt" -> Tri.of(compare(comparison, stored) < 0);
-            case "le" -> Tri.of(compare(comparison, stored) <= 0);
-            default -> throw new IllegalStateException("Unknown operator " + comparison.operator());
+            case GT -> Tri.of(compare(comparison, stored) > 0);
+            case GE -> Tri.of(compare(comparison, stored) >= 0);
+            case LT -> Tri.of(compare(comparison, stored) < 0);
+            case LE -> Tri.of(compare(comparison, stored) <= 0);
         };
     }
 

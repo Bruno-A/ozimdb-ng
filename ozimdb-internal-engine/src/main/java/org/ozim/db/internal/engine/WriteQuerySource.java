@@ -12,6 +12,7 @@ import org.ozim.db.api.schema.ClassId;
 import org.ozim.db.api.schema.IRObject;
 import org.ozim.db.api.schema.SchemaDescriptor;
 import org.ozim.db.internal.schema.runtime.ClassBinding;
+import org.ozim.db.internal.schema.runtime.HydrationContext;
 
 /**
  * The write transaction's query view: rows serve the live private overlay at execution time,
@@ -86,6 +87,11 @@ final class WriteQuerySource implements QuerySource {
     @Override
     public Object hydrate(Oid oid, Class<?> type) {
         return transaction.get(oid, type);
+    }
+
+    @Override
+    public HydrationContext hydrationContext() {
+        return TransactionHydration.context(transaction);
     }
 
     @Override

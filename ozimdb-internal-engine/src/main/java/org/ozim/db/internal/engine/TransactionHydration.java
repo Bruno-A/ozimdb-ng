@@ -30,7 +30,17 @@ final class TransactionHydration {
         if (descriptor == null || binding == null) {
             throw EngineFailures.classNotRegistered("get", type);
         }
-        HydrationContext hydration = new HydrationContext() {
+        HydrationContext hydration = context(transaction);
+        HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
+        if (!type.isInstance(graph.root())) {
+            throw EngineFailures.entityTypeMismatch("get", oid, type);
+        }
+        transaction.registerLoaded(graph);
+        return graph.root();
+    }
+
+    static HydrationContext context(EngineWriteTransaction transaction) {
+        return new HydrationContext() {
             @Override
             public IRObject objectOf(Oid candidate) {
                 return transaction.visibleObject(candidate);
@@ -71,11 +81,5 @@ final class TransactionHydration {
                 return transaction.upcasterOf(candidateClassId, step);
             }
         };
-        HydratedGraph graph = SchemaRuntime.hydrateGraphWithInstances(oid, hydration);
-        if (!type.isInstance(graph.root())) {
-            throw EngineFailures.entityTypeMismatch("get", oid, type);
-        }
-        transaction.registerLoaded(graph);
-        return graph.root();
     }
 }

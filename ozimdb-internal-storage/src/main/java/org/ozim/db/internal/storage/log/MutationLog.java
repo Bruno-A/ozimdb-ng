@@ -220,6 +220,33 @@ public final class MutationLog implements Closeable {
      * @throws IllegalStateException when the log is closed or poisoned
      */
     public LogTransaction begin() {
+        return beginInternal(false);
+    }
+
+    /**
+     * Reserves the first transaction of a fresh log as a State Restore import
+     * transaction: the one shape allowed to publish several ascending
+     * {@code SCHEMA_DEFINE} records for one Class ID (every retained descriptor
+     * version). Live transactions begun with {@link #begin()} publish at most
+     * one define per Class ID.
+     *
+     * @return the reserved import transaction (always transaction 1)
+     * @throws MutationLogException with {@code TRANSACTION_BOUNDARY_ERROR} when this log has already
+     *     begun a transaction, {@code TRANSACTION_ID_EXHAUSTED} when the allocator cannot advance, or
+     *     {@code AMBIGUOUS_DURABLE_OUTCOME} when the reservation could not be proved durable
+     * @throws IllegalStateException when the log is closed or poisoned
+     */
+    public LogTransaction beginImport() {
+        if (marks.transactionHighWater() != 0) {
+            throw new MutationLogException(
+                    MutationLogFailure.TRANSACTION_BOUNDARY_ERROR,
+                    "An import transaction is only the first transaction of a fresh log",
+                    null);
+        }
+        return beginInternal(true);
+    }
+
+    private LogTransaction beginInternal(boolean importTransaction) {
         requireWritable();
         if (active != null) {
             throw new MutationLogException(
@@ -242,7 +269,7 @@ public final class MutationLog implements Closeable {
         }
         marks = new HighWaterMarks(
                 transactionId, marks.committedTransactionId(), marks.oidHighWater(), marks.indexHighWater());
-        active = new LogTransaction(this, transactionId, marks);
+        active = new LogTransaction(this, transactionId, marks, importTransaction);
         return active;
     }
 

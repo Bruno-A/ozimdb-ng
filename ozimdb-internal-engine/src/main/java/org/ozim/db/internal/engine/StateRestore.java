@@ -1,11 +1,9 @@
 package org.ozim.db.internal.engine;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +46,7 @@ import org.ozim.db.internal.storage.publication.CheckpointPublication;
 import org.ozim.db.internal.storage.publication.Manifest;
 import org.ozim.db.internal.storage.publication.ManifestPublication;
 import org.ozim.db.internal.storage.publication.PublicationNames;
+import org.ozim.db.internal.storage.seam.DurableStorage;
 
 /**
  * OID-preserving State Restore into an isolated destination (ticket 25).
@@ -66,9 +65,13 @@ import org.ozim.db.internal.storage.publication.PublicationNames;
  * index high-water marks as header allocator floors, so identities deleted
  * or dropped before the target are never reused in the restored database.
  * The staged database is verified in full, destination occupancy is
- * rechecked, and the staging directory is published by one atomic move;
- * every failure removes the staging artifacts and leaves no partial
- * destination.</p>
+ * rechecked, and the staging directory is published by one atomic move
+ * plus a parent synchronization through the durable-storage seam. A move
+ * that fails is a definitive {@code DESTINATION_IO_ERROR} with the
+ * destination unchanged; a parent-sync failure after the move is instead
+ * the ambiguous {@code PUBLICATION_FAILED}, because the destination was
+ * already published and the best-effort cleanup delete may leave it in
+ * place. Every staging failure removes the staging artifacts.</p>
  */
 final class StateRestore {
 
@@ -82,7 +85,8 @@ final class StateRestore {
             OfflineReconstruction.Result result,
             long indexHighWater,
             Path destination,
-            RestoreOptions options) {
+            RestoreOptions options,
+            DurableStorage storage) {
         requireNotWindows(destination);
         IntegrityMode sourceMode = manifest.integrityMode();
         IntegrityMode override = ApiInternals.integrityMode(options);
@@ -118,20 +122,28 @@ final class StateRestore {
                 Files.move(staging, dest, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException failure) {
                 throw offline(
-                        OfflineErrorCode.PUBLICATION_FAILED, source, report, result, dest,
-                        "The restored database cannot be published atomically: " + failure.getMessage(),
+                        OfflineErrorCode.DESTINATION_IO_ERROR, source, report, result, dest,
+                        "The restored database cannot be published atomically; the destination is "
+                                + "unchanged: " + failure.getMessage(),
                         failure);
             }
             published = true;
-            try (FileChannel directory = FileChannel.open(parent, StandardOpenOption.READ)) {
-                directory.force(true);
+            try {
+                storage.syncDirectory(parent);
             } catch (IOException failure) {
                 deleteTreeQuietly(dest);
                 published = false;
+                boolean present = Files.exists(dest, LinkOption.NOFOLLOW_LINKS);
                 throw offline(
                         OfflineErrorCode.PUBLICATION_FAILED, source, report, result, dest,
-                        "The published restored database could not be confirmed durable: "
-                                + failure.getMessage(),
+                        "The restored database was published by atomic move but its durability is "
+                                + "ambiguous: the parent directory could not be confirmed durable, and "
+                                + "the destination "
+                                + (present
+                                        ? "is still present; the outcome is unknown and must be checked "
+                                                + "at " + dest
+                                        : "was removed by cleanup, but no-effect is not proved")
+                                + ": " + failure.getMessage(),
                         failure);
             }
             return ApiInternals.restoreResult(
@@ -325,7 +337,7 @@ final class StateRestore {
             EngineDatabase engine = (EngineDatabase) database;
             UUID newUuid = engine.databaseUuid();
             if (!records.isEmpty()) {
-                LogTransaction transaction = engine.log().begin();
+                LogTransaction transaction = engine.log().beginImport();
                 if (transaction.transactionId() != 1) {
                     throw new IllegalStateException(
                             "The import transaction of a fresh database must be transaction 1");
@@ -471,9 +483,8 @@ final class StateRestore {
             throw new OfflineHistoryException(
                     OfflineErrorCode.DESTINATION_IO_ERROR,
                     "restore",
-                    new OfflineHistoryException.Context(
-                            source, result.target().requestedTarget(), result.target(), null, dest, staged,
-                            null, null, null, null, null, null, null, null, null, null, null),
+                    EngineOfflineHistory.context(
+                            source, result.target().requestedTarget(), result.target(), null, dest, staged),
                     "The staged restored database failed validation: " + staged.firstFailure()
                             .map(failure -> failure.code() + " at " + failure.artifact())
                             .orElse(staged.status().name()),
