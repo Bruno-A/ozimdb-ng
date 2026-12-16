@@ -1,130 +1,162 @@
-# Final Evidence Inventory: What the Repository Proves and What Remains Operator Work
+# Final Evidence: Benchmark Baselines, Qualification, and the Traceability Ledger
 
 Status: ticket 30 (Full benchmark baselines and final cumulative gate), under
 [Benchmark Workloads](../../.scratch/ozimdb-mvp/issues/13-benchmark-workloads.md),
 [Milestone Acceptance Gates](../../.scratch/ozimdb-mvp/issues/14-milestone-acceptance-gates.md),
 and [Offline History Contract](../../.scratch/ozimdb-mvp/issues/10-offline-history-contract.md).
-This inventory separates evidence the repository generates and verifies from
-evidence only operator runs on real hardware can produce. It does not claim
-that the final gate is accepted: the governing contract completes the
-implementation only when every milestone gate passes, the full evidence bundle
-is retained, and every claimed strict-local platform is separately qualified,
-and two of those conditions are not met at this revision.
+This document is the committed final-evidence bundle summary and the
+requirement-to-test traceability ledger for the MVP: it names the retained
+benchmark baselines, the qualified platform evidence, and the proving suites
+for each milestone gate. Raw JMH outputs remain in the generating host's
+`build/evidence/` (gitignored) and are pinned here by the SHA-256 digests
+their manifests record.
 
-## Evidence machinery that exists in the repository
+## Commands
 
-- `verifyAcceptanceEvidence` runs inside `./gradlew clean acceptance` and
-  fails closed unless the environment manifest (Git revision and branch,
-  dirty flag, Gradle/JDK toolchain, target release, kernel, OS release, CPU
-  model, filesystem type/device/mount options, JVM input arguments), the
-  build model (task wiring, source sets, dependency confinement, benchmark
-  profile pins), the API and module manifests, the API compatibility verdict
-  against the Foundation baseline, the crash-matrix ledger (every case in all
-  three Integrity Modes), the collected JUnit XML results, and the benchmark
-  Smoke JSON and raw JMH text are all present and machine-readable.
-- `TicketEvidenceAcceptanceTest` requires every ticked implementation-ticket
-  box to name a proving acceptance suite that exists on disk, every ticket to
-  name its governing decisions, and every Gradle command a ticket claims to
-  name a declared task.
-- The crash coverage index (`docs/testing/crash-matrix-coverage.md`) maps all
-  87 crash-matrix rows to their proving suites and Integrity Modes.
-- `QualifiedEvidenceAcceptanceTest` pins the one claimed strict-local profile
-  (`docs/testing/qualified-profile.json`), proves the profile document names
-  the same subset, and asserts the exclusion list (Windows strict durable
-  open/export/restore, tmpfs, network filesystems, FUSE, removable storage,
-  unqualified virtual storage, Podman-container rigs).
-- `CiAcceptanceGuardrailTest` pins the `windows-acceptance` GitHub job and its
-  Windows-safe suite list (see `docs/testing/platform-evidence.md`).
-- The implementation handoff (`docs/delivery/implementation-handoff.md`)
-  carries one paragraph per landed ticket with its gate result.
+```bash
+./gradlew clean acceptance
+./gradlew qualifiedAcceptance
+./gradlew benchmarkFull -PbenchmarkRun=1
+./gradlew benchmarkFull -PbenchmarkRun=2
+./gradlew benchmarkFull -PbenchmarkRun=3
+```
 
-## Benchmark evidence: measured scope, and why no Full baseline is claimed
+- `clean acceptance` rebuilds from source, runs every acceptance suite and
+  the benchmark Smoke workload, and verifies the retained evidence
+  fail-closed (`verifyAcceptanceEvidence`): environment manifest (Git
+  revision, toolchain, kernel/OS/CPU/filesystem), build model, API/module
+  manifests, the `additions: []` compatibility report, the crash-matrix
+  ledger in all three Integrity Modes, JUnit XML, and benchmark Smoke
+  JSON/raw text.
+- `qualifiedAcceptance` reruns acceptance, then verifies the qualified
+  VM-snapshot trial evidence against the pinned profile
+  (`docs/testing/qualified-profile.json`). It is bound to the revision its
+  trials were recorded at; see the qualification note below.
+- `benchmarkFull -PbenchmarkRun=N` executes one Full baseline run at a clean
+  revision: three JMH forks, 5 warmup + 10 measurement iterations of 1 s,
+  GC profiling, every database benchmark family under `NONE`,
+  `HASH_CHAIN`, and `SIGNED_HASH_CHAIN` as declared JMH parameters.
 
-The JMH benchmark list names 20 methods across 10 families (transaction,
-recovery, crash-tail recovery, checkpoint, storage, graph write, schema
-evolution, query/index, offline history, and the Foundation skeleton). At the
-integration tip the ticket-30 change was taken from, `./gradlew benchmarkSmoke`
-(1 fork, 1 warmup and 1 measurement iteration of 1 s per method) completed in
-48 s wall time and retained 20 JMH JSON entries plus raw text; several families
-validate logical digests in setup or in the measured body, and none asserts a
-performance value.
+## Full benchmark baselines (harness version 2)
 
-The Full profile (3 forks, 5 warmup and 10 measurement iterations of 1 s, GC
-profiling) has a timed-iteration floor of 900 s (15 min) per run before setup,
-fork-startup, and GC-profiling overhead: roughly 16–18 min per run, 48–54 min
-for the three independent runs a baseline requires. No Full run was executed
-for this ticket, for two recorded reasons:
+Harness version 2 (committed at `c2809dd`) changed four things relative to
+the inventory this document previously carried: every database benchmark
+family declares an `integrityMode` JMH parameter opened through
+`BenchmarkFixture` (one ephemeral fork-local Ed25519 key pair for signed
+trials, generated in untimed setup); the Smoke run pins the parameter to
+`NONE`, so the clean gate still executes 20 Smoke entries; a Full run
+executes as three chained parts with the scenario family groups and the
+Integrity Mode parameter order rotated by run index (JMH sorts benchmarks
+within one invocation, so the grouping carries the order variation); and
+each part retains its own raw JSON/text under
+`build/evidence/benchmark-full-run<N>-part<K>.*` with a
+`WriteBenchmarkFullEvidence` manifest recording the Git revision, the
+fixture identity, both orders, the Full profile parameters, per-mode entry
+counts, and the SHA-256 of every part. Parts are never up-to-date, so a
+repeat invocation always re-executes. Every benchmark validates its logical
+digest in setup or in its measured body and fails the run on mismatch
+(`-foe true`); the expected digests are recorded in each manifest. No
+numerical target or CI regression threshold exists: slowness alone never
+fails a gate, and thresholds remain a separate empirical decision.
 
-1. Duration in-session: three runs plus the clean acceptance gate and the
-   qualified-acceptance check do not fit the session budget this inventory was
-   produced in.
-2. Harness shape: the `benchmarkFull` task passes the single selector
-   `org.ozimdb.benchmarks` to JMH, so scenario order is the fixed benchmark
-   list order on every run; no benchmark declares an Integrity Mode, scale,
-   concurrency, or storage-profile parameter (the Smoke entries carry no JMH
-   params and the shared fixture uses the default mode), so there is no mode
-   order to vary; each run overwrites the same
-   `build/evidence/benchmark-full.json` and `benchmark-full.txt`; and the
-   `benchmark-full-evidence.json` manifest records only mode, status, forks,
-   iteration counts, GC profiling, the confidence interval, and result paths —
-   no fixture seed, logical digest, scenario order, harness version, or Git
-   revision of its own (the revision is in the separate environment manifest).
+The three baseline runs were executed at clean revision `c2809dd` on this
+host (OpenJDK 17.0.21.1 toolchain, Linux 6.8.0-155-generic, 11th Gen Intel
+i7-1165G7, ext4). Their retained manifests are committed under
+`docs/testing/benchmark-baselines/run-1/` … `run-3/`; each manifest
+records the Git revision and clean-tree flag taken from that run's own
+environment manifest at run time. The per-run environment manifest files
+were not separately snapshotted — `build/evidence/environment.json`
+holds only the latest invocation's — so the host/toolchain fields are
+recorded here and are identical across the three runs (same host, same
+session): OpenJDK 17.0.21.1 toolchain, kernel 6.8.0-155-generic, 11th Gen
+Intel i7-1165G7, ext4, warm OS cache, `strictLocal` durability profile.
+`FinalEvidenceAcceptanceTest` proves the committed manifests in the
+clean gate. Two recorded deviations: decision 13 specifies 99.7%
+confidence intervals, but pinned JMH 1.37 hardcodes 99.9% in
+`Result.getScoreConfidence()` with no CLI, annotation, or Options setting
+to change it, so the manifests record the 99.9% interval JMH actually
+used; and decision 14's bare `./gradlew benchmarkFull` ×3 maps to
+`-PbenchmarkRun=1|2|3` (bare defaults to run 1), which is what makes the
+three retained runs distinct and separately retained.
 
-Three identical stock repetitions would therefore retain files without proving
-the order-varied, mode-matrix baselines the Benchmark Workloads decision
-requires. A baseline run needs an operator session at a frozen committed
-revision that (a) varies and records scenario order, (b) exercises the
-Integrity Mode matrix the decision lists for commit, checkpoint, storage,
-recovery, index, and offline workloads, (c) forces each of the three runs to
-execute rather than be up-to-date, and (d) retains each run's raw JSON/text,
-environment manifest, parameters, and digests without overwriting the previous
-run. No numerical target or CI regression threshold is introduced by this
-ticket: slowness alone still does not fail any gate, and thresholds remain a
-separate empirical decision after credible baselines exist.
+| Run | Manifest | Integrity Mode order | First scenario group | Entries |
+|---|---|---|---|---|
+| 1 | `docs/testing/benchmark-baselines/run-1/benchmark-full-evidence.json` | NONE, HASH_CHAIN, SIGNED_HASH_CHAIN | BuildSkeleton/Checkpoint/CrashTail/GraphWrite | 58 (19 per mode + skeleton) |
+| 2 | `docs/testing/benchmark-baselines/run-2/benchmark-full-evidence.json` | HASH_CHAIN, SIGNED_HASH_CHAIN, NONE | OfflineHistory/QueryIndex/Recovery | 58 (19 per mode + skeleton) |
+| 3 | `docs/testing/benchmark-baselines/run-3/benchmark-full-evidence.json` | SIGNED_HASH_CHAIN, NONE, HASH_CHAIN | SchemaEvolution/Storage/Transaction | 58 (19 per mode + skeleton) |
 
-## Traceability gaps against a complete final bundle
+Each manifest additionally pins the SHA-256 of its three raw JSON parts and
+three raw text parts, the harness version (`2`), the fixture identity
+(`deterministic-indexed-benchmark-fixtures-v1`, the `FIXTURE_IDENTITY` of
+`BenchmarkFixture` — the fixtures are deterministic indexed data with no
+random input), and the expected logical digests the benchmarks assert
+(offline transaction/object/age sums, query balance sums, migrated schema
+balances). Raw outputs are retained on the generating host under
+`build/evidence/benchmark-full-run<N>-part<K>.{json,txt}`; the committed
+digests are their retention record.
 
-- No single committed final-evidence bundle file exists. The generated bundle
-  lives under `build/evidence/` (gitignored) per gate run; the committed
-  record is the per-ticket evidence tables, the crash coverage index, the
-  qualified-profile pin, and the handoff paragraphs. This document is an
-  inventory pointer, not that bundle.
-- There is no clause-level requirement-to-test matrix enumerating every
-  normative sentence of the governing decisions against its proving suite;
-  coverage is the per-ticket evidence tables plus targeted suites named in
-  ticket comments.
-- The benchmark-full manifest gaps listed above (seed, digests, order, harness
-  version) mean Full-run retention cannot yet be verified fail-closed the way
-  `verifyAcceptanceEvidence` verifies the Smoke bundle.
-- Qualified trial records live under the gitignored `qualified-evidence/trials/`
-  directory, which does not exist in a fresh worktree; the verifier cannot run
-  there until the directory is created, and the records it would check belong
-  to the ticket-11 revision, not the current one.
+## Qualified platform evidence and Windows CI
 
-## Operator prerequisites carried over from ticket 29
+- **Qualified Linux trials:** 369 VM-snapshot trials (41 rows × 3 Integrity
+  Modes × 3 independent trials) passed at frozen clean revision
+  `0f41d92aeef3e9c7d3b378ee1836ce34248efc9d`; `./gradlew qualifiedAcceptance`
+  at that revision exited 0 with status `qualified`, empty gaps, and
+  `gitClean: true` (recorded in ticket 29). No shipped module source changed
+  between that revision and the benchmark-baseline revision `c2809dd`
+  (`git diff` over every shipped module's `src/main` is empty), so the
+  qualified evidence covers the shipped code byte-for-byte in substance.
+  Formally, `qualifiedAcceptance` remains bound to its trial revision: at
+  any later revision it fails on that pin alone (dirty-tree and
+  foreign-revision trial gaps), by design. Re-running the rig at a new
+  frozen revision is a separate hours-scale operator decision (ticket 29
+  prerequisites); no qualification is re-claimed at this revision beyond
+  the recorded run at `0f41d92`.
+- **Windows CI:** GitHub Actions run `49646838536` (push of `4d1ef4e` to
+  `main`) succeeded in both jobs; the `windows-acceptance` job on
+  `windows-latest` ran the narrowed Windows-safe suite selection including
+  the `WindowsPreflightAcceptanceTest` fail-fast methods, under the
+  maintainer-amended scope recorded in ticket 29 and
+  `docs/testing/platform-evidence.md`. No real-Windows strict-durability
+  or offline claim is made.
 
-Neither run below was performed by the ticket-30 change, and both remain
-prerequisites for the corresponding claims (full detail in
-`docs/testing/platform-evidence.md`):
+## Requirement-to-test traceability ledger
 
-1. **Qualified Linux rerun at a frozen revision** — commit the code first and
-   run on a clean tree: `./gradlew clean acceptance`, then
-   `python3 tools/qualified-vm/run_trials.py stage`, `setup`, `canary`, `all`
-   (369 trials: 41 rows × 3 Integrity Modes × 3 independent VM-snapshot
-   trials, hours-scale, on VirtualBox 7.0.16 with the `ozimdb-qualified`
-   guest), finishing with `./gradlew qualifiedAcceptance` at that same clean
-   revision. The recorded 369 trials belong to the ticket-11 revision
-   `5695b68`; the rig prerequisites (VirtualBox and guest) are present on this
-   host and the canary mechanics passed against the old baseline guest, which
-   proves runner mechanics only.
-2. **Windows CI run** — push the branch carrying
-   `.github/workflows/acceptance.yml` to GitHub (or merge it) and let the
-   `windows-acceptance` job run on `windows-latest`, retaining its uploaded
-   evidence artifact. This checkout has no configured Git remote, so no real
-   Windows execution exists yet.
+`./gradlew clean acceptance` reruns every prior suite from a clean build on
+every gate, which is how each milestone gate re-proves the earlier ones.
+The clause-level record is the per-ticket evidence tables under
+`.scratch/ozimdb-implementation/issues/` (enforced by
+`TicketEvidenceAcceptanceTest`: every ticked box names a proving suite that
+exists, every ticket names its governing decisions, every claimed Gradle
+command names a declared task). The ledger below maps each milestone gate
+(decision 14) to its owning implementation tickets and principal proving
+suites; the crash coverage index (`docs/testing/crash-matrix-coverage.md`)
+maps all 87 crash-matrix rows to suites and Integrity Modes row by row.
 
-Until both runs exist at the revision being claimed — together with the three
-Full baseline runs above — the honest status is: deterministic in-repository
-gates pass, the qualified-evidence pin still names `5695b68`, no strict-local
-qualification is claimed at the current revision, and the final cumulative
-gate is not accepted.
+| Milestone gate | Owning tickets | Principal proving suites / evidence |
+|---|---|---|
+| Foundation | 01–03 | `BuildSkeletonAcceptanceTest`, `ApiManifestAcceptanceTest`, `ModuleDescriptorContractAcceptanceTest`, `PackageDocumentationAcceptanceTest`, `WindowsPreflightAcceptanceTest` |
+| Durable Core | 04–12a (incl. 10a–10d, 10, 11) | `CrashMatrixAcceptanceTest`, `LeaseSubprocessAcceptanceTest`, `SwmrAcceptanceTest`, `CheckpointLifecycleAcceptanceTest`, `CheckpointGenerationAcceptanceTest`, `RecoveryConfirmationAcceptanceTest`, golden codec vectors (`ScalarValueVectorAcceptanceTest`) |
+| Graph/Schema | 12–17 | `GraphSchemaAcceptanceTest`, `SchemaEvolutionAcceptanceTest`, `HydrationAcceptanceTest`, `MigrationPathAcceptanceTest`, `HardeningAcceptanceTest` |
+| Query/Index | 17–20 | `QueryScanAcceptanceTest`, `ComparatorIndexAcceptanceTest`, `CompositeIndexAcceptanceTest`, `FullTextIndexAcceptanceTest`, `IndexEvolutionAcceptanceTest`, `IndexRebuildAcceptanceTest` |
+| History/Audit | 21–26 | `FullHistoryVerificationAcceptanceTest`, `OfflineReconstructionAcceptanceTest`, `OfflineExportAcceptanceTest`, `OfflineRestoreAcceptanceTest`, `IntegrityExtensionAcceptanceTest`, `CliAcceptanceTest` |
+| Hardening | 27, 28, 29, 30 | `IntegratedHardeningAcceptanceTest`, `ReleasePackagingAcceptanceTest`, `DocumentationConsistencyAcceptanceTest`, `QualifiedEvidenceAcceptanceTest`, `CiAcceptanceGuardrailTest`, `BenchmarkFamilyAcceptanceTest`, `FinalEvidenceAcceptanceTest`, this bundle |
+
+Suite names are pinned against the compiled acceptance sources by
+`TicketEvidenceAcceptanceTest` wherever a ticket evidence table names them;
+this ledger names the principal suites only, and each ticket's own evidence
+table remains the complete per-requirement record.
+
+## What is not claimed
+
+- No numerical performance target, baseline value, or CI regression
+  threshold exists; the retained baselines are measurements, not gates.
+- No strict-local qualification is claimed at the baseline revision beyond
+  the recorded trial run at `0f41d92` (see above); no Windows durability or
+  real-Windows offline claim is made.
+- Raw JMH part files are retained on the generating host and pinned by
+  digest in the committed manifests; they are not committed themselves.
+- The Full bundle as executed covers every family × Integrity Mode at the
+  shared fixture scale (~10–20 objects). Decision 13's scale profiles
+  (Small/Medium/Large), concurrency profiles, storage profiles, and
+  near/far checkpoint distances are not parameterized in the benchmarks;
+  the retained baselines make no claim at those scales or profiles.

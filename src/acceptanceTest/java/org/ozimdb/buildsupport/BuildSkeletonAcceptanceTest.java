@@ -116,6 +116,7 @@ class BuildSkeletonAcceptanceTest {
         assertTrue(hasField(model, "benchmarkFullWarmupIterations", "5"));
         assertTrue(hasField(model, "benchmarkFullMeasurementIterations", "10"));
         assertTrue(hasField(model, "benchmarkFullGcProfiling", "true"));
+        assertTrue(hasField(model, "benchmarkConfidenceIntervalPercent", "99.9"));
         // Ticket 30: the Full bundle's harness version is recorded in the
         // build model and in every retained baseline manifest, and the
         // bundle executes as three ordered parts so scenario order can vary.

@@ -37,7 +37,13 @@ import org.gradle.api.tasks.TaskAction;
  */
 public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
 
-    /** Expected logical digests the benchmarks assert fail-closed. */
+    /**
+     * Expected logical digests the benchmarks assert fail-closed.
+     *
+     * <p>The literals intentionally duplicate the benchmark fixtures': this
+     * map is the independently pinned expectation the committed manifest
+     * records, so drift on either side is visible instead of silent.</p>
+     */
     private static final Map<String, Object> EXPECTED_LOGICAL_DIGESTS = logicalDigests();
 
     private static Map<String, Object> logicalDigests() {
@@ -74,6 +80,9 @@ public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
     @Input
     public abstract Property<Boolean> getGcProfiling();
 
+    @Input
+    public abstract Property<Double> getConfidenceIntervalPercent();
+
     /** The Integrity Mode order, as the comma-joined {@code -p} values. */
     @Input
     public abstract Property<String> getIntegrityModeOrder();
@@ -99,7 +108,10 @@ public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
         Map<String, Object> environment =
                 JsonSupport.readObject(getEnvironmentManifest().get().getAsFile().toPath());
         String gitRevision = JsonSupport.string(environment.get("gitRevision"), "git revision");
-        boolean gitDirty = environment.get("gitDirty") instanceof Boolean dirty && dirty;
+        if (!(environment.get("gitDirty") instanceof Boolean)) {
+            throw new GradleException("Environment manifest must record a boolean gitDirty flag");
+        }
+        boolean gitDirty = (Boolean) environment.get("gitDirty");
 
         List<Path> results = getResultFiles().get().stream()
                 .map(file -> file.getAsFile().toPath())
@@ -159,7 +171,7 @@ public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
         manifest.put("warmupIterations", getWarmupIterations().get());
         manifest.put("measurementIterations", getMeasurementIterations().get());
         manifest.put("gcProfiling", getGcProfiling().get());
-        manifest.put("jmhConfidenceIntervalPercent", 99.9);
+        manifest.put("jmhConfidenceIntervalPercent", getConfidenceIntervalPercent().get());
         manifest.put("integrityModeOrder", modeOrder);
         manifest.put("scenarioGroups", scenarioGroups());
         manifest.put("parts", parts);

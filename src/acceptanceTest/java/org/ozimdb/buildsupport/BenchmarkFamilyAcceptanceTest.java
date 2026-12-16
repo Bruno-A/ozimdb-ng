@@ -71,8 +71,10 @@ class BenchmarkFamilyAcceptanceTest {
         // declare the mode as a JMH parameter so each raw result records the
         // mode it actually ran under. The skeleton benchmark opens nothing.
         for (String family : FAMILIES) {
+            boolean found = false;
             for (String line : content.lines().toList()) {
                 if (line.contains("org.ozimdb.benchmarks." + family + " ")) {
+                    found = true;
                     // JMH encodes the parameter values in this list, so the
                     // mode names themselves are proven from the retained JMH
                     // JSON parameters of the Smoke/Full runs; here only the
@@ -82,6 +84,7 @@ class BenchmarkFamilyAcceptanceTest {
                             "The " + family + " benchmark must declare an integrityMode parameter: " + line);
                 }
             }
+            assertTrue(found, "The JMH benchmark list must name the " + family + " family");
         }
     }
 

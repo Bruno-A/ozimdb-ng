@@ -347,6 +347,10 @@ data class BenchmarkProfile(
     val iterationTime: String,
     val warmupTime: String,
     val gcProfiling: Boolean = false,
+    // JMH 1.37 hardcodes its 99.9% confidence interval in Result (no CLI,
+    // annotation, or Options setting exists); decision 13's 99.7% is a
+    // recorded deviation, so manifests record the interval JMH actually used.
+    val confidenceIntervalPercent: Double = 99.9,
 )
 
 fun registerBenchmarkRun(
@@ -493,7 +497,7 @@ fun benchmarkEvidence(profile: BenchmarkProfile): Map<String, Any> = linkedMapOf
     "warmupIterations" to profile.warmupIterations,
     "measurementIterations" to profile.measurementIterations,
     "gcProfiling" to profile.gcProfiling,
-    "jmhConfidenceIntervalPercent" to 99.9,
+    "jmhConfidenceIntervalPercent" to profile.confidenceIntervalPercent,
     "results" to "build/evidence/benchmark-${profile.mode}.json",
     "rawOutput" to "build/evidence/benchmark-${profile.mode}.txt",
 )
@@ -516,6 +520,7 @@ val writeBenchmarkFullEvidence = tasks.register<WriteBenchmarkFullEvidence>("wri
     warmupIterations.set(benchmarkFullProfile.warmupIterations)
     measurementIterations.set(benchmarkFullProfile.measurementIterations)
     gcProfiling.set(benchmarkFullProfile.gcProfiling)
+    confidenceIntervalPercent.set(benchmarkFullProfile.confidenceIntervalPercent)
     integrityModeOrder.set(benchmarkRunModeOrder.joinToString(","))
     scenarioGroups.set(benchmarkFullGroups.joinToString(";") { group -> group.joinToString(",") })
     environmentManifest.set(environmentManifestFile)
@@ -810,6 +815,7 @@ val buildModel = linkedMapOf<String, Any>(
     "benchmarkFullWarmupIterations" to benchmarkFullProfile.warmupIterations,
     "benchmarkFullMeasurementIterations" to benchmarkFullProfile.measurementIterations,
     "benchmarkFullGcProfiling" to benchmarkFullProfile.gcProfiling,
+    "benchmarkConfidenceIntervalPercent" to benchmarkFullProfile.confidenceIntervalPercent,
     "benchmarkHarnessVersion" to benchmarkHarnessVersion,
     "benchmarkFullParts" to benchmarkFullPartRuns.size,
     "benchmarkJmhDependencies" to benchmarkJmhDependencies,
