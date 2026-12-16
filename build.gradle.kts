@@ -1,4 +1,5 @@
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import java.nio.file.Path
 import java.util.Properties
 import org.gradle.api.artifacts.dsl.LockMode
@@ -359,6 +360,7 @@ fun registerBenchmarkRun(
     outputBase: String,
     selectors: List<String>,
     integrityModes: List<String>,
+    requireCleanTree: Boolean = false,
 ): TaskProvider<RunJmhBenchmark> {
     val resultPath = evidenceDirectory.get().file("benchmark-$outputBase.json").asFile
     val rawOutputPath = evidenceDirectory.get().file("benchmark-$outputBase.txt").asFile
@@ -399,6 +401,23 @@ fun registerBenchmarkRun(
 
         resultFile.set(resultPath)
         rawOutputFile.set(rawOutputPath)
+
+        if (requireCleanTree) {
+            // Frozen baseline runs fail fast on a dirty tree (retro 2026-12-16,
+            // ticket 30: two runs executed for ~1.5 h before their manifests
+            // revealed gitDirty). The environment manifest is a dependency of
+            // this task, so its gitDirty flag is current when doFirst runs.
+            val capturedEnvironment = environmentManifestFile.get().asFile
+            doFirst {
+                val environment = JsonSlurper().parse(capturedEnvironment) as Map<*, *>
+                if (environment["gitDirty"] == true) {
+                    throw GradleException(
+                        "benchmarkFull requires a clean working tree at the baseline revision; " +
+                            "commit or stash changes before launching a frozen run"
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -469,6 +488,7 @@ val benchmarkFullPartRuns = benchmarkFullGroups.mapIndexed { index, selectors ->
         "full-run$benchmarkRunIndex-part${index + 1}",
         selectors,
         benchmarkRunModeOrder,
+        requireCleanTree = true,
     )
 }
 benchmarkFullPartRuns.forEachIndexed { index, part ->
@@ -527,6 +547,7 @@ val writeBenchmarkFullEvidence = tasks.register<WriteBenchmarkFullEvidence>("wri
     resultFiles.set(benchmarkFullPartRuns.map { it.get().resultFile.get() })
     rawOutputFiles.set(benchmarkFullPartRuns.map { it.get().rawOutputFile.get() })
     outputFile.set(evidenceDirectory.map { it.file("benchmark-full-evidence-run$benchmarkRunIndex.json") })
+    environmentSnapshotFile.set(evidenceDirectory.map { it.file("benchmark-full-run$benchmarkRunIndex-environment.json") })
 }
 
 val benchmarkSmoke = tasks.register("benchmarkSmoke") {

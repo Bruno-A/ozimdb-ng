@@ -134,7 +134,19 @@ signature implements when the link is not obvious.
   ran in, and the suite asserts the echo: an option silently dropped back to
   its default (`mode=NONE`) otherwise passes in every mode while proving one.
 - Retained evidence stays byte-for-byte reproducible: no timestamps, absolute
-  paths, or hashes in generated manifests.
+  paths, or hashes in generated manifests. Benchmark baseline manifests are
+  the exception: their SHA-256 pins are the retention record the benchmark
+  decisions require.
+- Evidence parsers fail closed: a missing or mistyped field throws, never
+  defaults to a benign value (an `instanceof Boolean` check that reads
+  missing as clean is a false green waiting for a renamed field; parse
+  through the throwing helper).
+- Verify a pinned dependency's capability in the artifact itself
+  (`--help`, `javap`, jar contents) before designing around a flag or API,
+  and probe with the smallest invocation first: ticket 30 designed around a
+  JMH `-ci` option that pinned JMH 1.37 does not have (the interval is
+  hardcoded in `Result`), and the correction reached the maintainer as a
+  decision on a false premise.
 - A long evidence run (VM trials, full benchmark bundles) is bound to one
   committed revision: freeze the code before launching. A mid-run rig or
   verifier fix needs an explicit provenance decision — rerun the affected rows

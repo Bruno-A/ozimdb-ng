@@ -187,6 +187,33 @@ class BuildSkeletonAcceptanceTest {
         assertTrue(hasField(model, "buildCacheEnabled", "false"));
     }
 
+    @Test
+    void frozenBenchmarkRunsFailFastOnADirtyTreeAndEvidenceParsersFailClosed() throws IOException {
+        // Retro 2026-12-16 (ticket 30): dirty-tree baseline runs executed for
+        // ~1.5 h before their manifests revealed gitDirty; the Full parts now
+        // refuse to start on a dirty tree, evidence parsers throw on a
+        // missing/mistyped boolean instead of defaulting to a benign value,
+        // and each run snapshots its own environment manifest.
+        String build = Files.readString(repositoryDirectory().resolve("build.gradle.kts"));
+        assertTrue(build.contains("requireCleanTree = true"),
+                "Full benchmark parts must require a clean tree");
+        assertTrue(build.contains("benchmarkFull requires a clean working tree"),
+                "The clean-tree guard must fail with an actionable message");
+        assertTrue(build.contains("benchmark-full-run$benchmarkRunIndex-environment.json"),
+                "Each Full run must snapshot its environment manifest per run");
+
+        Path buildSupport = repositoryDirectory().resolve("buildSrc/src/main/java/org/ozimdb/buildsupport");
+        try (Stream<Path> files = Files.walk(buildSupport)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                if (file.getFileName().toString().equals("JsonSupport.java")) {
+                    continue;
+                }
+                assertFalse(Files.readString(file).contains("instanceof Boolean"),
+                        file.getFileName() + " must parse evidence booleans fail-closed via JsonSupport.bool");
+            }
+        }
+    }
+
     private static Path repositoryDirectory() {
         return Path.of(System.getProperty("ozimdb.repositoryDirectory", "."));
     }

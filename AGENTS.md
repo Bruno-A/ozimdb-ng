@@ -36,6 +36,10 @@ Acceptance fixtures, the named-module harness, and test-side seam hooks: `docs/t
 
 Set `TMPDIR=<worktree>/tmp` for Gradle/JMH runs in parallel worktrees: JMH's lock lives in the shared `java.io.tmpdir` (`/tmp/jmh.lock`) and collides across worktrees (retro 2026-12-15).
 
+## Frozen runs
+
+Frozen benchmark/qualified runs (`benchmarkFull` baselines, qualified VM trials) launch only on a clean tree with zero repository edits until they complete; the Full benchmark parts fail fast on a dirty tree (retro 2026-12-16, ticket 30).
+
 ## Dependencies
 
 Before pushing a dependency or lockfile change (`gradle/verification-metadata.xml`, `gradle.lockfile`, a version in `build.gradle.kts`), run `./gradlew --refresh-dependencies compileAcceptanceTestJava`: STRICT dependency verification only bites on fresh download/resolution, and the warm local cache masks missing entries that CI then fails on (retro 2026-12-15, `junit-bom` POM).

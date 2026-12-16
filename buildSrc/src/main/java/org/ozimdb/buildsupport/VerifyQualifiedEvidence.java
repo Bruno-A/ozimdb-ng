@@ -49,7 +49,7 @@ public abstract class VerifyQualifiedEvidence extends DefaultTask {
         Map<String, Object> environment =
                 JsonSupport.readObject(getEnvironmentManifest().get().getAsFile().toPath());
         String gitRevision = JsonSupport.string(environment.get("gitRevision"), "git revision");
-        boolean gitClean = !(environment.get("gitDirty") instanceof Boolean dirty) || !dirty;
+        boolean gitClean = !JsonSupport.bool(environment.get("gitDirty"), "gitDirty");
 
         QualifiedEvidence.Result result = QualifiedEvidence.verify(
                 getProfileFile().get().getAsFile().toPath(),

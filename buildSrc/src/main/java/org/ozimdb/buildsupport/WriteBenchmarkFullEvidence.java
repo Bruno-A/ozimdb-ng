@@ -103,15 +103,20 @@ public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
     @OutputFile
     public abstract RegularFileProperty getOutputFile();
 
+    /** Per-run copy of the environment manifest, retained beside the baseline manifest. */
+    @OutputFile
+    public abstract RegularFileProperty getEnvironmentSnapshotFile();
+
     @TaskAction
     public void writeEvidence() throws IOException {
         Map<String, Object> environment =
                 JsonSupport.readObject(getEnvironmentManifest().get().getAsFile().toPath());
         String gitRevision = JsonSupport.string(environment.get("gitRevision"), "git revision");
-        if (!(environment.get("gitDirty") instanceof Boolean)) {
-            throw new GradleException("Environment manifest must record a boolean gitDirty flag");
+        boolean gitDirty = JsonSupport.bool(environment.get("gitDirty"), "gitDirty");
+        if (gitDirty) {
+            throw new GradleException(
+                    "Full benchmark baselines must run on a clean working tree; refusing to retain a dirty-tree run");
         }
-        boolean gitDirty = (Boolean) environment.get("gitDirty");
 
         List<Path> results = getResultFiles().get().stream()
                 .map(file -> file.getAsFile().toPath())
@@ -185,6 +190,17 @@ public abstract class WriteBenchmarkFullEvidence extends DefaultTask {
                         + " and fails the run on mismatch (JMH -foe true); no score is asserted.");
         manifest.put("expectedLogicalDigests", EXPECTED_LOGICAL_DIGESTS);
         JsonSupport.writeFile(getOutputFile().get().getAsFile().toPath(), manifest);
+        // The shared environment manifest is overwritten by the next invocation;
+        // snapshot this run's own copy so the retention record stays per-run.
+        Path snapshot = getEnvironmentSnapshotFile().get().getAsFile().toPath();
+        Path snapshotParent = snapshot.getParent();
+        if (snapshotParent != null) {
+            Files.createDirectories(snapshotParent);
+        }
+        Files.copy(
+                getEnvironmentManifest().get().getAsFile().toPath(),
+                snapshot,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     private List<List<String>> scenarioGroups() {

@@ -98,6 +98,13 @@ final class JsonSupport {
         return string;
     }
 
+    static boolean bool(Object value, String description) {
+        if (!(value instanceof Boolean bool)) {
+            throw new IllegalArgumentException(description + " must be a boolean");
+        }
+        return bool;
+    }
+
     static int integer(Object value, String description) {
         if (!(value instanceof Number number)
                 || number instanceof BigDecimal decimal && decimal.stripTrailingZeros().scale() > 0) {
