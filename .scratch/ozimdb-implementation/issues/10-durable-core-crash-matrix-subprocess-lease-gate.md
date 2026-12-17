@@ -10,7 +10,7 @@
 
 **Milestone:** Durable Core
 
-- [ ] Every applicable crash-matrix row executes in all three Integrity Modes with no skipped or sampled required cells.
+- [x] Every applicable crash-matrix row executes in all three Integrity Modes with no skipped or sampled required cells.
 - [x] Each case records durable-operation ordering, visible/durable images, caller outcome, poison state, recovered prefix, high-waters, and artifact inventory.
 - [x] Simple/spanning tails, partial BEGIN/COMMIT/ABORT, empty reservations, repeated repair crashes, checkpoints, close, and unknown-outcome cases pass.
 - [x] Subprocess tests cover contention, timeout, interruption, same-JVM overlap, process death, stale `LOCK`, and reacquisition.
@@ -33,14 +33,19 @@
 
 - 2026-12-10: The first requirement stays open. The crash matrix lists 87 rows, and the three-mode evidence covers the transaction, tail, creation-probe, checkpoint-publication, lease, and unknown-outcome families of it. The remaining rows still have evidence, but only in `NONE` mode: the genesis publication rows CR-04 to CR-09, the ordering and binding rows TX-01 and TX-10, the rotation rows RT-01 to RT-08, the scan corruption classes CO-01 to CO-20, the remaining checkpoint rows CP-01 and CP-03 to CP-12, the close rows LS-08 to LS-10, and the reconciliation rows RC-01 to RC-08. They stay with the suites that already prove them, and each of them still needs its mode parameter.
 
-- 2026-12-10: The remaining three-mode coverage is split into four slices, so the sweep is worked as tracer bullets rather than one long pass. `10a` takes the mode in the mutation-log fixture, which unblocks the twenty-one storage-seam rows; `10b` takes the mode in the class-path application fixtures and their suites, which unblocks the twenty engine-level rows; `10c` takes the mode in the subprocess lease layer, which unblocks the five lease rows; and `10d` adds the two missing corruption fixtures, where a read or provider failure must be reported as an environmental failure rather than fabricated corruption. `10d` is blocked by `10a` because it adds its scenarios to the same fixture. [The crash-matrix coverage index](../../../docs/testing/crash-matrix-coverage.md) names the suite and the gap for every row, and the index is what each slice updates when it lands.- 2026-12-10: The rotation rows need the storage module rather than the engine, because the engine's segment size is a product default and only the storage module configures a narrow segment. The qualified Linux real-storage evidence stays with ticket 11.
+- 2026-12-10: The remaining three-mode coverage is split into four slices, so the sweep is worked as tracer bullets rather than one long pass. `10a` takes the mode in the mutation-log fixture, which unblocks the twenty-one storage-seam rows; `10b` takes the mode in the class-path application fixtures and their suites, which unblocks the twenty engine-level rows; `10c` takes the mode in the subprocess lease layer, which unblocks the five lease rows; and `10d` adds the two missing corruption fixtures, where a read or provider failure must be reported as an environmental failure rather than fabricated corruption. `10d` is blocked by `10a` because it adds its scenarios to the same fixture. [The crash-matrix coverage index](../../../docs/testing/crash-matrix-coverage.md) names the suite and the gap for every row, and the index is what each slice updates when it lands.
+
+- 2026-12-10: The rotation rows need the storage module rather than the engine, because the engine's segment size is a product default and only the storage module configures a narrow segment. The qualified Linux real-storage evidence stays with ticket 11.
 
 - 2026-12-10: `./gradlew clean acceptance` and `./gradlew qualifiedAcceptance` pass.
+
+- 2026-12-17: Bookkeeping tick of the first requirement, open since the 2026-12-10 comment above recorded the remaining rows as `NONE`-only. Slices 10a–10d completed the three-mode sweep for the storage-seam, engine-level, lease, and environmental rows, and ticket 27's integrated hardening re-proved the full matrix: `docs/testing/crash-matrix-coverage.md` recounts 87 rows proven in all three Integrity Modes with 0 gaps, and the `CrashMatrixAcceptanceTest` ledger records every executed cell per mode. No code, contract, or coverage-index change — this tick records that completed evidence. Gate command: `./gradlew clean acceptance` (run after this comment, per closing order). Result: passes with 655 acceptance tests, 0 failures, 0 errors, 0 skipped (106 suites, 5m27s wall); `additions: []`. `./gradlew qualifiedAcceptance` fails as designed at later revisions (493 gaps: dirty tree plus trials bound to `0f41d92`), recorded here as the deviation rather than re-claimed; this sentence is recorded after that gate run, per closing order.
 
 - 2026-12-10: Evidence table. Every ticked requirement names the suite that proves it; the guardrail is `TicketEvidenceAcceptanceTest`.
 
 | Requirement | Evidence |
 | --- | --- |
+| Every applicable crash-matrix row executes in all three Integrity Modes with no skipped or sampled required cells. | `CrashMatrixAcceptanceTest` (87-row ledger in `NONE`/`HASH_CHAIN`/`SIGNED_HASH_CHAIN`), `CrashTailRepairAcceptanceTest`, `LogScanAcceptanceTest`; row-by-row suite map in `docs/testing/crash-matrix-coverage.md` |
 | Each case records durable-operation ordering, visible/durable images, caller outcome, poison state, recovered prefix, high-waters, and artifact inventory. | `CrashMatrixAcceptanceTest` |
 | Simple/spanning tails, partial BEGIN/COMMIT/ABORT, empty reservations, repeated repair crashes, checkpoints, close, and unknown-outcome cases pass. | `CrashMatrixAcceptanceTest`, `CrashTailRepairAcceptanceTest` |
 | Subprocess tests cover contention, timeout, interruption, same-JVM overlap, process death, stale `LOCK`, and reacquisition. | `LeaseSubprocessAcceptanceTest`, `DirectoryLeaseAcceptanceTest` |
